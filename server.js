@@ -1078,7 +1078,7 @@ app.delete('/api/decks/:id', requireAuth, async (req, res) => {
 
 // ---------- Competitivo: metajuego ----------
 
-const META_KEY = 'meta-snapshot-v2';   // v2: predicción y enfrentamientos separados por fuente
+const META_KEY = 'meta-snapshot-v3';   // v3: lista del campeón en los torneos recientes
 let metaBuilding = null;
 
 // Foto del metajuego. Las visitas siempre reciben la foto guardada (nunca esperan a Limitless); se rehace con
