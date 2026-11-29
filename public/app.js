@@ -3,7 +3,7 @@ import { sceneSVG, emblemSVG } from './scene.js';
 import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards } from './deck-rules.js';
 import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
 import { mountCardBackground } from './bg-cards.js';
-import { installIconReplacer } from './icons.js';
+import { installIconReplacer, iconSVG } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
 
 mountCardBackground();
@@ -51,7 +51,50 @@ function labelTables(root = $app) {
     }));
   });
 }
-new MutationObserver(() => labelTables()).observe($app, { childList: true, subtree: true });
+new MutationObserver(() => { labelTables(); crispImages(); }).observe($app, { childList: true, subtree: true });
+
+// Imágenes nítidas en las cartas de la portada y del catálogo. Las imágenes oficiales vienen grandes (~800 px) y se
+// muestran a ~200 px dentro de elementos girados/inclinados en 3D: al reducirlas así, el navegador usa un filtrado
+// pobre y se ven pixeleadas. Aquí se reducen una sola vez, por mitades y con calidad alta, al tamaño exacto en
+// pantalla (× densidad de píxeles), y se dibujan en un <canvas> que ocupa el lugar de la imagen.
+function sharpenImage(img) {
+  const box = img.parentElement;
+  const w = box?.clientWidth, h = box?.clientHeight;
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  if (!w || !h || !nw || !nh) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+  if (nw < tw * 1.5) return; // ya viene casi del tamaño final: el navegador la reduce bien
+  // Recorte tipo "cover" (como object-fit: cover)
+  const ir = nw / nh, br = w / h;
+  let sx = 0, sy = 0, sw = nw, sh = nh;
+  if (ir > br) { sw = nh * br; sx = (nw - sw) / 2; } else { sh = nw / br; sy = (nh - sh) / 2; }
+  try {
+    let src = img, cx = sx, cy = sy, cw = sw, ch = sh;
+    while (cw / 2 > tw) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(cw / 2); c.height = Math.round(ch / 2);
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+      x.drawImage(src, cx, cy, cw, ch, 0, 0, c.width, c.height);
+      src = c; cx = 0; cy = 0; cw = c.width; ch = c.height;
+    }
+    const out = document.createElement('canvas');
+    out.width = tw; out.height = th;
+    const o = out.getContext('2d'); o.imageSmoothingQuality = 'high';
+    o.drawImage(src, cx, cy, cw, ch, 0, 0, tw, th);
+    out.className = 'crisp';
+    out.setAttribute('role', 'img');
+    out.setAttribute('aria-label', img.alt || '');
+    img.replaceWith(out);
+  } catch { /* si el navegador no puede dibujarla, se queda la imagen normal */ }
+}
+function crispImages(root = $app) {
+  root.querySelectorAll('.floater img:not([data-crisp]), .card-img img:not([data-crisp])').forEach(img => {
+    img.dataset.crisp = '1';
+    if (img.complete && img.naturalWidth) sharpenImage(img);
+    else img.addEventListener('load', () => sharpenImage(img), { once: true });
+  });
+}
 
 const GAME_LABEL = { pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!', any: 'Universal' };
 // Accesorios (mismas claves que el servidor)
@@ -276,21 +319,136 @@ function cardTile(l, { showSeller = true } = {}) {
 
 // ---------- Vistas ----------
 
-async function viewCatalog(params) {
-  const game = params.get('game') || '';
-  const q = params.get('q') || '';
-  const set = params.get('set') || '';
-  const sort = params.get('sort') || '';
+// Filtros del catálogo que viajan en la dirección (#/?game=…&seller=…): búsqueda y orden quedan siempre a la vista,
+// el resto vive en el panel "Filtros"
+const CATALOG_FILTERS = ['game', 'set', 'seller', 'condition', 'min_price', 'max_price', 'photos'];
 
-  const qs = new URLSearchParams({ game, q, set, sort });
+// Filtros activos como etiquetas que se pueden quitar ({ keys: parámetros que borra, label })
+function activeFilters(f) {
+  const out = [];
+  if (f.game) out.push({ keys: ['game', 'set'], label: GAME_LABEL[f.game] || f.game });
+  if (f.set) out.push({ keys: ['set'], label: `Expansión: ${f.set}` });
+  if (f.seller) out.push({ keys: ['seller'], label: `Vendedor: @${f.seller}` });
+  if (f.condition) out.push({ keys: ['condition'], label: `Estado: ${f.condition}` });
+  if (f.min_price || f.max_price) {
+    const fmt = v => money(Number(v)).replace(' MXN', '');
+    out.push({ keys: ['min_price', 'max_price'], label: f.min_price && f.max_price ? `Precio: ${fmt(f.min_price)} – ${fmt(f.max_price)}`
+      : f.min_price ? `Precio: desde ${fmt(f.min_price)}` : `Precio: hasta ${fmt(f.max_price)}` });
+  }
+  if (f.photos === '1') out.push({ keys: ['photos'], label: 'Con fotos reales' });
+  return out;
+}
+
+// Panel "Filtros": juego, expansión, vendedor, estado, precio y fotos. En celular se abre como hoja inferior.
+// Al cambiar de juego se vuelven a pedir las opciones (expansiones y vendedores de ese juego).
+function setupFilterPanel(f, facets, update) {
+  const btn = document.getElementById('filterBtn');
+  const panel = document.getElementById('filterPanel');
+  const st = { ...f };
+  let fc = facets;
+  let backdrop = null;
+
+  const isPhone = () => matchMedia('(max-width: 760px)').matches;
+  const open = (yes) => {
+    panel.hidden = !yes;
+    btn.setAttribute('aria-expanded', String(yes));
+    document.body.classList.toggle('filters-open', yes && isPhone());
+    if (yes && isPhone()) {
+      // En celular la hoja va sobre todo (fuera del contenido de la página), con una capa oscura detrás
+      backdrop ??= Object.assign(document.createElement('div'), { className: 'fp-backdrop' });
+      backdrop.onclick = () => open(false);
+      document.body.append(backdrop, panel);
+    } else if (backdrop) { backdrop.remove(); backdrop = null; }
+    if (yes) render();
+  };
+  const onKey = (e) => { if (e.key === 'Escape' && !panel.hidden) open(false); };
+  document.addEventListener('keydown', onKey);
+  // Al salir del catálogo se retira el panel aunque se haya movido fuera de la página
+  window.addEventListener('hashchange', () => {
+    document.removeEventListener('keydown', onKey);
+    document.body.classList.remove('filters-open');
+    backdrop?.remove();
+    if (panel.parentElement === document.body) panel.remove();
+  }, { once: true });
+
+  function render() {
+    const sets = [...fc.sets];
+    if (st.set && !sets.some(s => s.name.toLowerCase() === st.set.toLowerCase())) sets.unshift({ name: st.set, count: 0 });
+    const sellers = [...fc.sellers];
+    if (st.seller && !sellers.some(s => s.username.toLowerCase() === st.seller.toLowerCase())) sellers.unshift({ username: st.seller, name: st.seller, count: 0 });
+    const chip = (attr, val, label, on) => `<button type="button" class="chip ${on ? 'active' : ''}" data-${attr}="${esc(val)}">${label}</button>`;
+    panel.innerHTML = `
+      <div class="fp-head"><h3>Filtros</h3><button type="button" class="fp-close" aria-label="Cerrar filtros">✕</button></div>
+      <div class="fp-grid">
+        <div class="fp-field fp-wide"><label>Juego</label><div class="chips">
+          ${[['', 'Todos'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!']].map(([v, t]) => chip('fp-game', v, t, st.game === v)).join('')}
+        </div></div>
+        <div class="fp-field"><label for="fpSet">Expansión</label>
+          <select id="fpSet"><option value="">Todas las expansiones</option>
+            ${sets.map(s => `<option value="${esc(s.name)}" ${st.set.toLowerCase() === s.name.toLowerCase() ? 'selected' : ''}>${esc(s.name)} (${s.count})</option>`).join('')}
+          </select></div>
+        <div class="fp-field"><label for="fpSeller">Vendedor</label>
+          <select id="fpSeller"><option value="">Todos los vendedores</option>
+            ${sellers.map(s => `<option value="${esc(s.username)}" ${st.seller.toLowerCase() === s.username.toLowerCase() ? 'selected' : ''}>${esc(s.name)} · @${esc(s.username)} (${s.count})</option>`).join('')}
+          </select></div>
+        <div class="fp-field fp-wide"><label>Estado de la carta</label><div class="chips">
+          ${chip('fp-cond', '', 'Cualquiera', !st.condition)}
+          ${Object.keys(CONDITIONS).map(c => { const n = fc.conditions.find(x => x.code === c)?.count || 0;
+            return n || st.condition === c ? chip('fp-cond', c, `${c} <small>${n}</small>`, st.condition === c) : ''; }).join('')}
+        </div></div>
+        <div class="fp-field"><label>Precio (MXN)</label><div class="fp-range">
+          <input id="fpMin" type="number" inputmode="decimal" min="0" placeholder="${fc.price ? `Desde ${fc.price.min}` : 'Mínimo'}" value="${esc(st.min_price)}">
+          <span>—</span>
+          <input id="fpMax" type="number" inputmode="decimal" min="0" placeholder="${fc.price ? `Hasta ${fc.price.max}` : 'Máximo'}" value="${esc(st.max_price)}">
+        </div></div>
+        <div class="fp-field"><label>Fotos</label>
+          <label class="fp-check"><input id="fpPhotos" type="checkbox" ${st.photos === '1' ? 'checked' : ''}> Solo con fotos reales${fc.with_photos != null ? ` <small>(${fc.with_photos})</small>` : ''}</label></div>
+      </div>
+      <div class="fp-actions">
+        <button type="button" class="btn" id="fpClear">Limpiar</button>
+        <button type="button" class="btn primary" id="fpApply">Ver resultados</button>
+      </div>`;
+
+    const read = () => {
+      st.set = panel.querySelector('#fpSet').value;
+      st.seller = panel.querySelector('#fpSeller').value;
+      st.min_price = panel.querySelector('#fpMin').value;
+      st.max_price = panel.querySelector('#fpMax').value;
+      st.photos = panel.querySelector('#fpPhotos').checked ? '1' : '';
+    };
+    panel.querySelector('.fp-close').addEventListener('click', () => open(false));
+    panel.querySelectorAll('[data-fp-game]').forEach(b => b.addEventListener('click', async () => {
+      read();
+      st.game = b.dataset.fpGame;
+      fc = await api(`/api/listings/facets?${new URLSearchParams({ game: st.game })}`).catch(() => fc);
+      // La expansión o el vendedor elegidos pueden no existir en el otro juego
+      if (st.set && !fc.sets.some(s => s.name.toLowerCase() === st.set.toLowerCase())) st.set = '';
+      if (st.seller && !fc.sellers.some(s => s.username.toLowerCase() === st.seller.toLowerCase())) st.seller = '';
+      render();
+    }));
+    panel.querySelectorAll('[data-fp-cond]').forEach(b => b.addEventListener('click', () => { read(); st.condition = b.dataset.fpCond; render(); }));
+    panel.querySelector('#fpClear').addEventListener('click', () => update(Object.fromEntries(CATALOG_FILTERS.map(k => [k, '']))));
+    panel.querySelector('#fpApply').addEventListener('click', () => {
+      read();
+      if (st.min_price && st.max_price && Number(st.min_price) > Number(st.max_price)) [st.min_price, st.max_price] = [st.max_price, st.min_price];
+      update(Object.fromEntries(CATALOG_FILTERS.map(k => [k, st[k] || ''])));
+    });
+  }
+
+  btn.addEventListener('click', () => open(panel.hidden));
+}
+
+async function viewCatalog(params) {
+  const f = Object.fromEntries(['q', 'sort', ...CATALOG_FILTERS].map(k => [k, params.get(k) || '']));
+  const { game, q, sort } = f;
+
+  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
   // Las cifras del mercado (cartas en venta y vendedores) solo las ven los administradores
   const isAdminUser = !!currentUser?.is_admin;
-  const [{ listings }, stats, { sets }] = await Promise.all([
+  const [{ listings }, stats, facets] = await Promise.all([
     api(`/api/listings?${qs}`), isAdminUser ? api('/api/stats').catch(() => null) : null,
-    api(`/api/listings/sets?${new URLSearchParams({ game })}`),
+    api(`/api/listings/facets?${new URLSearchParams({ game })}`).catch(() => ({ sets: [], sellers: [], conditions: [] })),
   ]);
-  // Si la expansión elegida ya no tiene cartas, se sigue mostrando en la lista para poder quitarla
-  if (set && !sets.some(s => s.name.toLowerCase() === set.toLowerCase())) sets.unshift({ name: set, count: 0 });
   const g = Object.fromEntries((stats?.byGame || []).map(r => [r.game, r]));
   const pk = g.pokemon?.cards ?? 0, yg = g.yugioh?.cards ?? 0;
 
@@ -338,23 +496,22 @@ async function viewCatalog(params) {
       <span class="muted">${listings.length} ${listings.length === 1 ? 'resultado' : 'resultados'}</span>
     </div>
     <div class="catalog-bar">
-    <div class="tabs">
-      ${[['', 'Todas'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!']].map(([v, t]) =>
-        `<button class="tab ${game === v ? 'active' : ''}" data-game="${v}">${t}</button>`).join('')}
-      <a class="tab tab-link" href="#/accesorios">🎒 Accesorios</a>
+      <form class="filters cat-filters" id="filters">
+        <input name="q" type="search" placeholder="Buscar por nombre, expansión o código…" value="${esc(q)}">
+        <select name="sort" aria-label="Ordenar">
+          ${[['', 'Más recientes'], ['price_asc', 'Precio: menor a mayor'], ['price_desc', 'Precio: mayor a menor'], ['name', 'Nombre A-Z']]
+            .map(([v, t]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>
+        <button type="button" class="btn filter-btn" id="filterBtn" aria-expanded="false" aria-controls="filterPanel">
+          ${iconSVG('sliders')} Filtros${activeFilters(f).length ? ` <span class="filter-count">${activeFilters(f).length}</span>` : ''}
+        </button>
+      </form>
+      ${activeFilters(f).length ? `<div class="filter-chips">
+        ${activeFilters(f).map(a => `<button type="button" class="chip on" data-clear="${a.keys.join(',')}" title="Quitar filtro">${esc(a.label)} <span aria-hidden="true">✕</span></button>`).join('')}
+        <button type="button" class="link-btn" data-clear="${CATALOG_FILTERS.join(',')}">Limpiar todo</button>
+      </div>` : ''}
     </div>
-    <form class="filters" id="filters">
-      <input name="q" type="search" placeholder="Buscar por nombre, expansión o código…" value="${esc(q)}">
-      <select name="set" aria-label="Expansión">
-        <option value="">Expansiones</option>
-        ${sets.map(s => `<option value="${esc(s.name)}" ${set.toLowerCase() === s.name.toLowerCase() ? 'selected' : ''}>${esc(s.name)} (${s.count})</option>`).join('')}
-      </select>
-      <select name="sort">
-        ${[['', 'Más recientes'], ['price_asc', 'Precio: menor a mayor'], ['price_desc', 'Precio: mayor a menor'], ['name', 'Nombre A-Z']]
-          .map(([v, t]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${t}</option>`).join('')}
-      </select>
-    </form>
-    </div>
+    <div class="filter-panel" id="filterPanel" role="dialog" aria-label="Filtros" hidden></div>
     ${listings.length
       ? `<div class="grid">${listings.map(l => cardTile(l)).join('')}</div>`
       : `<div class="empty">No hay cartas que coincidan.${currentUser ? ' <a href="#/vender">¡Publica la primera!</a>'
@@ -362,16 +519,18 @@ async function viewCatalog(params) {
   `;
 
   const update = (patch) => {
-    const next = new URLSearchParams({ game, ...formData(document.getElementById('filters')), ...patch });
+    const next = new URLSearchParams({ ...f, ...formData(document.getElementById('filters')), ...patch });
     for (const [k, v] of [...next]) if (!v) next.delete(k);
     go(`#/?${next}`);
   };
-  // Al cambiar de juego se quita la expansión (las de Pokémon no existen en Yu-Gi-Oh! y viceversa)
-  $app.querySelectorAll('.tab[data-game]').forEach(b => b.addEventListener('click', () => update({ game: b.dataset.game, set: '' })));
   const form = document.getElementById('filters');
   form.addEventListener('submit', e => { e.preventDefault(); update({}); });
-  form.querySelectorAll('select').forEach(s => s.addEventListener('change', () => update({})));
+  form.sort.addEventListener('change', () => update({}));
   form.q.addEventListener('search', () => update({})); // al pulsar la X de limpiar
+  // Quitar un filtro (o todos) desde las etiquetas
+  $app.querySelectorAll('[data-clear]').forEach(b => b.addEventListener('click', () =>
+    update(Object.fromEntries(b.dataset.clear.split(',').map(k => [k, ''])))));
+  setupFilterPanel(f, facets, update);
   document.getElementById('exploreBtn')?.addEventListener('click', e => {
     e.preventDefault(); document.getElementById('catalogo').scrollIntoView({ behavior: 'smooth' });
   });
@@ -2378,24 +2537,53 @@ async function viewMeta(params) {
   const top6 = decks.slice(0, 6);
   const weeks = (data.weeks || []).slice(-10);
   const srcLabel = { oficial: 'Torneos oficiales', online: 'Torneos online (Limitless)', macai: 'Torneos de Macai TCG' }[src];
+  // Mejor rendimiento: conversión a top cut (oficiales) o win rate (online), solo entre decks con muestra suficiente
+  const perf = d => (src === 'oficial' ? d.conversion : d.winrate);
+  const best = decks.filter(d => d.players >= 15 && perf(d) != null).sort((a, b) => perf(b) - perf(a))[0];
+  const fav = (m.predictions || [])[0];
+  const RANK_VISIBLE = 10;
 
+  // Orden pensado para el jugador competitivo: lo esencial → ranking → qué se viene → enfrentamientos → tendencias
   $app.innerHTML = `
     ${compNav('meta', 'pokemon')}
     <div class="page-head">
       <div><h1>📊 Metajuego de Pokémon TCG</h1>
-        <p class="muted">Formato Estándar · actualizado ${new Date(m.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}
+        <p class="muted">Formato Estándar · ${esc(srcLabel)} · ${data.events || 0} torneos · ${(data.total || 0).toLocaleString('es-MX')} jugadores con deck conocido
+          · actualizado ${new Date(m.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}
           ${m.partial || m.stale ? ' · <span class="warn-text">algunos datos no se pudieron actualizar</span>' : ''}</p></div>
       <div class="segmented dark" id="srcSel">
         ${[['oficial', 'Oficiales'], ['online', 'Online'], ['macai', 'Macai']].map(([k, t]) => `<button type="button" class="${src === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}
       </div>
     </div>
 
+    <!-- 1. Lo esencial -->
     <div class="stat-tiles">
-      <div class="stat-tile"><span>Torneos analizados</span><b>${data.events || 0}</b><small>${esc(srcLabel)}</small></div>
-      <div class="stat-tile"><span>Jugadores con deck conocido</span><b>${(data.total || 0).toLocaleString('es-MX')}</b><small>${src === 'oficial' ? 'Regionales, Internacionales y Special Events' : src === 'online' ? `últimas 4 semanas, torneos de ${24}+ jugadores` : 'decks registrados al inscribirse'}</small></div>
-      <div class="stat-tile"><span>Deck más jugado</span><b class="tile-deck">${decks[0] ? `${deckIcons(decks[0], sprites)} ${esc(decks[0].name)}` : '—'}</b><small>${decks[0] ? `${pct(decks[0].share)} de los jugadores` : ''}</small></div>
+      <div class="stat-tile"><span>El deck a vencer</span><b class="tile-deck">${decks[0] ? `${deckIcons(decks[0], sprites)} ${esc(decks[0].name)}` : '—'}</b><small>${decks[0] ? `el más jugado · ${pct(decks[0].share)} de los jugadores` : ''}</small></div>
+      <div class="stat-tile"><span>Mejor rendimiento</span><b class="tile-deck">${best ? `${deckIcons(best, sprites)} ${esc(best.name)}` : '—'}</b><small>${best ? (src === 'oficial' ? `${pct(best.conversion)} de sus jugadores llega al top cut` : `${pct(best.winrate)} de victorias`) : 'sin datos suficientes'}</small></div>
       <div class="stat-tile"><span>El que más sube</span><b class="tile-deck">${risers[0] && risers[0].trend > 0 ? `${deckIcons(risers[0], sprites)} ${esc(risers[0].name)}` : '—'}</b><small>${risers[0] && risers[0].trend > 0 ? `+${risers[0].trend.toFixed(1)} puntos en 2 semanas` : 'sin datos suficientes'}</small></div>
+      ${src !== 'macai' ? `<div class="stat-tile"><span>Favorito para el próximo torneo</span><b class="tile-deck">${fav ? `${deckIcons(fav, sprites)} ${esc(fav.name)}` : '—'}</b><small>${fav ? `uso esperado ${pct(fav.predicted)}` : ''}</small></div>` : ''}
     </div>
+
+    <!-- 2. Ranking de decks -->
+    <section class="panel">
+      <div class="panel-title"><h2>🏆 Ranking de decks</h2>
+        <input type="search" id="deckFilter" class="mini-search" placeholder="Filtrar deck…" aria-label="Filtrar deck"></div>
+      ${decks.length ? `<div class="table-wrap"><table class="meta-table">
+        <thead><tr><th>#</th><th>Deck</th><th>Uso</th><th title="Cambio de uso: últimas 2 semanas contra las 2 anteriores">Tendencia</th>
+          ${src === 'oficial' ? '<th title="% de sus jugadores que llegaron al top cut (12.5 % mejor)">Conversión</th><th>Top 8</th><th>🏆</th>'
+            : '<th title="Victorias ÷ partidas (empate = 1/3)">Win rate</th><th>Top 8</th><th>🏆</th>'}</tr></thead>
+        <tbody>${decks.slice(0, 40).map((d, i) => `
+          <tr data-name="${esc(d.name.toLowerCase())}" ${i >= RANK_VISIBLE ? 'class="rank-more" hidden' : ''}>
+            <td class="rank">${i + 1}</td>
+            <td><div class="deck-cell">${deckIcons(d, sprites)}<b>${esc(d.name)}</b></div></td>
+            <td class="share-cell"><span class="share-bar"><i style="width:${Math.min(100, d.share * (100 / Math.max(1, decks[0].share)))}%"></i></span>${pct(d.share)}<small> · ${d.players}</small></td>
+            <td>${trendBadge(d.trend)}</td>
+            <td>${src === 'oficial' ? pct(d.conversion) : d.winrate != null ? pct(d.winrate) : '—'}</td>
+            <td>${d.top8 || 0}</td><td>${d.wins1st || 0}</td>
+          </tr>`).join('')}</tbody></table></div>
+        ${Math.min(decks.length, 40) > RANK_VISIBLE ? `<button type="button" class="btn small rank-toggle" id="rankToggle">Ver los ${Math.min(decks.length, 40)}</button>` : ''}`
+        : `<div class="empty small">${src === 'macai' ? 'Aún no hay torneos de la página con decks registrados. Cuando te inscribas a un torneo, registra con qué deck juegas.' : 'Sin datos por ahora.'}</div>`}
+    </section>
 
     ${src !== 'macai' ? `
     <section class="panel">
@@ -2418,6 +2606,11 @@ async function viewMeta(params) {
         Es una estimación estadística para prepararte, no una certeza: un deck nuevo o un cambio de cartas puede moverlo todo.</p></details>
     </section>` : ''}
 
+    <!-- 4. Enfrentamientos: cómo le va a tu deck -->
+    ${src !== 'macai' && m.online?.matchups?.decks?.length ? matchupMatrix({ decks: m.online.matchups.decks, all: m.online.matchups.all, cells: m.online.matchups.cells, game: 'pokemon',
+      keyOf: d => d.key, iconOf: d => deckIcons(d, sprites), note: 'Partidas de torneos online de Limitless (sin espejos) · pasa el cursor para ver el detalle' }) : ''}
+
+    <!-- 5. Tendencias -->
     ${src !== 'macai' && risers.length ? `
     <div class="two-cols">
       <section class="panel"><h2 class="panel-h">▲ En ascenso</h2>${moverList(risers, sprites)}</section>
@@ -2430,37 +2623,26 @@ async function viewMeta(params) {
       ${lineChart('metaChart', { labels: weeks.map(fmtShort), series: top6.map(d => ({ name: d.name, values: weeks.map(w => d.weekly.find(p => p.week === w)?.share ?? null) })) })}
     </section>` : ''}
 
-    ${src !== 'macai' && m.online?.matchups?.decks?.length ? matchupMatrix({ decks: m.online.matchups.decks, all: m.online.matchups.all, cells: m.online.matchups.cells, game: 'pokemon',
-      keyOf: d => d.key, iconOf: d => deckIcons(d, sprites), note: 'Partidas de torneos online de Limitless (sin espejos) · pasa el cursor para ver el detalle' }) : ''}
-
-    <section class="panel">
-      <div class="panel-title"><h2>Ranking de decks</h2>
-        <input type="search" id="deckFilter" class="mini-search" placeholder="Filtrar deck…" aria-label="Filtrar deck"></div>
-      ${decks.length ? `<div class="table-wrap"><table class="meta-table">
-        <thead><tr><th>#</th><th>Deck</th><th>Uso</th><th title="Cambio de uso: últimas 2 semanas contra las 2 anteriores">Tendencia</th>
-          ${src === 'oficial' ? '<th title="% de sus jugadores que llegaron al top cut (12.5 % mejor)">Conversión</th><th>Top 8</th><th>🏆</th>'
-            : '<th title="Victorias ÷ partidas (empate = 1/3)">Win rate</th><th>Top 8</th><th>🏆</th>'}</tr></thead>
-        <tbody>${decks.slice(0, 40).map((d, i) => `
-          <tr data-name="${esc(d.name.toLowerCase())}">
-            <td class="rank">${i + 1}</td>
-            <td><div class="deck-cell">${deckIcons(d, sprites)}<b>${esc(d.name)}</b></div></td>
-            <td class="share-cell"><span class="share-bar"><i style="width:${Math.min(100, d.share * (100 / Math.max(1, decks[0].share)))}%"></i></span>${pct(d.share)}<small> · ${d.players}</small></td>
-            <td>${trendBadge(d.trend)}</td>
-            <td>${src === 'oficial' ? pct(d.conversion) : d.winrate != null ? pct(d.winrate) : '—'}</td>
-            <td>${d.top8 || 0}</td><td>${d.wins1st || 0}</td>
-          </tr>`).join('')}</tbody></table></div>`
-        : `<div class="empty small">${src === 'macai' ? 'Aún no hay torneos de la página con decks registrados. Cuando te inscribas a un torneo, registra con qué deck juegas.' : 'Sin datos por ahora.'}</div>`}
-      <p class="card-meta source-note">Fuente: ${src === 'macai' ? 'torneos organizados en Macai TCG.' : `<a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a> (${src === 'oficial' ? 'resultados de eventos oficiales Play! Pokémon' : 'torneos online en play.limitlesstcg.com'}).`}</p>
-    </section>`;
+    <!-- 6. Contexto -->
+    <p class="card-meta source-note">Fuente: ${src === 'macai' ? 'torneos organizados en Macai TCG (decks registrados al inscribirse).' : `<a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a> (${src === 'oficial' ? 'resultados de eventos oficiales Play! Pokémon: Regionales, Internacionales y Special Events' : 'torneos online en play.limitlesstcg.com de las últimas 4 semanas, de 24+ jugadores'}).`}</p>`;
 
   document.getElementById('srcSel').addEventListener('click', e => {
     const b = e.target.closest('[data-src]'); if (b) go(`#/competitivo?fuente=${b.dataset.src}`);
   });
   bindMatchupFinder();
-  document.getElementById('deckFilter')?.addEventListener('input', e => {
-    const q = e.target.value.trim().toLowerCase();
-    $app.querySelectorAll('.meta-table tbody tr').forEach(tr => { tr.hidden = q && !tr.dataset.name.includes(q); });
-  });
+  // Ranking: top 10 a la vista; "Ver los 40" despliega el resto. El filtro busca entre todos.
+  const toggle = document.getElementById('rankToggle');
+  const toggleLabel = toggle?.textContent;
+  let expanded = false;
+  const applyRank = () => {
+    const q = (document.getElementById('deckFilter')?.value || '').trim().toLowerCase();
+    $app.querySelectorAll('.meta-table tbody tr').forEach(tr => {
+      tr.hidden = q ? !tr.dataset.name.includes(q) : (!expanded && tr.classList.contains('rank-more'));
+    });
+    if (toggle) { toggle.hidden = !!q; toggle.textContent = expanded ? 'Ver solo el top 10' : toggleLabel; }
+  };
+  toggle?.addEventListener('click', () => { expanded = !expanded; applyRank(); });
+  document.getElementById('deckFilter')?.addEventListener('input', applyRank);
 }
 
 // ---------- Comparador de enfrentamientos: tu deck contra un rival ----------

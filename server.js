@@ -355,7 +355,37 @@ app.get('/api/listings', async (req, res) => {
     q: str(req.query.q, 100), seller: str(req.query.seller, 30), sort: str(req.query.sort, 20),
   });
   if (kind === 'accessory' && GAMES.includes(game)) listings = listings.filter(l => l.game === game || l.game === 'any');
+  // Filtros extra del catálogo: rango de precio (MXN) y solo publicaciones con fotos reales
+  const num = v => (v === undefined || v === '' ? null : Number(v));
+  const minP = num(req.query.min_price), maxP = num(req.query.max_price);
+  if (Number.isFinite(minP)) listings = listings.filter(l => l.price >= minP);
+  if (Number.isFinite(maxP)) listings = listings.filter(l => l.price <= maxP);
+  if (req.query.photos === '1') listings = listings.filter(l => (l.photos || []).length > 0);
   res.json({ listings: visible(listings).map(l => listingOut(l, req.fx)) });
+});
+
+// Opciones para el panel de filtros del catálogo (según el juego elegido): expansiones, vendedores y estados
+// con cuántas cartas hay de cada uno, y el rango de precios. Solo cuenta lo que está en venta.
+app.get('/api/listings/facets', async (req, res) => {
+  const game = GAMES.includes(req.query.game) ? req.query.game : '';
+  const listings = visible(await repo.listListings({ onlyAvailable: true, game, kind: 'card' }));
+  const tally = (key) => {
+    const m = new Map();
+    for (const l of listings) { const k = key(l); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  };
+  const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+  const sets = [...tally(l => (l.set_name || '').trim())].map(([name, count]) => ({ name, count })).sort(byName);
+  const names = new Map(listings.map(l => [l.username, l.display_name || l.username]));
+  const sellers = [...tally(l => l.username)].map(([username, count]) => ({ username, name: names.get(username), count })).sort(byName);
+  const condCount = tally(l => l.condition);
+  const conditions = CONDITIONS.filter(c => condCount.has(c)).map(code => ({ code, count: condCount.get(code) }));
+  const prices = listings.map(l => l.price).filter(Number.isFinite);
+  res.json({
+    sets, sellers, conditions,
+    price: prices.length ? { min: Math.floor(Math.min(...prices)), max: Math.ceil(Math.max(...prices)) } : null,
+    with_photos: listings.filter(l => (l.photos || []).length).length,
+  });
 });
 
 // Expansiones que tienen cartas en venta (para el filtro del catálogo), con cuántas publicaciones hay de cada una

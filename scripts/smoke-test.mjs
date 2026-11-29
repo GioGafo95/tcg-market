@@ -33,6 +33,9 @@ const run = async () => {
     await call('/api/stats', { expect: 401 }); ok('cifras del mercado protegidas (solo administradores)');
     const c = await call('/api/listings', { expect: 200 }); ok(`catálogo: ${c.data.listings.length} cartas`);
     const sets = await call('/api/listings/sets', { expect: 200 }); ok(`expansiones con cartas: ${sets.data.sets.length}`);
+    const fc = await call('/api/listings/facets', { expect: 200 });
+    ok(`opciones de filtro: ${fc.data.sets.length} expansiones, ${fc.data.sellers.length} vendedores, ${fc.data.conditions.length} estados`);
+    await call('/api/listings?min_price=0&max_price=999999&photos=1&condition=NM', { expect: 200 }); ok('filtros de precio, fotos y estado responden');
     await call('/api/auth/me', { expect: 200 }); ok('sesión (anónima)');
     await call('/api/listings/mine', { expect: 401 }); ok('rutas privadas protegidas');
     await call('/api/admin/overview', { expect: 401 }); ok('administración protegida');

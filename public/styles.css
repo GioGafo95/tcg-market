@@ -1868,3 +1868,87 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
   letter-spacing: .14em; text-transform: uppercase; color: var(--brass); opacity: .85;
 }
 @media (max-width: 760px) { .scene.compact .stats.admin-only { display: grid; } }
+
+/* ---------- Catálogo: búsqueda, orden y panel de filtros ---------- */
+.filters.cat-filters { grid-template-columns: 1fr 220px auto; align-items: stretch; }
+.filter-btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; white-space: nowrap; }
+.filter-btn[aria-expanded="true"] { background: rgba(210, 166, 92, .18); box-shadow: inset 0 0 0 1px var(--brass); }
+.filter-count { display: inline-grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 .3rem; border-radius: 2px;
+  font-size: .7rem; color: #1d0f04; background: var(--copper); }
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .6rem; }
+.filter-chips .chip.on { color: #1d0f04; background: linear-gradient(180deg, #f1e4c6, #dcc89c); box-shadow: inset 0 0 0 1px #8a6a3a; text-transform: none; letter-spacing: .02em; font-size: .78rem; }
+.filter-chips .chip.on span { margin-left: .2rem; opacity: .6; }
+.link-btn { border: 0; background: none; padding: .3rem .4rem; cursor: pointer; font-family: var(--font-title); font-size: .72rem;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--brass); text-decoration: underline; text-underline-offset: 3px; }
+
+.filter-panel {
+  margin: -.4rem 0 1.4rem; padding: 1.1rem 1.2rem 1rem; border-radius: var(--r-lg); color: var(--ink);
+  background: var(--grain), linear-gradient(180deg, #f4ead3, #ecdcb8); box-shadow: var(--frame), var(--shadow-lg);
+}
+.fp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
+.fp-head h3 { margin: 0; font-size: 1rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); }
+.fp-close { width: 34px; height: 34px; border: 0; border-radius: 3px; cursor: pointer; font-size: 1rem; color: var(--ink);
+  background: rgba(110, 80, 40, .08); box-shadow: inset 0 0 0 1px rgba(110, 80, 40, .35); }
+.fp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 1.2rem; }
+.fp-field label { margin-bottom: .4rem; }
+.fp-wide { grid-column: 1 / -1; }
+.fp-field .chips { margin: 0; }
+.fp-field .chip small { margin-left: .25rem; opacity: .6; font-size: .68rem; }
+.fp-range { display: flex; align-items: center; gap: .5rem; }
+.fp-range span { color: var(--ink-soft); }
+.fp-check { display: flex; align-items: center; gap: .5rem; text-transform: none; letter-spacing: 0; font-family: var(--font-body); font-size: .98rem; font-weight: 500; color: var(--ink); cursor: pointer; }
+.fp-check input { width: 1.15rem; height: 1.15rem; accent-color: var(--copper); }
+.fp-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px dashed rgba(110, 80, 40, .35); }
+.fp-backdrop { display: none; }
+
+@media (max-width: 760px) {
+  .filters.cat-filters { grid-template-columns: 1fr auto; }
+  .filters.cat-filters input { grid-column: 1 / -1; }
+  .filter-btn { padding: .65rem .9rem; }
+  /* En celular el panel es una hoja que sube desde abajo */
+  .filter-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; margin: 0; max-height: 86vh; overflow-y: auto;
+    border-radius: 14px 14px 0 0; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    animation: sheetUp .25s ease-out;
+  }
+  .fp-grid { grid-template-columns: 1fr; gap: .9rem; }
+  .fp-actions { position: sticky; bottom: calc(-1rem - env(safe-area-inset-bottom)); margin: 1rem -1rem calc(-1rem - env(safe-area-inset-bottom));
+    padding: .8rem 1rem calc(.8rem + env(safe-area-inset-bottom)); background: #ecdcb8; }
+  .fp-actions .btn { flex: 1; justify-content: center; }
+  .fp-backdrop { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(2, 8, 12, .6); backdrop-filter: blur(2px); }
+  body.filters-open { overflow: hidden; }
+}
+@keyframes sheetUp { from { transform: translateY(100%); } }
+
+/* Panel de filtros sobre pergamino: chips, botones y casilla con colores de tinta */
+.filter-panel .chip { color: var(--ink-soft); background: rgba(110, 80, 40, .08); box-shadow: inset 0 0 0 1px rgba(110, 80, 40, .4); }
+.filter-panel .chip:hover { color: var(--ink); background: rgba(110, 80, 40, .14); }
+.filter-panel .chip.active { color: #1d0f04; background: linear-gradient(180deg, #eaa36a, var(--copper)); box-shadow: inset 0 0 0 1px #5f3313; }
+.filter-panel .btn:not(.primary) { color: var(--ink); background: rgba(255, 250, 236, .6); box-shadow: inset 0 0 0 1px rgba(110, 80, 40, .6); }
+.filter-panel .btn:not(.primary):hover { background: rgba(110, 80, 40, .12); }
+.fp-check input[type=checkbox] { width: 1.2rem; height: 1.2rem; padding: 0; flex: none; box-shadow: none; background: none; accent-color: var(--copper); }
+.filter-panel { color-scheme: light; }
+
+/* Imágenes reducidas con calidad alta (ver sharpenImage en app.js) */
+.floater canvas.crisp, .card-img canvas.crisp { display: block; width: 100%; height: 100%; }
+
+/* Metajuego: botón para desplegar el ranking completo */
+.rank-toggle { display: block; margin: .8rem auto 0; }
+
+/* Ranking del metajuego en celular: solo las columnas que deciden (#, deck, uso, tendencia, conversión/win rate) */
+@media (max-width: 640px) {
+  .meta-table { min-width: 0; width: 100%; }
+  .meta-table th:nth-child(n+6), .meta-table td:nth-child(n+6) { display: none; }
+  .meta-table th, .meta-table td { padding: .45rem .25rem; font-size: .8rem; }
+  .meta-table .share-bar, .meta-table .share-cell small { display: none; }
+  .meta-table .deck-cell { min-width: 0; gap: .3rem; }
+  .meta-table .deck-cell b { font-size: .76rem; line-height: 1.15; }
+  .meta-table .deck-icons img { width: 24px; height: 24px; margin-right: -6px; }
+  .meta-table .rank { width: 1.4rem; }
+  .meta-table .share-cell { min-width: 0; }
+  .meta-table td:nth-child(2) { max-width: 124px; }
+  .meta-table .deck-cell { flex-direction: column; align-items: flex-start; gap: .15rem; }
+  .meta-table .deck-cell b { white-space: normal; overflow-wrap: normal; font-size: .78rem; line-height: 1.15; }
+  .meta-table .trend { font-size: .7rem; padding: .05rem .3rem; }
+  .meta-table th { font-size: .58rem; letter-spacing: .03em; }
+}
