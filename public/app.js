@@ -3,9 +3,11 @@ import { sceneSVG, emblemSVG } from './scene.js';
 import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards } from './deck-rules.js';
 import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
 import { mountCardBackground } from './bg-cards.js';
+import { installIconReplacer } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
 
 mountCardBackground();
+installIconReplacer(document.body); // emojis de la interfaz → íconos grabados del tema
 
 // Efecto holográfico: la carta se inclina en 3D y el brillo sigue al ratón
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -281,14 +283,16 @@ async function viewCatalog(params) {
   const sort = params.get('sort') || '';
 
   const qs = new URLSearchParams({ game, q, set, sort });
+  // Las cifras del mercado (cartas en venta y vendedores) solo las ven los administradores
+  const isAdminUser = !!currentUser?.is_admin;
   const [{ listings }, stats, { sets }] = await Promise.all([
-    api(`/api/listings?${qs}`), api('/api/stats'), api(`/api/listings/sets?${new URLSearchParams({ game })}`),
+    api(`/api/listings?${qs}`), isAdminUser ? api('/api/stats').catch(() => null) : null,
+    api(`/api/listings/sets?${new URLSearchParams({ game })}`),
   ]);
   // Si la expansión elegida ya no tiene cartas, se sigue mostrando en la lista para poder quitarla
   if (set && !sets.some(s => s.name.toLowerCase() === set.toLowerCase())) sets.unshift({ name: set, count: 0 });
-  const g = Object.fromEntries(stats.byGame.map(r => [r.game, r]));
+  const g = Object.fromEntries((stats?.byGame || []).map(r => [r.game, r]));
   const pk = g.pokemon?.cards ?? 0, yg = g.yugioh?.cards ?? 0;
-  const pct = (n) => (pk + yg ? Math.round((n / (pk + yg)) * 100) : 0);
 
   // Hasta tres cartas reales flotando en la portada (o dorsos decorativos si aún no hay)
   const showcase = listings.filter(coverImg).slice(0, 3);
@@ -319,11 +323,12 @@ async function viewCatalog(params) {
             <a class="btn primary big" href="#catalogo" id="exploreBtn">Explorar cartas</a>
             <a class="btn ghost big" href="#/registro">Crear cuenta gratis</a>
           </div>`}
-          <div class="stats">
+          ${stats ? `
+          <div class="stats admin-only" title="Solo los administradores ven estas cifras">
             <div class="stat"><b>${pk}</b><span>cartas Pokémon</span></div>
             <div class="stat"><b>${yg}</b><span>cartas Yu-Gi-Oh!</span></div>
             <div class="stat"><b>${stats.sellers}</b><span>vendedores</span></div>
-          </div>
+          </div>` : ''}
         </div>
         <div class="floaters" aria-hidden="true">${floaters}</div>
       </div>

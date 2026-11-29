@@ -1251,7 +1251,8 @@ app.get('/api/users/:username', async (req, res) => {
              decks: decks.map(d => deckOut(d, req.fx, { withCards: false })) });
 });
 
-app.get('/api/stats', async (_req, res) => res.json(await repo.stats()));
+// Cifras del mercado (cartas en venta por juego, vendedores y usuarios): solo administradores
+app.get('/api/stats', requireAdmin, async (_req, res) => res.json(await repo.stats()));
 
 // ---------- Administración (solo administradores) ----------
 

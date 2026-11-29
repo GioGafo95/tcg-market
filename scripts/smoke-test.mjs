@@ -30,7 +30,7 @@ const run = async () => {
   const h = await call('/healthz', { expect: 200 }); ok(`salud: ${JSON.stringify(h.data)}`);
   await call('/', { expect: 200 }); ok('página principal');
   if (READONLY) {
-    const s = await call('/api/stats', { expect: 200 }); ok(`estadísticas: ${JSON.stringify(s.data)}`);
+    await call('/api/stats', { expect: 401 }); ok('cifras del mercado protegidas (solo administradores)');
     const c = await call('/api/listings', { expect: 200 }); ok(`catálogo: ${c.data.listings.length} cartas`);
     const sets = await call('/api/listings/sets', { expect: 200 }); ok(`expansiones con cartas: ${sets.data.sets.length}`);
     await call('/api/auth/me', { expect: 200 }); ok('sesión (anónima)');
@@ -126,8 +126,8 @@ const run = async () => {
   ok(`mis cartas: ${mine.data.listings.length}`);
   const prof = await call(`/api/users/${u}`, { expect: 200 });
   ok(`perfil público (${prof.data.listings.length} disponibles)`);
-  const stats = await call('/api/stats', { expect: 200 });
-  ok(`estadísticas: ${JSON.stringify(stats.data)}`);
+  await call('/api/stats', { expect: 403 });
+  ok('un usuario normal no puede ver las cifras del mercado');
 
   await call(`/api/listings/${l.id}`, { method: 'DELETE', expect: 200 });
   ok('carta borrada (y sus fotos)');
