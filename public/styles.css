@@ -1952,3 +1952,49 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
   .meta-table .trend { font-size: .7rem; padding: .05rem .3rem; }
   .meta-table th { font-size: .58rem; letter-spacing: .03em; }
 }
+
+/* ---------- Torneos recientes: campeón con su lista ---------- */
+.ev-feed { display: grid; gap: 1.2rem; }
+.ev-feed > .panel { margin: 0 !important; }
+.ev-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; padding-bottom: .7rem; margin-bottom: .9rem; border-bottom: 1px solid rgba(90, 60, 30, .18); }
+.ev-head h2 { margin: 0 0 .15rem; font-size: 1.15rem; }
+.ev-ext { flex: none; font-weight: 700; font-size: .85rem; color: #8a3b1e; text-decoration: none; padding: .3rem .65rem; border: 1px solid rgba(138, 59, 30, .35); border-radius: 999px; }
+.ev-ext:hover { background: rgba(138, 59, 30, .08); }
+/* Escritorio: campeón y top 8 a la izquierda, lista a la derecha. Celular: campeón → su lista → resto del top 8 */
+.ev-body { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); grid-template-areas: "champ list" "rest list"; grid-template-rows: auto 1fr; column-gap: 1.2rem; align-items: start; }
+.ev-champ { grid-area: champ; }
+.ev-rest { grid-area: rest; }
+.ev-list { grid-area: list; }
+.ev-champ { padding: .75rem .8rem; border-radius: 12px; background: linear-gradient(135deg, #fff3cc, #f6e2a8); border: 1px solid #e0c47a; margin-bottom: .7rem; }
+.ev-crown { display: block; font-family: var(--font-title); font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: #8a5a12; margin-bottom: .35rem; }
+.ev-champ-deck { display: flex; align-items: center; gap: .6rem; }
+.ev-champ-deck b { display: block; font-family: var(--font-title); font-size: 1.05rem; color: var(--ink); line-height: 1.2; }
+.ev-champ-deck small { display: block; color: var(--ink-soft); font-size: .8rem; }
+.ev-champ .deck-icons { min-width: 64px; }
+.ev-rest { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem; }
+.ev-rest li { display: grid; grid-template-columns: 1.4rem auto minmax(0, 1fr); align-items: center; gap: .45rem; padding: .2rem .3rem; border-radius: 8px; }
+.ev-rest li:nth-child(odd) { background: rgba(90, 60, 30, .05); }
+.ev-rest .place { font-weight: 900; color: var(--ink-soft); text-align: center; font-size: .85rem; }
+.ev-rest .deck-icons { min-width: 48px; justify-content: center; }
+.ev-rest .deck-ico { width: 22px; height: 22px; }
+.ev-rest b { display: block; font-family: var(--font-title); font-weight: 600; font-size: .86rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-rest small { display: block; color: var(--ink-soft); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-list.empty { align-self: center; }
+.ev-group + .ev-group { margin-top: .8rem; }
+.ev-group h3 { margin: 0 0 .4rem; font-family: var(--font-title); font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+.ev-group h3 span { display: inline-block; min-width: 1.6rem; text-align: center; padding: 0 .35rem; border-radius: 999px; background: rgba(90, 60, 30, .12); color: var(--ink); letter-spacing: 0; }
+.ev-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: .4rem; }
+.ev-cardimg { position: relative; margin: 0; aspect-ratio: 63 / 88; border-radius: 5px; overflow: hidden; background: rgba(90, 60, 30, .12); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.ev-cardimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ev-cardimg b { position: absolute; right: 3px; bottom: 3px; min-width: 1.35rem; padding: 0 .3rem; border-radius: 999px; background: rgba(20, 14, 10, .85); color: #fff; font-size: .78rem; text-align: center; line-height: 1.35rem; }
+.ev-cardimg.noimg { display: flex; align-items: center; justify-content: center; padding: .25rem; }
+.ev-cardimg.noimg span { font-size: .62rem; line-height: 1.15; text-align: center; color: var(--ink); overflow-wrap: anywhere; }
+.ev-cardimg { transition: transform .15s ease, box-shadow .15s ease; }
+@media (hover: hover) { .ev-cardimg:not(.noimg):hover { transform: scale(2.2); z-index: 5; overflow: visible; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); } }
+.ev-more { display: block; margin: 1.2rem auto 0; }
+@media (max-width: 760px) {
+  .ev-body { grid-template-columns: 1fr; grid-template-areas: "champ" "list" "rest"; grid-template-rows: auto; }
+  .ev-list { margin-bottom: .9rem; }
+  .ev-cards { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: .3rem; }
+  .ev-head { flex-direction: column; }
+}

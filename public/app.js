@@ -2767,25 +2767,66 @@ const moverList = (list, sprites) => `<ul class="movers">${list.map(d => `
 
 async function viewCompEvents(kind) {
   const m = await loadMeta();
-  const data = kind === 'oficiales' ? m.official : m.online;
+  const oficial = kind === 'oficiales';
+  const data = (oficial ? m.official : m.online) || {};
   const sprites = m.sprites || {};
+  // Oficiales: los más recientes (5 a la vista). Online: los 10 con más jugadores, del más reciente al más viejo.
+  const events = oficial ? (data.list || [])
+    : [...(data.list || [])].sort((a, b) => b.players - a.players).slice(0, 10).sort((a, b) => b.date.localeCompare(a.date));
+  const VISIBLE = oficial ? 5 : 10;
   $app.innerHTML = `
     ${compNav(kind, 'pokemon')}
     <div class="page-head"><div>
-      <h1>${kind === 'oficiales' ? '🏟️ Torneos oficiales recientes' : '🌐 Torneos online recientes'}</h1>
-      <p class="muted">${kind === 'oficiales' ? 'Regionales, Internacionales y Special Events de Play! Pokémon (formato Estándar).' : 'Torneos de 24 jugadores o más en Limitless (últimas 4 semanas).'}</p></div></div>
-    <div class="event-list">${(data.list || []).map(ev => `
-      <article class="panel event-card">
-        <div class="event-head">
-          <div><h2>${ev.country ? `<span class="flag-chip">${esc(ev.country)}</span> ` : ''}${esc(ev.name)}</h2>
-            <span class="card-meta">📅 ${fmtShort(ev.date)} · 👥 ${Number(ev.players).toLocaleString('es-MX')} jugadores</span></div>
-        </div>
-        <ol class="top8">${ev.top.map(s => `
-          <li class="${s.placing === 1 ? 'champ' : ''}"><span class="place">${s.placing === 1 ? '🏆' : s.placing}</span>${deckIcons(s.deck, sprites)}
-            <span class="one-line"><b>${esc(s.deck.name)}</b><small>${esc(s.name)}${s.record ? ` · ${s.record.wins}-${s.record.losses}-${s.record.ties}` : ''}</small></span></li>`).join('')}</ol>
-        ${ev.url ? `<a class="event-link" href="${esc(ev.url)}" target="_blank" rel="noopener">Ver resultados en Limitless <b>↗</b></a>` : ''}
-      </article>`).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
+      <h1>${oficial ? '🏟️ Torneos oficiales recientes' : '🌐 Torneos online recientes'}</h1>
+      <p class="muted">${oficial ? 'Regionales, Internacionales y Special Events de Play! Pokémon (formato Estándar), con la lista del campeón.'
+        : 'Los 10 torneos con más jugadores de las últimas 4 semanas en Limitless, con la lista del campeón.'}</p></div></div>
+    <div class="ev-feed">${events.map((ev, i) => eventCard(ev, sprites, i >= VISIBLE)).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
+    ${events.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${events.length - VISIBLE} torneos más</button>` : ''}
     <p class="card-meta source-note">Fuente: <a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a>.</p>`;
+  document.getElementById('evMore')?.addEventListener('click', e => {
+    $app.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; });
+    e.currentTarget.remove();
+  });
+}
+
+// Un torneo: encabezado, campeón con su lista completa y el resto del top 8
+function eventCard(ev, sprites, hidden) {
+  const champ = ev.top.find(x => x.placing === 1);
+  const rest = ev.top.filter(x => x.placing !== 1);
+  const rec = r => (r ? ` · ${r.wins}-${r.losses}-${r.ties}` : '');
+  return `
+    <article class="panel ev-card" ${hidden ? 'hidden' : ''}>
+      <header class="ev-head">
+        <div><h2>${ev.country ? `<span class="flag-chip">${esc(ev.country)}</span> ` : ''}${esc(ev.name)}</h2>
+          <span class="card-meta">📅 ${fmtShort(ev.date)} · 👥 ${Number(ev.players).toLocaleString('es-MX')} jugadores</span></div>
+        ${ev.url ? `<a class="ev-ext" href="${esc(ev.url)}" target="_blank" rel="noopener">Resultados ↗</a>` : ''}
+      </header>
+      <div class="ev-body">
+          ${champ ? `<div class="ev-champ">
+            <span class="ev-crown">🏆 Campeón</span>
+            <div class="ev-champ-deck">${deckIcons(champ.deck, sprites)}<div><b>${esc(champ.deck.name)}</b>
+              <small>${esc(champ.name)}${rec(champ.record)}</small></div></div>
+          </div>` : ''}
+          ${rest.length ? `<ol class="ev-rest">${rest.map(x => `
+            <li><span class="place">${x.placing}</span>${deckIcons(x.deck, sprites)}
+              <span class="one-line"><b>${esc(x.deck.name)}</b><small>${esc(x.name)}${rec(x.record)}</small></span></li>`).join('')}</ol>` : ''}
+        ${champListHTML(ev.champion_list)}
+      </div>
+    </article>`;
+}
+
+// Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
+function champListHTML(list) {
+  if (!list?.length) return '<div class="ev-list empty small">La lista del campeón aún no está publicada.</div>';
+  const groups = [['p', 'Pokémon'], ['t', 'Entrenadores'], ['e', 'Energía']];
+  return `<div class="ev-list">${groups.map(([c, label]) => {
+    const cards = list.filter(x => x[2] === c);
+    if (!cards.length) return '';
+    return `<div class="ev-group"><h3>${label} <span>${cards.reduce((a, x) => a + x[0], 0)}</span></h3>
+      <div class="ev-cards">${cards.map(([n, name, , img]) => img
+        ? `<figure class="ev-cardimg" title="${n}× ${esc(name)}"><img src="${esc(img)}" alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
+        : `<figure class="ev-cardimg noimg" title="${n}× ${esc(name)}"><span>${esc(name)}</span><b>${n}</b></figure>`).join('')}</div></div>`;
+  }).join('')}</div>`;
 }
 
 // ---------- Competitivo: Yu-Gi-Oh! y cartas más usadas ----------

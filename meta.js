@@ -72,9 +72,46 @@ function parseOfficialStandings(html) {
     const deck = decode(m[4]).trim();
     if (!deck) continue;
     const icons = [...m[5].matchAll(/<img class="pokemon"[^>]*alt="([^"]+)"/g)].map(x => x[1]);
-    out.push({ placing: Number(m[1]), name: decode(m[2]), country: m[3], deck: { id: slug(deck), name: deck, icons } });
+    const listId = /href="\/decks\/list\/(\d+)"/.exec(m[5])?.[1] || null;
+    out.push({ placing: Number(m[1]), name: decode(m[2]), country: m[3], deck: { id: slug(deck), name: deck, icons }, listId });
   }
   return out;
+}
+
+// Lista de un jugador en limitlesstcg.com/decks/list/<id> → [[copias, nombre, categoría, imagen]]
+const CAT_CODE = { pokemon: 'p', trainer: 't', energy: 'e' };
+function parseOfficialDecklist(html) {
+  const out = [];
+  const re = /<div class="decklist-card"([^>]*)>([\s\S]*?)<span class="card-count">(\d+)<\/span>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const attr = k => decode(new RegExp(`data-${k}="([^"]*)"`).exec(m[1])?.[1] || '');
+    out.push([Number(m[3]), attr('name'), CAT_CODE[attr('type')] || 't', attr('image').replace(/_XS\.png$/, '_SM.png')]);
+  }
+  return out;
+}
+
+// Lista del campeón de cada evento oficial (las ya leídas en la foto anterior no se vuelven a pedir)
+async function officialChampionLists(events, previousList = []) {
+  const known = new Map(previousList.filter(e => e.champion_list?.length).map(e => [String(e.id), e.champion_list]));
+  const out = new Map();
+  await pool(events, 2, async ev => {
+    if (known.has(String(ev.id))) return out.set(String(ev.id), known.get(String(ev.id)));
+    const champ = ev.standings.find(x => x.placing === 1);
+    if (!champ?.listId) return;
+    const list = parseOfficialDecklist(await get(`${OFFICIAL_BASE}/decks/list/${champ.listId}`, 'html'));
+    if (list.length) out.set(String(ev.id), list);
+  });
+  return out;
+}
+
+// Lista online (API de Limitless) → mismo formato, con la imagen de la CDN de Limitless (la misma que usan sus listas)
+const LIMITLESS_IMG = 'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci';
+const limitlessImage = (set, number) => (set && /^\d+$/.test(String(number))
+  ? `${LIMITLESS_IMG}/${set}/${set}_${String(number).padStart(3, '0')}_R_EN_SM.png` : '');
+function onlineDecklist(list) {
+  return Object.entries(CAT_CODE).flatMap(([cat, code]) => (list?.[cat] || [])
+    .map(c => [c.count, c.name, code, limitlessImage(c.set, c.number)]));
 }
 
 const isMajor = name => /regional|international|special event|world|championship|naic|euic|laic|ocic|open/i.test(name);
@@ -448,6 +485,10 @@ export async function buildSnapshot(previous = null) {
   // Si una fuente falla, se conserva su parte de la foto anterior
   const empty = { decks: [], list: [], weeks: [], total: 0, events: 0 };
   const off = official ? { ...aggregate(official), list: summarize(official, false), predictions: predict(official) } : { ...empty, ...previous?.official };
+  if (official) {
+    const lists = await officialChampionLists(official, previous?.official?.list).catch(() => new Map());
+    off.list.forEach(e => { if (lists.has(String(e.id))) e.champion_list = lists.get(String(e.id)); });
+  }
   const onl = online ? { ...aggregate(online), list: summarize(online, true), matchups: matchupMatrix(online), predictions: predict(online) } : { ...empty, ...previous?.online };
   // Enfrentamientos oficiales (Labs): si fallan, se conservan los anteriores
   if (offMu?.events?.length) off.matchups = officialMatchupMatrix(offMu.events);
@@ -462,6 +503,12 @@ export async function buildSnapshot(previous = null) {
     const { images, setIndex } = await resolveCardImages(all, previous?._cardImages || {}, previous?._setIndex || {})
       .catch(() => ({ images: previous?._cardImages || {}, setIndex: previous?._setIndex || {} }));
     cards.images = images; cards._setIndex = setIndex;
+    // Lista del campeón de los 10 torneos online con más jugadores (se muestran en "Torneos online")
+    for (const ev of [...online].sort((a, b) => b.players - a.players).slice(0, 10)) {
+      const list = ev.standings.find(x => x.placing === 1)?.list;
+      const e = onl.list.find(x => x.id === ev.id);
+      if (list && e) e.champion_list = onlineDecklist(list);
+    }
   }
   return { updated_at: new Date().toISOString(), official: off, online: onl, sprites,
            partial: !official || !online, _cards: cards, _labsCache: offMu?.events?.length ? offMu.cache : previous?._labsCache || null };
