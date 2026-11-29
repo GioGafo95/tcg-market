@@ -2527,20 +2527,23 @@ function lineChart(id, { labels, series, yFmt = v => `${v}%`, height = 260, yMax
 }
 
 async function viewMeta(params) {
-  const src = ['oficial', 'online', 'macai'].includes(params.get('fuente')) ? params.get('fuente') : 'oficial';
+  // Cada fuente usa solo sus propios datos: "Oficiales" eventos Play! Pokémon y "Online" torneos de Limitless
+  const src = params.get('fuente') === 'online' ? 'online' : 'oficial';
   const m = await loadMeta();
-  const data = src === 'oficial' ? m.official : src === 'online' ? m.online : m.macai;
+  const data = (src === 'oficial' ? m.official : m.online) || {};
   const sprites = m.sprites || {};
   const decks = data.decks || [];
   const risers = decks.filter(d => d.trend != null && d.players >= 10).sort((a, b) => b.trend - a.trend).slice(0, 4);
   const fallers = decks.filter(d => d.trend != null && d.players >= 10).sort((a, b) => a.trend - b.trend).slice(0, 4);
   const top6 = decks.slice(0, 6);
   const weeks = (data.weeks || []).slice(-10);
-  const srcLabel = { oficial: 'Torneos oficiales', online: 'Torneos online (Limitless)', macai: 'Torneos de Macai TCG' }[src];
+  const srcLabel = src === 'oficial' ? 'Torneos oficiales' : 'Torneos online (Limitless)';
   // Mejor rendimiento: conversión a top cut (oficiales) o win rate (online), solo entre decks con muestra suficiente
   const perf = d => (src === 'oficial' ? d.conversion : d.winrate);
   const best = decks.filter(d => d.players >= 15 && perf(d) != null).sort((a, b) => perf(b) - perf(a))[0];
-  const fav = (m.predictions || [])[0];
+  const preds = data.predictions || [];
+  const fav = preds[0];
+  const mu = data.matchups?.decks?.length ? data.matchups : null;
   const RANK_VISIBLE = 10;
 
   // Orden pensado para el jugador competitivo: lo esencial → ranking → qué se viene → enfrentamientos → tendencias
@@ -2552,7 +2555,7 @@ async function viewMeta(params) {
           · actualizado ${new Date(m.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}
           ${m.partial || m.stale ? ' · <span class="warn-text">algunos datos no se pudieron actualizar</span>' : ''}</p></div>
       <div class="segmented dark" id="srcSel">
-        ${[['oficial', 'Oficiales'], ['online', 'Online'], ['macai', 'Macai']].map(([k, t]) => `<button type="button" class="${src === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}
+        ${[['oficial', 'Oficiales'], ['online', 'Online']].map(([k, t]) => `<button type="button" class="${src === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}
       </div>
     </div>
 
@@ -2561,7 +2564,7 @@ async function viewMeta(params) {
       <div class="stat-tile"><span>El deck a vencer</span><b class="tile-deck">${decks[0] ? `${deckIcons(decks[0], sprites)} ${esc(decks[0].name)}` : '—'}</b><small>${decks[0] ? `el más jugado · ${pct(decks[0].share)} de los jugadores` : ''}</small></div>
       <div class="stat-tile"><span>Mejor rendimiento</span><b class="tile-deck">${best ? `${deckIcons(best, sprites)} ${esc(best.name)}` : '—'}</b><small>${best ? (src === 'oficial' ? `${pct(best.conversion)} de sus jugadores llega al top cut` : `${pct(best.winrate)} de victorias`) : 'sin datos suficientes'}</small></div>
       <div class="stat-tile"><span>El que más sube</span><b class="tile-deck">${risers[0] && risers[0].trend > 0 ? `${deckIcons(risers[0], sprites)} ${esc(risers[0].name)}` : '—'}</b><small>${risers[0] && risers[0].trend > 0 ? `+${risers[0].trend.toFixed(1)} puntos en 2 semanas` : 'sin datos suficientes'}</small></div>
-      ${src !== 'macai' ? `<div class="stat-tile"><span>Favorito para el próximo torneo</span><b class="tile-deck">${fav ? `${deckIcons(fav, sprites)} ${esc(fav.name)}` : '—'}</b><small>${fav ? `uso esperado ${pct(fav.predicted)}` : ''}</small></div>` : ''}
+      ${fav ? `<div class="stat-tile"><span>Favorito para el próximo torneo</span><b class="tile-deck">${deckIcons(fav, sprites)} ${esc(fav.name)}</b><small>uso esperado ${pct(fav.predicted)}</small></div>` : ''}
     </div>
 
     <!-- 2. Ranking de decks -->
@@ -2582,14 +2585,14 @@ async function viewMeta(params) {
             <td>${d.top8 || 0}</td><td>${d.wins1st || 0}</td>
           </tr>`).join('')}</tbody></table></div>
         ${Math.min(decks.length, 40) > RANK_VISIBLE ? `<button type="button" class="btn small rank-toggle" id="rankToggle">Ver los ${Math.min(decks.length, 40)}</button>` : ''}`
-        : `<div class="empty small">${src === 'macai' ? 'Aún no hay torneos de la página con decks registrados. Cuando te inscribas a un torneo, registra con qué deck juegas.' : 'Sin datos por ahora.'}</div>`}
+        : '<div class="empty small">Sin datos por ahora.</div>'}
     </section>
 
-    ${src !== 'macai' ? `
+    ${preds.length ? `
     <section class="panel">
       <div class="panel-title"><h2>🔮 Predicción para los próximos torneos</h2>
-        <span class="card-meta">Combina oficiales (peso doble) y online, con más peso a lo reciente</span></div>
-      <div class="pred-grid">${(m.predictions || []).slice(0, 8).map((p, i) => `
+        <span class="card-meta">Solo con ${src === 'oficial' ? 'eventos oficiales' : 'torneos online'}, con más peso a lo reciente</span></div>
+      <div class="pred-grid">${preds.slice(0, 8).map((p, i) => `
         <div class="pred-card ${p.outlook}">
           <span class="pred-rank">${i + 1}</span>
           ${deckIcons(p, sprites)}
@@ -2601,17 +2604,19 @@ async function viewMeta(params) {
             </span></div>
         </div>`).join('')}</div>
       <details class="manual method"><summary>¿Cómo se calcula?</summary>
-        <p class="card-meta">Para cada familia de deck: <b>1)</b> su uso en los torneos recientes, donde cada torneo pesa menos mientras más viejo es (la mitad cada 10 días) y los oficiales cuentan el doble;
+        <p class="card-meta">Para cada deck (las variantes van por separado, p. ej. «Dragapult» y «Dragapult Dusknoir»): <b>1)</b> su uso en los torneos recientes, donde cada torneo pesa menos mientras más viejo es (la mitad cada 10 días);
         <b>2)</b> la tendencia de las últimas semanas (si sube o baja de forma constante); <b>3)</b> su fuerza: qué tanto llega al top cut (12.5 % mejor) comparado con lo que su uso haría esperar.
         Es una estimación estadística para prepararte, no una certeza: un deck nuevo o un cambio de cartas puede moverlo todo.</p></details>
     </section>` : ''}
 
     <!-- 4. Enfrentamientos: cómo le va a tu deck -->
-    ${src !== 'macai' && m.online?.matchups?.decks?.length ? matchupMatrix({ decks: m.online.matchups.decks, all: m.online.matchups.all, cells: m.online.matchups.cells, game: 'pokemon',
-      keyOf: d => d.key, iconOf: d => deckIcons(d, sprites), note: 'Partidas de torneos online de Limitless (sin espejos) · pasa el cursor para ver el detalle' }) : ''}
+    ${mu ? matchupMatrix({ decks: mu.decks, all: mu.all, cells: mu.cells, game: 'pokemon', keyOf: d => d.key, iconOf: d => deckIcons(d, sprites),
+      note: src === 'oficial'
+        ? `Partidas de ${mu.events?.length ? mu.events.map(e => esc(e.name)).join(', ') : 'eventos oficiales recientes'} (Limitless Labs, sin espejos) · pasa el cursor para ver el detalle`
+        : 'Partidas de torneos online de Limitless (sin espejos) · pasa el cursor para ver el detalle' }) : ''}
 
     <!-- 5. Tendencias -->
-    ${src !== 'macai' && risers.length ? `
+    ${risers.length ? `
     <div class="two-cols">
       <section class="panel"><h2 class="panel-h">▲ En ascenso</h2>${moverList(risers, sprites)}</section>
       <section class="panel"><h2 class="panel-h">▼ En caída</h2>${moverList(fallers, sprites)}</section>
@@ -2624,7 +2629,7 @@ async function viewMeta(params) {
     </section>` : ''}
 
     <!-- 6. Contexto -->
-    <p class="card-meta source-note">Fuente: ${src === 'macai' ? 'torneos organizados en Macai TCG (decks registrados al inscribirse).' : `<a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a> (${src === 'oficial' ? 'resultados de eventos oficiales Play! Pokémon: Regionales, Internacionales y Special Events' : 'torneos online en play.limitlesstcg.com de las últimas 4 semanas, de 24+ jugadores'}).`}</p>`;
+    <p class="card-meta source-note">Fuente: <a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a> (${src === 'oficial' ? 'resultados de eventos oficiales Play! Pokémon: Regionales, Internacionales y Special Events; enfrentamientos de <a href="https://labs.limitlesstcg.com" target="_blank" rel="noopener">Limitless Labs</a>' : 'torneos online en play.limitlesstcg.com de las últimas 4 semanas, de 24+ jugadores'}).</p>`;
 
   document.getElementById('srcSel').addEventListener('click', e => {
     const b = e.target.closest('[data-src]'); if (b) go(`#/competitivo?fuente=${b.dataset.src}`);

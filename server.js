@@ -1078,24 +1078,26 @@ app.delete('/api/decks/:id', requireAuth, async (req, res) => {
 
 // ---------- Competitivo: metajuego ----------
 
-const META_KEY = 'meta-snapshot-v1';
+const META_KEY = 'meta-snapshot-v2';   // v2: predicción y enfrentamientos separados por fuente
 let metaBuilding = null;
 
 // Foto del metajuego. Las visitas siempre reciben la foto guardada (nunca esperan a Limitless); se rehace con
 // POST /api/meta/refresh, que llama una tarea programada cada 6 h. Solo si todavía no existe ninguna foto se arma al vuelo.
 const META_MIN_REFRESH = 5 * 3600e3;
 const POKE_CARDS_KEY = 'pokemon-cards-v1';
+const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
 let ygoBuilding = null;
 function rebuildMeta(cur) {
   if (!metaBuilding) {
     metaBuilding = (async () => {
-      const prevCards = await repo.getKV(POKE_CARDS_KEY).catch(() => null);
-      return buildSnapshot({ ...(cur || {}), _cardImages: prevCards?.images, _setIndex: prevCards?._setIndex });
+      const [prevCards, labsCache] = await Promise.all([repo.getKV(POKE_CARDS_KEY).catch(() => null), repo.getKV(LABS_KEY).catch(() => null)]);
+      return buildSnapshot({ ...(cur || {}), _cardImages: prevCards?.images, _setIndex: prevCards?._setIndex, _labsCache: labsCache || {} });
     })()
-      .then(async ({ _cards, _cardImages, _setIndex, ...snap }) => {
+      .then(async ({ _cards, _cardImages, _setIndex, _labsCache, ...snap }) => {
         await repo.putKV(META_KEY, snap);
         if (_cards) await repo.putKV(POKE_CARDS_KEY, { ..._cards, updated_at: snap.updated_at });
+        if (_labsCache) await repo.putKV(LABS_KEY, _labsCache);
         return snap;
       })
       .catch(err => { console.error('meta:', err.message); if (cur) return { ...cur, stale: true }; throw err; })
@@ -1121,46 +1123,11 @@ async function getYgoSnapshot() {
   return cur || rebuildYgo(null);
 }
 
-// Metajuego de los torneos de esta página: decks registrados por los jugadores y sus resultados
-async function macaiMeta() {
-  const tournaments = (await repo.listTournaments()).filter(t => t.source !== 'tdf' && t.status !== 'registration');
-  const decks = new Map();
-  let total = 0;
-  const list = [];
-  for (const t of tournaments.slice(0, 40)) {
-    const [players, matches] = await Promise.all([repo.getTournamentPlayers(t.id), repo.getMatches(t.id)]);
-    const withDeck = players.filter(p => p.deck);
-    if (!withDeck.length) continue;
-    const table = finalPlacement(standings(players, matches, gameOf(t)), matches);
-    const byId = id => players.find(p => sameId(p.user_id, id));
-    list.push({ id: t.id, name: t.name, date: String(t.starts_at).slice(0, 10), players: players.length,
-      top: table.slice(0, 8).map(r => ({ placing: r.place, name: byId(r.user_id)?.display_name, deck: { name: byId(r.user_id)?.deck || '' } })) });
-    for (const p of withDeck) {
-      const key = p.deck.toLowerCase();
-      if (!decks.has(key)) decks.set(key, { key, name: p.deck, icons: [], players: 0, wins: 0, losses: 0, ties: 0, top8: 0, wins1st: 0 });
-      const d = decks.get(key);
-      const row = table.find(r => sameId(r.user_id, p.user_id));
-      d.players++; total++;
-      if (row) { d.wins += row.wins; d.losses += row.losses; d.ties += row.ties; if (row.place <= 8) d.top8++; if (row.place === 1) d.wins1st++; }
-    }
-  }
-  return {
-    total, events: list.length, list,
-    decks: [...decks.values()].map(d => {
-      const g = d.wins + d.losses + d.ties;
-      return { ...d, share: Math.round(d.players / (total || 1) * 1000) / 10, games: g,
-               winrate: g ? Math.round((d.wins + d.ties / 3) / g * 1000) / 10 : null, trend: null, weekly: [] };
-    }).sort((a, b) => b.players - a.players),
-  };
-}
-
 app.get('/api/meta', async (_req, res) => {
-  const [snap, macai] = await Promise.all([
-    getMetaSnapshot().catch(() => null), macaiMeta().catch(() => ({ decks: [], list: [], total: 0, events: 0 })),
-  ]);
+  const snap = await getMetaSnapshot().catch(() => null);
   if (!snap) throw new HttpError(502, 'No se pudieron obtener las estadísticas de Limitless ahora. Intenta en unos minutos.');
   res.set('Cache-Control', 'public, max-age=300');
-  res.json({ ...snap, macai });
+  res.json(snap);
 });
 
 // Rehace la foto si tiene más de 5 h (cualquiera puede llamarlo: como mucho provoca una actualización cada 5 h).

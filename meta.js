@@ -5,12 +5,16 @@
 //    limitlesstcg.com (cada jugador con su lugar y su deck). Se leen las páginas HTML con caché.
 //  - Torneos online: API pública de play.limitlesstcg.com (no requiere clave): torneos recientes y sus
 //    clasificaciones, con el deck de cada jugador ya identificado y su récord.
-//  - Torneos de esta página: decks que los jugadores registran al inscribirse.
+//  - Enfrentamientos de torneos oficiales: Limitless Labs (labs.limitlesstcg.com), que publica los emparejamientos
+//    ronda por ronda con el deck de ambos jugadores. Cada evento terminado se procesa una sola vez y se guarda.
+//
+// Las dos fuentes nunca se mezclan: "Oficiales" usa solo eventos oficiales y "Online" solo torneos online.
 //
 // El resultado se guarda como una "foto" (snapshot) en la base de datos y se rehace cada pocas horas,
 // para no consultar Limitless en cada visita.
 
 const OFFICIAL_BASE = 'https://limitlesstcg.com';
+const LABS_API = 'https://mew.limitlesstcg.com/labs/data/tcg';
 const PLAY_API = 'https://play.limitlesstcg.com/api';
 const UA = 'MacaiTCG/1.0 (estadisticas de metajuego)';
 const DAY = 864e5;
@@ -20,6 +24,7 @@ const OFFICIAL_MAX_AGE_DAYS = 120;
 const ONLINE_MAX_AGE_DAYS = 28;
 const ONLINE_MIN_PLAYERS = 24;
 const ONLINE_MAX_TOURNAMENTS = 20;   // pocas peticiones: la API de Limitless limita la frecuencia
+const OFFICIAL_MU_EVENTS = 4;       // eventos oficiales recientes para los enfrentamientos (Labs)
 const BUILD_DEADLINE_MS = 20000;     // la función en AWS tiene 30 s; se corta antes con lo que haya
 
 async function get(url, type = 'json') {
@@ -115,25 +120,99 @@ async function fetchOnline() {
   })).filter(t => t.standings.length >= 8);
 }
 
+// ---------- Enfrentamientos de torneos oficiales (Limitless Labs) ----------
+
+// Cuenta victorias/derrotas/empates entre decks de un evento oficial a partir de sus emparejamientos.
+// Resultado compacto para guardarlo: { decks: { id: [nombre, íconos, jugadores] }, cells: { a: { b: [w, l, t] } } }
+async function labsEventMatchups(id, rounds, deadline) {
+  const pid = String(id).padStart(4, '0');
+  const all = await pool(Array.from({ length: rounds }, (_, i) => i + 1), 4, r => (Date.now() > deadline ? null
+    : get(`${LABS_API}/pairings?tournamentId=${pid}&division=MA&round=${r}`).then(x => (x.ok ? x.message : null))));
+  if (all.some(r => !Array.isArray(r))) return null;              // incompleto: se intenta en la siguiente actualización
+  const decks = {}, cells = {};
+  const add = (x, y, k) => { const c = ((cells[x] ??= {})[y] ??= [0, 0, 0]); c[k]++; };
+  all[0].forEach(p => [[p.p1_deck, p.p1_deck_name, p.p1_icons], [p.p2_deck, p.p2_deck_name, p.p2_icons]].forEach(([d, n, ic]) => {
+    if (!d || d === 'other') return;
+    (decks[d] ??= [n, String(ic || '').split(' ').filter(Boolean), 0])[2]++;
+  }));
+  for (const p of all.flat()) {
+    const a = p.p1_deck, b = p.p2_deck;
+    if (!p.completed || !p.player2 || !a || !b || a === b || a === 'other' || b === 'other' || p.winner == null) continue;
+    if (p.winner === 0) { add(a, b, 2); add(b, a, 2); }
+    else if (p.winner === p.player1) { add(a, b, 0); add(b, a, 1); }
+    else if (p.winner === p.player2) { add(a, b, 1); add(b, a, 0); }
+  }
+  // Solo los 30 decks más jugados del evento (lo demás no entra en la matriz y ocupa espacio)
+  const keep = new Set(Object.entries(decks).sort((x, y) => y[1][2] - x[1][2]).slice(0, 30).map(([d]) => d));
+  for (const d of Object.keys(decks)) if (!keep.has(d)) delete decks[d];
+  for (const x of Object.keys(cells)) {
+    if (!keep.has(x)) { delete cells[x]; continue; }
+    for (const y of Object.keys(cells[x])) if (!keep.has(y)) delete cells[x][y];
+  }
+  return { decks, cells };
+}
+
+// Enfrentamientos de los últimos eventos oficiales terminados. `cache` guarda los eventos ya procesados
+// (no cambian), así cada actualización solo descarga los nuevos.
+export async function fetchOfficialMatchups(cache = {}) {
+  const deadline = Date.now() + BUILD_DEADLINE_MS - 2000;
+  const list = await get(`${LABS_API}/tournaments`).then(x => (x.ok ? x.message : []));
+  const cutoff = Date.now() - OFFICIAL_MAX_AGE_DAYS * DAY;
+  // Del más reciente al más viejo; se saltan los que aún no publican los decks (Labs los agrega días después)
+  const candidates = list.filter(t => t.completed && Date.parse(t.utc_start) >= cutoff)
+    .sort((a, b) => b.utc_start.localeCompare(a.utc_start));
+  const next = {};
+  for (const t of candidates) {
+    if (Object.keys(next).length >= OFFICIAL_MU_EVENTS) break;
+    if (cache[t.id]) { next[t.id] = cache[t.id]; continue; }
+    if (Date.now() > deadline) continue;
+    const info = await get(`${LABS_API}/tournament?id=${String(t.id).padStart(4, '0')}&division=MA`).then(x => x.message).catch(() => null);
+    if (!info?.round || !info.decklists) continue;
+    const data = await labsEventMatchups(t.id, info.round, deadline).catch(() => null);
+    if (data && Object.keys(data.decks).length < 5) continue;
+    const kind = { regional: 'Regional', international: 'Internacional', special: 'Special Event', worlds: 'Mundial' }[t.type] || 'Evento';
+    if (data) next[t.id] = { name: `${kind} ${t.city}`, date: t.utc_start.slice(0, 10), players: info.players, ...data };
+  }
+  return { cache: next, events: Object.values(next) };
+}
+
+export function officialMatchupMatrix(events, top = 10, extended = 25) {
+  const usage = new Map(), cells = {};
+  for (const ev of events) {
+    for (const [id, [name, icons, n]] of Object.entries(ev.decks)) {
+      const u = usage.get(id) || { deck: { id, name, icons }, n: 0 }; u.n += n; usage.set(id, u);
+    }
+    for (const [a, row] of Object.entries(ev.cells)) for (const [b, [w, l, t]] of Object.entries(row)) {
+      const c = ((cells[a] ??= {})[b] ??= { w: 0, l: 0, t: 0 }); c.w += w; c.l += l; c.t += t;
+    }
+  }
+  const m = buildMatrix(usage, cells, top, extended);
+  return { ...m, events: events.map(e => ({ name: e.name, date: e.date, players: e.players })) };
+}
+
 // % de victorias de cada deck contra cada otro (partidas online, sin espejos). Victoria = 1, empate = 1/2.
 export function matchupMatrix(online, top = 10, extended = 25) {
   const usage = new Map();
   online.forEach(t => t.standings.forEach(s => usage.set(s.deck.id, (usage.get(s.deck.id) || { deck: s.deck, n: 0 })) && usage.get(s.deck.id).n++));
-  const decks = [...usage.values()].sort((a, b) => b.n - a.n).slice(0, extended).map(x => x.deck);
-  const ids = new Set(decks.map(d => d.id));
   const cells = {};
   for (const t of online) {
     if (!t.pairings) continue;
     const deckOf = new Map(t.standings.map(s => [s.player, s.deck.id]));
     for (const p of t.pairings) {
       const a = deckOf.get(p.player1), b = deckOf.get(p.player2);
-      if (!a || !b || a === b || !ids.has(a) || !ids.has(b) || p.winner === undefined || p.winner === null) continue;
+      if (!a || !b || a === b || p.winner === undefined || p.winner === null) continue;
       const add = (x, y, r) => { cells[x] ??= {}; cells[x][y] ??= { w: 0, l: 0, t: 0 }; cells[x][y][r]++; };
       if (p.winner === 0) { add(a, b, 't'); add(b, a, 't'); }
       else if (p.winner === p.player1) { add(a, b, 'w'); add(b, a, 'l'); }
       else if (p.winner === p.player2) { add(a, b, 'l'); add(b, a, 'w'); }
     }
   }
+  return buildMatrix(usage, cells, top, extended);
+}
+
+// usage: Map(id → { deck, n }); cells: { a: { b: { w, l, t } } } → solo los decks más jugados
+function buildMatrix(usage, cells, top, extended) {
+  const decks = [...usage.values()].sort((a, b) => b.n - a.n).slice(0, extended).map(x => x.deck);
   const out = {};
   for (const a of decks) for (const b of decks) {
     const c = cells[a.id]?.[b.id];
@@ -150,11 +229,8 @@ export function matchupMatrix(online, top = 10, extended = 25) {
 const weekOf = date => { const d = new Date(date); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 const round1 = n => Math.round(n * 10) / 10;
 
-// Familia de un deck = su primer Pokémon (permite juntar "Dragapult" oficial con "Dragapult Dusknoir" online)
-const familyOf = deck => (deck.icons?.[0] || deck.id.split('-')[0] || deck.id);
-
 // events: [{ date, players, standings: [{ placing, deck, record }] }]
-export function aggregate(events, { by = 'id' } = {}) {
+export function aggregate(events) {
   const decks = new Map();
   const weeks = new Map();       // semana → Map(deck → jugadores)
   let total = 0;
@@ -170,12 +246,11 @@ export function aggregate(events, { by = 'id' } = {}) {
     if (!weeks.has(wk)) weeks.set(wk, { total: 0, decks: new Map() });
     const W = weeks.get(wk);
     for (const s of ev.standings) {
-      const key = by === 'family' ? familyOf(s.deck) : s.deck.id;
+      const key = s.deck.id;
       if (!decks.has(key)) decks.set(key, { key, name: s.deck.name, icons: s.deck.icons, players: 0, top8: 0, topcut: 0,
-        wins: 0, losses: 0, ties: 0, wins1st: 0, recent: 0, prev: 0, names: new Map() });
+        wins: 0, losses: 0, ties: 0, wins1st: 0, recent: 0, prev: 0 });
       const d = decks.get(key);
       d.players++; total++;
-      d.names.set(s.deck.name, (d.names.get(s.deck.name) || 0) + 1);
       if (s.placing && s.placing <= 8) d.top8++;
       if (s.placing && s.placing <= cut) d.topcut++;
       if (s.placing === 1) d.wins1st++;
@@ -194,10 +269,8 @@ export function aggregate(events, { by = 'id' } = {}) {
     const recentShare = recentTotal ? d.recent / recentTotal * 100 : null;
     const prevShare = prevTotal ? d.prev / prevTotal * 100 : null;
     const weekly = weekList.map(w => ({ week: w, share: round1((weeks.get(w).decks.get(d.key) || 0) / weeks.get(w).total * 100) }));
-    // Nombre más usado dentro de la familia
-    const name = by === 'family' ? [...d.names].sort((a, b) => b[1] - a[1])[0][0] : d.name;
     return {
-      key: d.key, name, icons: d.icons, players: d.players, share: round1(share),
+      key: d.key, name: d.name, icons: d.icons, players: d.players, share: round1(share),
       top8: d.top8, wins1st: d.wins1st, topcut: d.topcut,
       topcut_share: round1(d.topcut / totalTop * 100),
       conversion: d.players ? round1(d.topcut / d.players * 100) : 0,   // % de sus jugadores que llegaron al top cut
@@ -211,46 +284,38 @@ export function aggregate(events, { by = 'id' } = {}) {
   return { total, events: events.length, weeks: weekList, decks: list };
 }
 
-// Predicción simple para el siguiente torneo, por familia de deck:
-// uso ponderado por antigüedad (vida media 10 días; oficiales cuentan doble) + tendencia lineal de las
-// últimas semanas + fuerza (conversión a top cut frente a lo esperado). Es una estimación, no una certeza.
-export function predict(official, online) {
-  const fam = new Map();
+// Predicción simple para el siguiente torneo, por deck exacto (sin juntar variantes: "Dragapult" y "Dragapult Dusknoir" van aparte):
+// uso ponderado por antigüedad (vida media 10 días) + tendencia lineal de las últimas semanas + fuerza
+// (conversión a top cut frente a lo esperado). Se calcula por separado para cada fuente. Es una estimación, no una certeza.
+export function predict(events) {
+  const byDeck = new Map();
   const now = Date.now();
-  const add = (events, weight) => {
-    for (const ev of events) {
-      const age = (now - Date.parse(ev.date)) / DAY;
-      const w = weight * Math.pow(0.5, age / 10);
-      const n = ev.standings.length;
-      const cut = Math.max(8, Math.round(n * 0.125));
-      for (const s of ev.standings) {
-        const k = familyOf(s.deck);
-        if (!fam.has(k)) fam.set(k, { key: k, names: new Map(), icons: s.deck.icons, w: 0, top: 0, exp: 0 });
-        const f = fam.get(k);
-        f.names.set(s.deck.name, (f.names.get(s.deck.name) || 0) + 1);
-        f.w += w;
-        if (s.placing && s.placing <= cut) f.top += w;
-        f.exp += w * (cut / n);
-      }
+  for (const ev of events) {
+    const w = Math.pow(0.5, (now - Date.parse(ev.date)) / DAY / 10);
+    const n = ev.standings.length;
+    const cut = Math.max(8, Math.round(n * 0.125));
+    for (const s of ev.standings) {
+      const k = s.deck.id;
+      if (!byDeck.has(k)) byDeck.set(k, { key: k, name: s.deck.name, icons: s.deck.icons, w: 0, top: 0, exp: 0 });
+      const f = byDeck.get(k);
+      f.w += w;
+      if (s.placing && s.placing <= cut) f.top += w;
+      f.exp += w * (cut / n);
     }
-  };
-  add(official, 2);
-  add(online, 1);
-  const totalW = [...fam.values()].reduce((a, f) => a + f.w, 0) || 1;
-  const famAgg = aggregate([...official, ...online], { by: 'family' });
-  const trendBy = new Map(famAgg.decks.map(d => [d.key, d]));
+  }
+  const totalW = [...byDeck.values()].reduce((a, f) => a + f.w, 0) || 1;
+  const trendBy = new Map(aggregate(events).decks.map(d => [d.key, d]));
 
-  return [...fam.values()].map(f => {
+  return [...byDeck.values()].map(f => {
     const share = f.w / totalW * 100;
     const strength = f.exp ? f.top / f.exp : 1;                     // >1: llega al top más de lo esperado
     const weekly = trendBy.get(f.key)?.weekly || [];
     const pts = weekly.slice(-5).map((p, i) => [i, p.share]);
     const slope = pts.length >= 3 ? linSlope(pts) : 0;              // puntos de % por semana
     const predicted = Math.max(0, share + slope * 0.8);
-    const name = [...f.names].sort((a, b) => b[1] - a[1])[0][0];
     const score = predicted * (0.7 + 0.3 * Math.min(2, strength));  // uso esperado ajustado por fuerza
     return {
-      key: f.key, name, icons: f.icons, share: round1(share), predicted: round1(predicted),
+      key: f.key, name: f.name, icons: f.icons, share: round1(share), predicted: round1(predicted),
       slope: round1(slope), strength: Math.round(strength * 100) / 100, score: round1(score),
       outlook: slope > 0.6 ? 'up' : slope < -0.6 ? 'down' : 'stable',
     };
@@ -369,9 +434,10 @@ async function resolveCardImages(cards, known = {}, setIndex = {}) {
 }
 
 export async function buildSnapshot(previous = null) {
-  const [official, online] = await Promise.all([
+  const [official, online, offMu] = await Promise.all([
     fetchOfficial().catch(err => { console.error('meta oficial:', err.message); return null; }),
     fetchOnline().catch(err => { console.error('meta online:', err.message); return null; }),
+    fetchOfficialMatchups(previous?._labsCache || {}).catch(err => { console.error('meta labs:', err.message); return null; }),
   ]);
   if (!official && !online && previous) return { ...previous, stale: true };
   const summarize = (evs, withRecord) => evs.map(e => ({
@@ -380,10 +446,13 @@ export async function buildSnapshot(previous = null) {
       .map(s => ({ placing: s.placing, name: s.name, country: s.country, deck: s.deck, ...(withRecord ? { record: s.record } : {}) })),
   }));
   // Si una fuente falla, se conserva su parte de la foto anterior
-  const off = official ? { ...aggregate(official), list: summarize(official, false) } : previous?.official || { decks: [], list: [], weeks: [], total: 0, events: 0 };
-  const onl = online ? { ...aggregate(online), list: summarize(online, true), matchups: matchupMatrix(online) } : previous?.online || { decks: [], list: [], weeks: [], total: 0, events: 0 };
-  const predictions = official && online ? predict(official, online) : previous?.predictions || predict(official || [], online || []);
-  const icons = [...off.decks, ...onl.decks].flatMap(d => d.icons || []);
+  const empty = { decks: [], list: [], weeks: [], total: 0, events: 0 };
+  const off = official ? { ...aggregate(official), list: summarize(official, false), predictions: predict(official) } : { ...empty, ...previous?.official };
+  const onl = online ? { ...aggregate(online), list: summarize(online, true), matchups: matchupMatrix(online), predictions: predict(online) } : { ...empty, ...previous?.online };
+  // Enfrentamientos oficiales (Labs): si fallan, se conservan los anteriores
+  if (offMu?.events?.length) off.matchups = officialMatchupMatrix(offMu.events);
+  else if (previous?.official?.matchups) off.matchups = previous.official.matchups;
+  const icons = [...off.decks, ...onl.decks, ...(off.matchups?.all || [])].flatMap(d => d.icons || []);
   const sprites = await resolveSprites(icons, previous?.sprites || {});
   // Cartas más usadas: se guardan aparte (otra entrada en la base de datos) por tamaño
   let cards = null;
@@ -394,6 +463,6 @@ export async function buildSnapshot(previous = null) {
       .catch(() => ({ images: previous?._cardImages || {}, setIndex: previous?._setIndex || {} }));
     cards.images = images; cards._setIndex = setIndex;
   }
-  return { updated_at: new Date().toISOString(), official: off, online: onl, predictions, sprites,
-           partial: !official || !online, _cards: cards };
+  return { updated_at: new Date().toISOString(), official: off, online: onl, sprites,
+           partial: !official || !online, _cards: cards, _labsCache: offMu?.events?.length ? offMu.cache : previous?._labsCache || null };
 }
