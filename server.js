@@ -9,6 +9,7 @@ import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot } from './ygo-meta.js';
+import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
 
@@ -1152,8 +1153,10 @@ let metaBuilding = null;
 // POST /api/meta/refresh, que llama una tarea programada cada 6 h. Solo si todavía no existe ninguna foto se arma al vuelo.
 const META_MIN_REFRESH = 5 * 3600e3;
 const POKE_CARDS_KEY = 'pokemon-cards-v1';
-const TECHS_KEY = 'pokemon-techs-v1';            // techs contra cada deck (de la misma actualización del metajuego)
-const CARD_TEXT_KEY = 'pokemon-card-text-v1';     // texto de cartas (para explicar los techs)
+const TECHS_KEY = 'pokemon-techs-v2';            // techs contra cada deck (combinación de fuentes, lo que ve la página)
+const TECHS_ONLINE_KEY = 'pokemon-techs-online-v1';      // candidatos de los torneos online (con el metajuego)
+const TECHS_OFFICIAL_KEY = 'pokemon-techs-official-v1';  // candidatos de los torneos oficiales (Limitless Labs)
+const CARD_TEXT_KEY = 'pokemon-card-text-v2';     // texto de cartas (para explicar los techs)
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
 let ygoBuilding = null;
@@ -1166,7 +1169,7 @@ function rebuildMeta(cur) {
     })()
       .then(async ({ _cards, _cardImages, _setIndex, _labsCache, _techs, ...snap }) => {
         await repo.putKV(META_KEY, snap);
-        if (_techs) await repo.putKV(TECHS_KEY, { ..._techs, updated_at: snap.updated_at });
+        if (_techs) { await repo.putKV(TECHS_ONLINE_KEY, { ..._techs, updated_at: snap.updated_at }); await finalizeTechs(snap).catch(err => console.error('techs:', err.message)); }
         if (_cards) {
           // Un registro de DynamoDB admite 400 KB: si la foto de cartas se acerca, se quitan los arquetipos menos jugados
           const cardsSnap = { ..._cards, updated_at: snap.updated_at };
@@ -1227,10 +1230,44 @@ app.get('/api/events/upcoming', async (_req, res) => {
   res.json({ updated_at: data.updated_at, source: 'https://www.pokedata.ovh', events: data.events.filter(e => e.date >= today) });
 });
 
+// Combina las fuentes de techs (online + oficiales) y guarda lo que ve la página
+async function finalizeTechs(snap) {
+  const [on, off] = await Promise.all([repo.getKV(TECHS_ONLINE_KEY).catch(() => null), repo.getKV(TECHS_OFFICIAL_KEY).catch(() => null)]);
+  if (!on && !off) return null;
+  snap ??= await repo.getKV(META_KEY).catch(() => null);
+  // Rivales: los más jugados online y en eventos oficiales
+  const rivals = new Map();
+  for (const r of on?.rivals || []) rivals.set(r.key, r);
+  for (const d of (snap?.official?.decks || []).slice(0, 12)) if (!rivals.has(deckKey(d.name))) rivals.set(deckKey(d.name), { key: deckKey(d.name), name: d.name, icons: d.icons || [] });
+  const merged = mergeTechs([{ label: 'online', ...(on || {}) }, { label: 'oficial', ...(off || {}) }], [...rivals.values()].slice(0, 22));
+  const out = { ...merged, updated_at: new Date().toISOString(),
+    sources: { online: on ? { events: on.events, lists: on.lists } : null, official: off ? { events: off.events } : null } };
+  await repo.putKV(TECHS_KEY, out);
+  return out;
+}
+// Parte oficial: listas del día 2 de Regionales/Internacionales (Limitless Labs). Cada llamada avanza unas 400 listas
+// y se guarda lo descargado, así que unas cuantas actualizaciones completan los eventos; después solo recalcula.
+let techsBuilding = null, techsLastFull = 0;
+async function rebuildOfficialTechs() {
+  techsBuilding ??= (async () => {
+    const events = await updateOfficialTechData({ getKV: k => repo.getKV(k), putKV: (k, v) => repo.putKV(k, v), deadline: Date.now() + 18000 });
+    const snap = await repo.getKV(META_KEY).catch(() => null);
+    const on = await repo.getKV(TECHS_ONLINE_KEY).catch(() => null);
+    const rivals = [...new Set([...(on?.rivals || []).map(r => r.name), ...(snap?.official?.decks || []).slice(0, 12).map(d => d.name)])];
+    const off = officialTechs(events, rivals);
+    const pending = events.reduce((n, e) => n + e.pending.length, 0);
+    await repo.putKV(TECHS_OFFICIAL_KEY, { ...off, events: events.map(e => ({ name: e.name, date: e.date, lists: Object.keys(e.lists).length, games: e.games?.length || 0 })), pending, updated_at: new Date().toISOString() });
+    if (!pending) techsLastFull = Date.now();
+    await finalizeTechs(snap);
+    return { events: events.length, lists: events.reduce((n, e) => n + Object.keys(e.lists).length, 0), pending };
+  })().finally(() => { techsBuilding = null; });
+  return techsBuilding;
+}
+
 // Techs contra cada deck de Pokémon (se calculan junto con el metajuego)
 app.get('/api/meta/techs', async (_req, res) => {
   let t = await repo.getKV(TECHS_KEY).catch(() => null);
-  if (!t) { await getMetaSnapshot().catch(() => null); t = await repo.getKV(TECHS_KEY).catch(() => null); }
+  if (!t) t = await finalizeTechs().catch(() => null);
   if (!t) throw new HttpError(503, 'Los techs se calculan en la próxima actualización del metajuego. Intenta más tarde.');
   res.set('Cache-Control', 'public, max-age=300');
   res.json(t);
@@ -1239,7 +1276,7 @@ app.get('/api/meta/techs', async (_req, res) => {
 // Texto de hasta 10 cartas (por nombre), para explicar por qué funciona un tech. Se guarda en la base de datos.
 let cardTextCache = null;
 app.get('/api/meta/card-text', async (req, res) => {
-  const names = [...new Set(String(req.query.names || '').split('|').map(n => str(n, 80)).filter(Boolean))].slice(0, 10);
+  const names = [...new Set(String(req.query.names || '').split('|').map(n => str(n, 80)).filter(Boolean))].slice(0, 18);
   cardTextCache ??= (await repo.getKV(CARD_TEXT_KEY).catch(() => null)) || {};
   const missing = names.filter(n => !textOk(cardTextCache[n.toLowerCase()]));
   if (missing.length) {
@@ -1293,6 +1330,12 @@ app.get('/api/meta/decklist', async (req, res) => {
 // Un administrador puede forzarla con ?force=1.
 // ?part=pokemon (por defecto) o ?part=yugioh: cada parte se actualiza por separado (la función tiene 30 s)
 app.post('/api/meta/refresh', async (req, res) => {
+  if (req.query.part === 'techs') {
+    // Si ya está todo descargado, como mucho una vez por hora (cualquiera puede llamarlo)
+    if (!techsBuilding && techsLastFull && Date.now() - techsLastFull < 3600e3 && !(req.query.force === '1' && isAdmin(req.user)))
+      return res.json({ ok: true, part: 'techs', refreshed: false });
+    return res.json({ ok: true, part: 'techs', ...(await rebuildOfficialTechs()) });
+  }
   const ygo = req.query.part === 'yugioh';
   const key = ygo ? YGO_KEY : META_KEY;
   const cur = await repo.getKV(key).catch(() => null);

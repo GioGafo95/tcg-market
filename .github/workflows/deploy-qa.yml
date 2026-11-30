@@ -79,3 +79,4 @@ jobs:
         run: |
           curl -sS --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=pokemon" || echo "No se pudo actualizar Pokémon ahora"
           curl -sS --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=yugioh" || echo "No se pudo actualizar Yu-Gi-Oh! ahora"
+          curl -sS --max-time 40 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=techs" || echo "No se pudieron actualizar los techs ahora"

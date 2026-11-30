@@ -81,10 +81,13 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   compartidas por el navegador y el servidor.
 - **Competitivo** (`#/competitivo`), con submenú en el orden de un jugador competitivo: Metajuego · Resultados (Oficiales / Online) ·
   Enfrentamientos y techs · Cartas más usadas · Torneos (Próximos oficiales / Torneos en la app) · Mis partidas:
-  - **Techs contra un deck** (`#/competitivo/enfrentamientos`, `techMatrix` en [meta.js](meta.js)): eliges el deck rival y
-    muestra las cartas con las que el mismo deck gana más contra él (listas y emparejamientos de torneos online de Limitless,
-    comparando listas de un mismo arquetipo con y sin la carta), con la ventaja en puntos, partidas, quién la usa y por qué
-    ayuda (pistas del texto oficial de la carta, que se lee de TCGdex y se guarda). Junto con el comparador y la matriz.
+  - **Techs contra un deck** (`#/competitivo/enfrentamientos`, [techs.js](techs.js)): eliges el deck rival y muestra las
+    cartas con las que el mismo deck gana más contra él, comparando listas de un mismo arquetipo con y sin la carta. Dos
+    fuentes que se combinan: **torneos oficiales** recientes de Limitless Labs (listas de los jugadores del día 2 de
+    Regionales/Internacionales y todas sus partidas; se descargan de a poco con `POST /api/meta/refresh?part=techs` y se
+    guardan por evento) y **torneos online** grandes. Cada tech trae sus fuentes y partidas, ejemplos por deck (% con y sin
+    la carta) y razones concretas que cruzan el texto de la carta (TCGdex: tipo, debilidad, PS, ataques, habilidades) con
+    lo que casi siempre juega el rival. Las líneas evolutivas van juntas. Junto con el comparador y la matriz.
   - **Metajuego de Pokémon TCG (Estándar)** con tres fuentes: torneos **oficiales** (Regionales, Internacionales y
     Special Events; resultados públicos de [limitlesstcg.com](https://limitlesstcg.com)), torneos **online** (API pública de
     [play.limitlesstcg.com](https://docs.limitlesstcg.com/developer/tournaments.html), sin clave) y los torneos de **Macai**

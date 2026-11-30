@@ -472,7 +472,7 @@ async function viewCatalog(params) {
             <a class="qa" href="#/vender"><span>🃏</span>Vender carta</a>
             <a class="qa" href="#/decks/nuevo"><span>📚</span>Armar deck</a>
             <a class="qa" href="#/mis-cartas"><span>🏷️</span>Mis ventas</a>
-            <a class="qa" href="#/torneos"><span>⚔️</span>Torneos</a>
+            <a class="qa" href="#/torneos/nuevo"><span>⚔️</span>Crear torneo</a>
           </div>` : `
           <span class="kicker">✦ Pokémon · Yu-Gi-Oh! ✦</span>
           <h1>Cada carta tiene una historia.<br><span class="grad">Encuentra la tuya.</span></h1>
@@ -3030,6 +3030,8 @@ const TECH_HINTS = [
   [/\+\d+ hp|gets \+\d+ hp/i, 'da PS extra para aguantar un golpe más'],
   [/heal/i, 'cura daño'],
   [/for each prize card your opponent has taken|prize cards your opponent has taken/i, 'se fortalece cuando vas perdiendo en premios'],
+  [/takes? \d+ fewer prize/i, 'hace que el rival tome un premio menos'],
+  [/look at the (top|bottom) \d+ cards of your deck.{0,60}pokémon/i, 'te ayuda a encontrar el Pokémon que necesitas'],
   [/draw (\d+ )?cards?/i, 'te da robo para reponerte'],
   [/search your deck/i, 'busca cartas clave de tu deck'],
   [/your opponent's active pokémon is now (asleep|confused|paralyzed|poisoned|burned)/i, 'deja al rival con una condición especial'],
@@ -3052,14 +3054,14 @@ async function viewMatchups(params) {
       <p class="muted">Prepárate contra el deck que te preocupa: qué cartas te ayudan contra él y cómo le va a cada deck contra los demás.</p></div></div>
 
     ${tdecks.length ? `<section class="panel tech-panel" id="techPanel">
-      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta">Elige el deck rival · torneos online de Limitless con listas</span></div>
+      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta" id="techSources">Elige el deck rival</span></div>
       <div class="tech-rivals">${tdecks.map(d => `<button type="button" class="tech-rival ${d === pick ? 'active' : ''}" data-vs="${esc(d.key)}" aria-pressed="${d === pick}">${deckIcons(d, sprites)}<span>${esc(d.name)}</span></button>`).join('')}</div>
       <div id="techList" aria-live="polite"></div>
       <details class="manual method"><summary>¿Cómo se calcula?</summary>
-        <p class="card-meta">Con las listas y los emparejamientos de los torneos online de Limitless: para cada carta se compara el % de victorias contra el rival
+        <p class="card-meta">Con dos fuentes de Limitless: los <b>torneos oficiales</b> recientes (Regionales e Internacionales; listas de los jugadores que pasaron al día 2 y todas sus partidas) y los <b>torneos online</b> grandes (listas y emparejamientos). Para cada carta se compara el % de victorias contra el rival
         de las listas de un mismo deck que la llevan contra las del mismo deck que no la llevan (así no cuenta que la jueguen decks fuertes), y se combinan
-        todos los decks. Solo aparecen cartas que no son base de su deck y con suficientes partidas; con pocas partidas la ventaja se reduce. Es una pista
-        estadística para tu preparación: pruébala en tu lista antes de un torneo.</p></details>
+        todos los decks. Solo aparecen cartas que no son base de su deck y con suficientes partidas; con pocas partidas la ventaja se reduce. Las razones cruzan el texto oficial de la carta con lo que casi
+        siempre juega el rival (tipos, debilidades, PS, habilidades, Fase 2). Es una pista estadística para tu preparación: pruébala en tu lista antes de un torneo.</p></details>
     </section>` : '<div class="empty small">Los techs aparecen después de la próxima actualización del metajuego.</div>'}
 
     <div class="section-head"><h2>📈 Enfrentamientos</h2>
@@ -3072,39 +3074,103 @@ async function viewMatchups(params) {
   document.getElementById('srcSel').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) go(`#/competitivo/enfrentamientos?fuente=${b.dataset.src}`); });
   bindMatchupFinder();
   if (!pick) return;
+  const srcBox = document.getElementById('techSources');
+  if (srcBox && techs.sources) {
+    const on = techs.sources.online, off = techs.sources.official?.events || [];
+    const parts = [];
+    if (off.length) parts.push(`${off.length} eventos oficiales (${off.map(e => e.name.replace(/^(Regional|Internacional|Special Event) /, '')).join(', ')}; ${off.reduce((n, e) => n + e.lists, 0).toLocaleString('es-MX')} listas del día 2)`);
+    if (on) parts.push(`${on.events} torneos online grandes (${(on.lists || 0).toLocaleString('es-MX')} listas)`);
+    srcBox.textContent = parts.length ? `Fuentes: ${parts.join(' + ')}` : 'Elige el deck rival';
+  }
 
   const archName = id => techs.archNames?.[id] || id;
+  const TYPE_ES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuridad', Metal: 'Metal', Dragon: 'Dragón', Colorless: 'Incoloro', Fairy: 'Hada' };
+  const SRC_ES = { online: 'Online', oficial: 'Oficiales' };
+  const list2 = arr => arr.length <= 1 ? (arr[0] || '') : `${arr.slice(0, -1).join(', ')} y ${arr.at(-1)}`;
+  // Razones concretas: lo que hace el tech cruzado con lo que juega el rival (sus cartas que casi siempre lleva)
+  function contextReasons(t, info, rival, profile, rinfo) {
+    const out = [], text = info.text || '';
+    const core = profile.filter(p => p.cat === 'p').map(p => ({ ...p, ...(rinfo[p.name] || {}) }));
+    const exs = core.filter(p => / ex$/i.test(p.name)).map(p => p.name);
+    const stage2 = core.filter(p => p.stage === 'Stage2').map(p => p.name);
+    const withAbility = core.filter(p => p.abilities?.length).map(p => `${p.name} (${p.abilities[0]})`);
+    const special = profile.filter(p => p.cat === 'e').map(p => p.name);
+    const tools = profile.filter(p => p.cat === 't' && (rinfo[p.name]?.trainer_type === 'Tool')).map(p => p.name);
+    const attackers = core.filter(p => p.hp && p.stage !== 'Basic' || / ex$/i.test(p.name));
+    if (/stage 2/i.test(text) && stage2.length) out.push(`${rival} depende de Pokémon de Fase 2 (${list2(stage2.slice(0, 3))}) y esta carta los castiga.`);
+    if (/abilit/i.test(text) && /(no abilities|can't use|have no|is blocked|their abilities)/i.test(text) && withAbility.length) out.push(`${rival} usa habilidades clave: ${list2(withAbility.slice(0, 3))}.`);
+    if (/pokémon ex/i.test(text) && exs.length) out.push(`Sus Pokémon principales son ex (${list2(exs.slice(0, 3))}), justo a los que afecta esta carta.`);
+    if (/special energy/i.test(text) && special.length) out.push(`${rival} juega Energía especial (${list2(special.slice(0, 2))}).`);
+    if (/pokémon tool/i.test(text) && tools.length) out.push(`${rival} usa Herramientas (${list2(tools.slice(0, 2))}).`);
+    if (/prize cards? your opponent has taken|for each prize card/i.test(text) && exs.length) out.push(`${rival} toma premios rápido con sus ex, y esta carta se vuelve más fuerte mientras vas perdiendo.`);
+    if (/(damage counters?|\d+ damage).{0,50}bench/i.test(text)) {
+      const fragile = core.filter(p => p.stage === 'Basic' && p.hp && p.hp <= 70).map(p => `${p.name} (${p.hp} PS)`);
+      if (fragile.length) out.push(`Sus básicos en banca tienen pocos PS: ${list2(fragile.slice(0, 3))}.`);
+    }
+    // Efectos que nombran un tipo con símbolo ({N} = Dragón…): ¿el rival juega Pokémon de ese tipo?
+    const SYM = { G: 'Grass', R: 'Fire', W: 'Water', L: 'Lightning', P: 'Psychic', F: 'Fighting', D: 'Darkness', M: 'Metal', N: 'Dragon', Y: 'Fairy', C: 'Colorless' };
+    const target = /opponent's \{([A-Z])\} Pokémon/.exec(text)?.[1];
+    if (target && SYM[target]) {
+      const hit = core.filter(p => p.types?.includes(SYM[target])).map(p => p.name);
+      const newWeak = /weakness .{0,60}is now \{([A-Z])\}/i.exec(text)?.[1];
+      if (hit.length) out.push(`Afecta a los Pokémon de tipo ${TYPE_ES[SYM[target]]} del rival (${list2(hit.slice(0, 3))})${newWeak && SYM[newWeak] ? ` y los vuelve débiles a ${TYPE_ES[SYM[newWeak]]}: con un atacante de ese tipo les haces el doble de daño` : ''}.`);
+    }
+    if (/takes? \d+ fewer prize/i.test(text) && exs.length) out.push(`${rival} gana tomando premios con sus ataques; con esta carta toma un premio menos al noquear.`);
+    if (/damage counters on your opponent's benched|on your benched pokémon|to your benched/i.test(rinfo[core[0]?.name]?.text || '') && /benched pokémon.{0,40}(prevent|can't|isn't affected|no damage)/i.test(text)) out.push(`Protege tu banca del daño que reparte ${rival}.`);
+    // Debilidad: el tipo del tech coincide con la debilidad de los Pokémon clave del rival
+    if (info.category === 'pokemon' && info.types?.length) {
+      const weak = core.filter(p => p.weaknesses?.some(w => info.types.includes(w))).map(p => p.name);
+      if (weak.length) out.push(`Es de tipo ${TYPE_ES[info.types[0]] || info.types[0]} y ${list2(weak.slice(0, 2))} ${weak.length > 1 ? 'son débiles' : 'es débil'} a ese tipo (doble daño).`);
+      // ¿Noquea de un golpe a algún Pokémon clave?
+      const big = Math.max(0, ...(info.attacks || []).map(a => a.damage));
+      const kos = attackers.filter(p => p.hp && big >= p.hp).map(p => `${p.name} (${p.hp} PS)`);
+      if (big && kos.length) out.push(`Su ataque de ${big} de daño noquea de un golpe a ${list2(kos.slice(0, 2))}.`);
+    }
+    return out.slice(0, 3);
+  }
+
   const renderTechs = async () => {
     const list = techs.techs[pick.key] || [];
+    const profile = techs.profiles?.[pick.key] || [];
     const box = document.getElementById('techList');
     box.innerHTML = list.length ? `<p class="tech-intro">Cartas que ayudan contra <b>${esc(pick.name)}</b>, de la que más a la que menos:</p>
       <div class="tech-grid">${list.map((t, i) => {
         const img = limitlessCardImage(t.set, t.number);
         const games = t.with.games + t.without.games;
+        const srcs = Object.entries(t.sources || {}).filter(([, n]) => n).map(([k, n]) => `<span class="tech-src ${k}">${SRC_ES[k] || k} · ${n.toLocaleString('es-MX')} partidas</span>`).join('');
+        const ex = (t.examples || []).filter(e => e[1] >= 5 && e[3] >= 5).slice(0, 2);
         return `<article class="tech-card">
           <div class="tech-img">${img ? `<img src="${esc(img)}" alt="${esc(t.name)}" loading="lazy" data-zoom="${esc(img.replace(/_SM\.png$/, '_LG.png'))}">` : `<span class="db-noimg">${esc(t.name)}</span>`}<span class="tech-rank">${i + 1}</span></div>
           <div class="tech-body">
-            <div class="tech-top"><b>${esc(t.name)}</b><span class="tech-lift" title="Puntos de % de victorias de más para el mismo deck">+${t.lift.toFixed(1)} pts</span></div>
-            <p class="tech-why" data-why="${esc(t.name)}"><span class="tech-loading">Revisando qué hace la carta…</span></p>
-            <p class="tech-stat">El mismo deck gana <b>${t.lift.toFixed(1)} puntos más</b> contra ${esc(pick.name)} cuando la incluye · ${games.toLocaleString('es-MX')} partidas · la usan ${t.archetypes.map(a => esc(archName(a))).join(', ')}</p>
+            <div class="tech-top"><b>${esc(t.name)}${t.line?.length ? `<small> con ${esc(t.line.join(', '))}</small>` : ''}</b><span class="tech-lift" title="Puntos de % de victorias de más para el mismo deck">+${t.lift.toFixed(1)} pts</span></div>
+            <div class="tech-srcs">${srcs}</div>
+            <div class="tech-why" data-why="${esc(t.name)}"><span class="tech-loading">Revisando qué hace la carta…</span></div>
+            ${ex.length ? `<ul class="tech-ex">${ex.map(e => `<li><b>${esc(archName(e[0]))}</b>: ${e[2]}% de victorias con la carta vs ${e[4]}% sin ella <small>(${e[1] + e[3]} partidas, ${SRC_ES[e[5]] || e[5]})</small></li>`).join('')}</ul>` : ''}
+            <p class="tech-stat">En total, el mismo deck gana <b>${t.lift.toFixed(1)} puntos más</b> contra ${esc(pick.name)} cuando la incluye (${games.toLocaleString('es-MX')} partidas).</p>
             <details class="tech-text"><summary>Texto de la carta (inglés)</summary><p data-text="${esc(t.name)}">Cargando…</p></details>
           </div>
         </article>`;
       }).join('')}</div>` : `<div class="empty small">Todavía no hay suficientes partidas para recomendar techs contra ${esc(pick.name)}.</div>`;
     box.querySelectorAll('[data-zoom]').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.dataset.zoom, label: im.alt }], 0)));
     if (!list.length) return;
-    const { cards } = await api(`/api/meta/card-text?names=${encodeURIComponent(list.map(t => t.name).join('|'))}`).catch(() => ({ cards: {} }));
+    // Texto de los techs y de las cartas clave del rival (para cruzar lo que hace cada tech con lo que juega el rival)
+    const rivalNames = profile.filter(p => p.cat === 'p' || p.cat === 'e').slice(0, 8).map(p => p.name);
+    const names = [...new Set([...list.map(t => t.name), ...rivalNames])].slice(0, 18);
+    const { cards } = await api(`/api/meta/card-text?names=${encodeURIComponent(names.join('|'))}`).catch(() => ({ cards: {} }));
     if (!document.body.contains(box)) return;
+    const rinfo = Object.fromEntries(rivalNames.map(n => [n, cards[n] || {}]));
     for (const t of list) {
       const info = cards[t.name] || {};
       const hints = techHints(info.text);
-      const kind = info.category === 'pokemon' ? `Pokémon${info.stage === 'Basic' ? ' básico' : ''}` : info.trainer_type ? ({ Supporter: 'Partidario', Item: 'Objeto', Tool: 'Herramienta', Stadium: 'Estadio' }[info.trainer_type] || 'Entrenador') : info.category === 'energy' ? 'Energía especial' : '';
+      const ctx = contextReasons(t, info, pick.name, profile, rinfo);
+      const kind = info.category === 'pokemon' ? `Pokémon${info.stage === 'Basic' ? ' básico' : info.stage ? ` (${info.stage.replace('Stage', 'Fase ')})` : ''}` : info.trainer_type ? ({ Supporter: 'Partidario', Item: 'Objeto', Tool: 'Herramienta', Stadium: 'Estadio' }[info.trainer_type] || 'Entrenador') : info.category === 'energy' ? 'Energía especial' : '';
       const why = box.querySelector(`[data-why="${CSS.escape(t.name)}"]`);
-      if (why) why.innerHTML = `${kind ? `<span class="tech-kind">${esc(kind)}</span> ` : ''}${hints.length
-        ? `<b>Por qué ayuda:</b> ${esc(hints.join('; '))}.`
-        : `<b>Por qué ayuda:</b> rinde mejor contra ${esc(pick.name)} que la carta que reemplaza en la lista (revisa su texto).`}`;
+      if (why) why.innerHTML = `${kind ? `<span class="tech-kind">${esc(kind)}</span> ` : ''}${ctx.length
+        ? `<b>Por qué contra ${esc(pick.name)}:</b><ul class="tech-reasons">${ctx.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${hints.length ? `<small class="tech-does">Qué hace: ${esc(hints.join('; '))}.</small>` : ''}`
+        : hints.length ? `<b>Qué hace:</b> ${esc(hints.join('; '))}.`
+        : `<b>Por qué:</b> los resultados muestran que rinde mejor contra ${esc(pick.name)} que la carta que reemplaza (revisa su texto).`}`;
       const txt = box.querySelector(`[data-text="${CSS.escape(t.name)}"]`);
-      if (txt) txt.textContent = info.text || 'Sin texto disponible.';
+      if (txt) txt.textContent = info.text || 'Sin texto disponible todavía.';
     }
   };
   document.querySelector('.tech-rivals').addEventListener('click', e => {

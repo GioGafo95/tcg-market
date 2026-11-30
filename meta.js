@@ -1,3 +1,4 @@
+import { onlineTechs, deckKey } from './techs.js';
 // Metajuego competitivo de Pokémon TCG (formato Estándar).
 //
 // Fuentes:
@@ -275,106 +276,6 @@ function buildMatrix(usage, cells, top, extended) {
   return { decks: decks.slice(0, top).map(pub), all: decks.map(pub), cells: out };
 }
 
-// ---------- Techs contra cada deck (torneos online con listas y emparejamientos) ----------
-// Para cada deck rival B y cada carta C: se compara el % de victorias contra B de las listas de un mismo arquetipo
-// que SÍ llevan C contra las del mismo arquetipo que NO la llevan (así no cuenta que C la jueguen decks fuertes).
-// Se combinan todos los arquetipos con un promedio ponderado por partidas. Solo cuentan cartas que no son base del
-// arquetipo (las lleva entre 5 % y 85 % de sus listas) y que no son básicas de todo el formato.
-export function techMatrix(online, { topDecks = 16, minEffective = 12, perDeck = 8 } = {}) {
-  const BASIC_E = /^(basic\s+)?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
-  const usage = new Map();
-  for (const t of online) for (const s of t.standings) { const u = usage.get(s.deck.id) || { deck: s.deck, n: 0 }; u.n++; usage.set(s.deck.id, u); }
-  const top = [...usage.values()].sort((a, b) => b.n - a.n).slice(0, topDecks).map(x => x.deck);
-  const topIds = new Set(top.map(d => d.id));
-
-  // Cartas de cada lista (por nombre) y en qué % de listas de su arquetipo aparece cada carta
-  const cardMeta = new Map();          // nombre → { name, cat, set, number }
-  const listCards = l => {
-    const out = new Set();
-    for (const [cat, code] of [['pokemon', 'p'], ['trainer', 't'], ['energy', 'e']]) for (const c of l?.[cat] || []) {
-      if (!c?.name || BASIC_E.test(c.name)) continue;
-      out.add(c.name);
-      if (!cardMeta.has(c.name)) cardMeta.set(c.name, { name: c.name, cat: code, set: c.set || '', number: c.number || '' });
-    }
-    return out;
-  };
-  const archLists = new Map(), allLists = [];
-  const players = new Map();           // `${evento}|${jugador}` → { arch, cards }
-  for (const t of online) for (const s of t.standings) {
-    if (!s.list) continue;
-    const cards = listCards(s.list);
-    players.set(`${t.id}|${s.player}`, { arch: s.deck.id, cards });
-    allLists.push(cards);
-    if (!archLists.has(s.deck.id)) archLists.set(s.deck.id, []);
-    archLists.get(s.deck.id).push(cards);
-  }
-  const shareIn = (lists, name) => lists.reduce((n, l) => n + (l.has(name) ? 1 : 0), 0) / (lists.length || 1);
-  const globalShare = new Map();
-  for (const name of cardMeta.keys()) globalShare.set(name, shareIn(allLists, name));
-
-  // Partidas: para cada rival B, por arquetipo A y carta C → victorias/partidas con y sin C
-  const stats = new Map();             // B → A → { g, w, cards: Map(C → { g, w }) }
-  for (const t of online) {
-    if (!t.pairings) continue;
-    for (const p of t.pairings) {
-      if (p.winner === undefined || p.winner === null) continue;
-      const a = players.get(`${t.id}|${p.player1}`), b = players.get(`${t.id}|${p.player2}`);
-      if (!a || !b || a.arch === b.arch) continue;
-      for (const [me, opp, score] of [[a, b, p.winner === 0 ? 0.5 : p.winner === p.player1 ? 1 : 0], [b, a, p.winner === 0 ? 0.5 : p.winner === p.player2 ? 1 : 0]]) {
-        if (!topIds.has(opp.arch)) continue;
-        const byB = stats.get(opp.arch) || stats.set(opp.arch, new Map()).get(opp.arch);
-        const byA = byB.get(me.arch) || byB.set(me.arch, { g: 0, w: 0, cards: new Map() }).get(me.arch);
-        byA.g++; byA.w += score;
-        for (const c of me.cards) { const x = byA.cards.get(c) || byA.cards.set(c, { g: 0, w: 0 }).get(c); x.g++; x.w += score; }
-      }
-    }
-  }
-
-  const techs = {};
-  for (const B of top) {
-    const byB = stats.get(B.id); if (!byB) continue;
-    const agg = new Map();             // C → { num, den, gWith, wWith, gWithout, wWithout, archs:Set }
-    for (const [A, s] of byB) {
-      const lists = archLists.get(A) || [];
-      for (const [c, x] of s.cards) {
-        const share = shareIn(lists, c);
-        if (share < 0.05 || share > 0.85 || globalShare.get(c) > 0.6) continue;
-        const gw = x.g, ww = x.w, gn = s.g - x.g, wn = s.w - x.w;
-        if (gw < 3 || gn < 3) continue;
-        const weight = (gw * gn) / (gw + gn);           // peso: cuánto informa este arquetipo
-        const diff = ww / gw - wn / gn;
-        const r = agg.get(c) || agg.set(c, { num: 0, den: 0, gWith: 0, wWith: 0, gWithout: 0, wWithout: 0, archs: new Set() }).get(c);
-        r.num += diff * weight; r.den += weight; r.gWith += gw; r.wWith += ww; r.gWithout += gn; r.wWithout += wn; r.archs.add(A);
-      }
-    }
-    const list = [...agg.entries()]
-      // Además, el total (sin separar por arquetipo) no debe contradecirlo: así se descartan señales de puro ruido
-      .filter(([, r]) => r.den >= minEffective && r.wWith / r.gWith >= r.wWithout / r.gWithout)
-      // Se "encoge" la ventaja hacia 0 cuando hay pocas partidas, para no premiar golpes de suerte
-      .map(([c, r]) => ({ c, r, lift: (r.num / r.den) * (r.den / (r.den + 15)) }))
-      .filter(x => x.lift >= 0.03)
-      .sort((x, y) => y.lift - x.lift)
-      .slice(0, perDeck)
-      .map(({ c, r, lift }) => {
-        const m = cardMeta.get(c);
-        return {
-          name: c, cat: m.cat, set: m.set, number: m.number,
-          lift: Math.round(lift * 1000) / 10,
-          with: { games: r.gWith, wr: Math.round(r.wWith / r.gWith * 1000) / 10 },
-          without: { games: r.gWithout, wr: Math.round(r.wWithout / r.gWithout * 1000) / 10 },
-          archetypes: [...r.archs].slice(0, 4),
-        };
-      });
-    if (list.length) techs[B.id] = list;
-  }
-  const names = new Map([...usage.values()].map(x => [x.deck.id, x.deck]));
-  return {
-    decks: top.filter(d => techs[d.id]).map(d => ({ key: d.id, name: d.name, icons: d.icons })),
-    techs,
-    archNames: Object.fromEntries([...new Set(Object.values(techs).flat().flatMap(t => t.archetypes))].map(id => [id, names.get(id)?.name || id])),
-  };
-}
-
 // ---------- Agregación ----------
 
 const weekOf = date => { const d = new Date(date); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -628,8 +529,16 @@ export async function buildSnapshot(previous = null) {
       if (list && e) e.champion_list = onlineDecklist(list);
     }
   }
-  // Techs contra cada deck (se guardan aparte, como las cartas más usadas)
-  const techs = online ? (() => { try { return techMatrix(online); } catch (err) { console.error("techs:", err.message); return null; } })() : null;
+  // Techs contra cada deck, parte online (la parte oficial se arma aparte con /api/meta/refresh?part=techs)
+  const techs = online ? (() => {
+    try {
+      const usage = new Map();
+      for (const t of online) for (const s of t.standings) { const u = usage.get(s.deck.id) || { deck: s.deck, n: 0 }; u.n++; usage.set(s.deck.id, u); }
+      const rivals = [...usage.values()].sort((a, b) => b.n - a.n).slice(0, 18).map(x => ({ key: deckKey(x.deck.name), name: x.deck.name, icons: x.deck.icons || [] }));
+      return { ...onlineTechs(online, rivals.map(r => r.name)), rivals, events: online.filter(t => t.pairings).length,
+               lists: online.reduce((n, t) => n + t.standings.filter(s => s.list).length, 0) };
+    } catch (err) { console.error('techs:', err.message); return null; }
+  })() : null;
   return { updated_at: new Date().toISOString(), official: off, online: onl, sprites,
            partial: !official || !online, _cards: cards, _techs: techs, _labsCache: offMu?.events?.length ? offMu.cache : previous?._labsCache || null };
 }

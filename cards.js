@@ -289,7 +289,9 @@ export async function pokemonCardText(name) {
   if (c.effect) parts.push(c.effect);
   for (const a of c.abilities || []) parts.push(`[${a.type || 'Ability'}] ${a.name}: ${a.effect || ''}`);
   for (const a of c.attacks || []) parts.push(`[Ataque] ${a.name}${a.damage ? ` (${a.damage})` : ''}${a.effect ? `: ${a.effect}` : ''}`);
-  return { text: parts.join('\n').slice(0, 900), category: pokemonKind(c.category, c.name).category, trainer_type: c.trainerType || '', stage: c.stage || '', hp: c.hp || null };
+  return { text: parts.join('\n').slice(0, 900), category: pokemonKind(c.category, c.name).category, trainer_type: c.trainerType || '', stage: c.stage || '', hp: c.hp || null,
+    types: c.types || [], weaknesses: (c.weaknesses || []).map(w => w.type), abilities: (c.abilities || []).map(a => a.name),
+    attacks: (c.attacks || []).map(a => ({ name: a.name, damage: parseInt(a.damage, 10) || 0 })) };
 }
 
 export async function getCardByRef(game, refId) {

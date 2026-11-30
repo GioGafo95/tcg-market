@@ -2241,3 +2241,15 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
 .chart-legend span.hl { color: var(--ink); font-weight: 900; }
 .chart-legend span.hl i { height: 5px; }
 @media (max-width: 600px) { .chart-follow { width: 100%; } .chart-follow select { flex: 1; max-width: none; } }
+
+/* Techs: fuentes, ejemplos y razones */
+.tech-top small { display: block; font-family: var(--font-body, inherit); font-weight: 700; font-size: .72rem; color: var(--ink-soft); }
+.tech-srcs { display: flex; flex-wrap: wrap; gap: .25rem; }
+.tech-src { padding: .05rem .45rem; border-radius: 999px; font-size: .7rem; font-weight: 800; background: rgba(90, 60, 30, .1); color: var(--ink); }
+.tech-src.oficial { background: #f6e2a8; color: #6b4a0e; }
+.tech-src.online { background: #e9e0fb; color: #4b2f8f; }
+.tech-why { font-size: .86rem; color: var(--ink); }
+.tech-reasons { margin: .25rem 0 .2rem; padding-left: 1.1rem; display: grid; gap: .15rem; }
+.tech-does { display: block; color: var(--ink-soft); font-size: .78rem; }
+.tech-ex { margin: 0; padding-left: 1.1rem; font-size: .8rem; color: var(--ink); display: grid; gap: .1rem; }
+.tech-ex small { color: var(--ink-soft); }
