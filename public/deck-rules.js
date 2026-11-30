@@ -137,3 +137,31 @@ export function mergeCards(cards) {
   }
   return out;
 }
+
+// ---------- Orden de un deck de Pokémon (como los constructores competitivos) ----------
+// Pokémon por línea evolutiva (Básico → Fase 1 → Fase 2 juntos; primero las líneas con más copias),
+// Entrenadores por tipo (Partidario, Objeto, Herramienta, Estadio) y Energía especial antes que la básica.
+// Usa los datos stage / evolves_from / trainer_type / energy_type de cada carta; si faltan, ordena por copias.
+export const TRAINER_TYPES = ['Supporter', 'Item', 'Tool', 'Stadium'];
+export const TRAINER_LABEL = { Supporter: 'Partidarios', Item: 'Objetos', Tool: 'Herramientas', Stadium: 'Estadios', '': 'Otros entrenadores' };
+const STAGE_ORDER = { Basic: 0, Stage1: 1, Stage2: 2, VMAX: 2, VSTAR: 2, MEGA: 2, BREAK: 3, LEVEL_UP: 3, 'LV.X': 3 };
+const byCopies = (a, b) => b.qty - a.qty || a.name.localeCompare(b.name);
+export function sortPokemonDeck(cards) {
+  const pokemon = cards.filter(c => c.category === 'pokemon');
+  const key = n => String(n || '').toLowerCase().replace(/\s+(ex|v|vmax|vstar|gx)$/i, '');
+  const byName = new Map(pokemon.map(c => [key(c.name), c]));
+  // Raíz de la línea: se sigue "evoluciona de" mientras esa carta esté en el deck
+  const rootOf = (c) => { let cur = c, seen = 0; while (cur.evolves_from && byName.has(key(cur.evolves_from)) && seen++ < 4) cur = byName.get(key(cur.evolves_from)); return key(cur.name); };
+  const lines = new Map();
+  for (const c of pokemon) { const r = rootOf(c); if (!lines.has(r)) lines.set(r, []); lines.get(r).push(c); }
+  const lineTotal = l => l.reduce((n, c) => n + c.qty, 0);
+  const sortedPokemon = [...lines.values()]
+    .sort((a, b) => lineTotal(b) - lineTotal(a) || (b.length - a.length) || key(a[0].name).localeCompare(key(b[0].name)))
+    .flatMap(l => l.sort((a, b) => (STAGE_ORDER[a.stage] ?? 1) - (STAGE_ORDER[b.stage] ?? 1) || byCopies(a, b)));
+  const trainers = cards.filter(c => c.category === 'trainer')
+    .sort((a, b) => ((TRAINER_TYPES.indexOf(a.trainer_type) + 5) % 5) - ((TRAINER_TYPES.indexOf(b.trainer_type) + 5) % 5) || byCopies(a, b));
+  const energy = cards.filter(c => c.category === 'energy')
+    .sort((a, b) => (a.basic_energy ? 1 : 0) - (b.basic_energy ? 1 : 0) || byCopies(a, b));
+  const rest = cards.filter(c => !['pokemon', 'trainer', 'energy'].includes(c.category)).sort(byCopies);
+  return [...sortedPokemon, ...trainers, ...energy, ...rest];
+}

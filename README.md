@@ -60,6 +60,10 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
 - **Accesorios TCG** (`#/accesorios`): micas, deck boxes, tapetes, carpetas, toploaders, dados y más. Se publican
   como las cartas (fotos, contacto, editar, marcar vendido) con categoría, marca, estado (nuevo, como nuevo, usado)
   y para qué juego (Pokémon, Yu-Gi-Oh! o universal). No se mezclan con el catálogo de cartas.
+- **App instalable (PWA)**: [manifest.webmanifest](public/manifest.webmanifest) y [sw.js](public/sw.js). En Android, Chrome ofrece
+  "Instalar" (la app avisa con un banner; "Ahora no" lo pospone 14 días) y queda con ícono y a pantalla completa. El service
+  worker guarda el front versionado y las imágenes del sitio para abrir más rápido y muestra un aviso sin conexión; la
+  API y las fotos de usuarios nunca se guardan. Íconos en `public/img/icon-*.png`. Base para publicarla en Play Store (TWA).
 - **Decks** (`#/decks`): cada usuario arma y guarda los decks que quiera (máximo 100) de Pokémon o Yu-Gi-Oh!.
   - **Constructor** (estilo Limitless): el deck a la izquierda como cuadrícula de cartas y el buscador a la derecha. Se
     arrastran cartas del buscador al deck (Ctrl = 4) y del deck al buscador para quitarlas; dentro del deck se reordenan y

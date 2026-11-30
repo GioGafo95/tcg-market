@@ -254,6 +254,26 @@ export async function searchCards(game, query, page = 1, source = '') {
 }
 
 // Vuelve a consultar una carta concreta por su ref_id (al guardar, para no confiar en el precio que mande el navegador)
+// Datos para ordenar un deck: tipo, fase, de qué evoluciona y tipo de entrenador / energía.
+// Se usa la impresión más reciente con ese nombre exacto (o la indicada por ref_id de TCGdex).
+const infoOf = c => ({
+  category: pokemonKind(c.category, c.name).category,
+  stage: c.stage || '', evolves_from: c.evolveFrom || '', trainer_type: c.trainerType || '', energy_type: c.energyType || '',
+});
+export async function pokemonCardInfo(name, refId = '') {
+  if (refId.startsWith('tcgdex:') && /^[\w.-]+$/.test(refId.slice(7))) {
+    const c = await getJSON(`${TCGDEX}/cards/${refId.slice(7)}`).catch(() => null);
+    if (c?.id) return infoOf(c);
+  }
+  const list = await getJSON(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`).catch(() => null);
+  const prints = (Array.isArray(list) ? list : []).filter(c => !isPocket(c));
+  if (!prints.length) return null;
+  const sets = await tcgdexSets().catch(() => new Map());
+  const newest = [...prints].sort((a, b) => (sets.get(setIdOf(b.id))?.date || '').localeCompare(sets.get(setIdOf(a.id))?.date || ''))[0];
+  const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`).catch(() => null);
+  return c?.id ? infoOf(c) : null;
+}
+
 export async function getCardByRef(game, refId) {
   if (!refId) return null;
   if (game === 'pokemon' && refId.startsWith('tcgdex:')) {

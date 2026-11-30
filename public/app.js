@@ -1,6 +1,6 @@
 // Macai TCG — SPA en JavaScript puro con rutas por hash (#/...)
 import { sceneSVG, emblemSVG } from './scene.js';
-import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards } from './deck-rules.js';
+import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards, sortPokemonDeck, TRAINER_TYPES, TRAINER_LABEL } from './deck-rules.js';
 import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
 import { mountCardBackground } from './bg-cards.js';
 import { installIconReplacer, iconSVG } from './icons.js';
@@ -2103,12 +2103,19 @@ function deckGroups(game, cards) {
   const order = ['pokemon', 'trainer', 'energy', 'monster', 'spell', 'trap', 'extra', ''];
   const byCat = (list) => [...list].sort((a, b) => order.indexOf(a.category || '') - order.indexOf(b.category || '') || a.name.localeCompare(b.name));
   if (game === 'pokemon') {
-    return order.filter(k => ['pokemon', 'trainer', 'energy', ''].includes(k))
-      .map(k => ({ key: k, label: CATEGORY_LABEL[k], cards: byCat(cards.filter(c => (c.category || '') === k)) }))
+    const sorted = sortPokemonDeck(cards);
+    return ['pokemon', 'trainer', 'energy', '']
+      .map(k => ({ key: k, label: k === 'trainer' ? 'Entrenadores' : CATEGORY_LABEL[k], cards: sorted.filter(c => (c.category || '') === k) }))
       .filter(g => g.cards.length);
   }
   return SECTIONS.yugioh.map(s => ({ key: s, label: SECTION_LABEL[s], cards: byCat(cards.filter(c => (c.section || 'main') === s)) }))
     .filter(g => g.cards.length);
+}
+
+// "8 partidarios · 18 objetos · 4 estadios" (solo con las cartas que ya traen su tipo de entrenador)
+function trainerBreakdown(list) {
+  const parts = TRAINER_TYPES.map(t => [t, list.filter(c => c.trainer_type === t).reduce((n, c) => n + c.qty, 0)]).filter(([, n]) => n);
+  return parts.length ? `<small class="tr-break">${parts.map(([t, n]) => `${n} ${TRAINER_LABEL[t].toLowerCase()}`).join(' · ')}</small>` : '';
 }
 
 function summaryBox(game, s, fx) {
@@ -2147,7 +2154,7 @@ async function viewDeck(id) {
     </div>
     <div class="panel">${summaryBox(d.game, s, s.fx)}
       ${groups.map(g => `
-        <h2 class="deck-group">${esc(g.label)} <span class="muted">(${g.cards.reduce((n, c) => n + c.qty, 0)})</span></h2>
+        <h2 class="deck-group">${esc(g.label)} <span class="muted">(${g.cards.reduce((n, c) => n + c.qty, 0)})</span>${g.key === 'trainer' ? trainerBreakdown(g.cards) : ''}</h2>
         <div class="deck-view-grid">${g.cards.map(c => `
           <button type="button" class="deck-card" data-i="${flat.indexOf(c)}" title="${esc(c.name)}">
             ${deckThumb(c)}<span class="qty">×${c.qty}</span>
@@ -2287,8 +2294,30 @@ async function viewDeckEditor(id) {
     touch();
   }
   function removeAll(i) { if (!cards[i]) return; snapshot(); cards.splice(i, 1); touch(); }
-  function sortDeck() {
+  // Datos de orden (fase, evolución, tipo de entrenador) para las cartas que aún no los tienen
+  async function fillCardInfo() {
+    const needs = cards.filter(c => !c.category || (c.category === 'pokemon' && !c.stage) || (c.category === 'trainer' && !c.trainer_type));
+    if (!needs.length) return;
+    try {
+      const { info } = await api('/api/decks/card-info', { method: 'POST', body: { cards: needs.map(c => ({ name: c.name, ref_id: c.ref_id || '' })) } });
+      for (const c of cards) {
+        const i = info[c.name.trim().toLowerCase()]; if (!i) continue;
+        if (!c.category && i.category) c.category = i.category;
+        for (const f of ['stage', 'evolves_from', 'trainer_type', 'energy_type']) if (!c[f] && i[f]) c[f] = i[f];
+      }
+    } catch { /* sin conexión: se ordena con lo que haya */ }
+  }
+  async function sortDeck({ quiet = false } = {}) {
     if (!cards.length) return;
+    if (game === 'pokemon') {
+      const btn = document.getElementById('dbSort'); btn.disabled = true;
+      await fillCardInfo();
+      btn.disabled = false;
+      snapshot();
+      cards = sortPokemonDeck(cards);
+      touch(); if (!quiet) toast('Deck ordenado: líneas evolutivas, entrenadores por tipo y energía');
+      return;
+    }
     snapshot();
     const order = ['pokemon', 'trainer', 'energy', 'monster', 'spell', 'trap', 'extra', ''];
     cards.sort((a, b) => (SECTIONS[game].indexOf(a.section || 'main') - SECTIONS[game].indexOf(b.section || 'main'))
@@ -2299,7 +2328,7 @@ async function viewDeckEditor(id) {
   // Grupos en el orden del deck (así se respeta el orden manual al arrastrar)
   function groupsInOrder() {
     if (game === 'pokemon') {
-      return ['pokemon', 'trainer', 'energy', ''].map(k => ({ key: k, sec: 'main', label: k ? CATEGORY_LABEL[k] : 'Otras', items: cards.map((c, i) => [c, i]).filter(([c]) => (c.category || '') === k) }))
+      return ['pokemon', 'trainer', 'energy', ''].map(k => ({ key: k, sec: 'main', label: k === 'trainer' ? 'Entrenadores' : k ? CATEGORY_LABEL[k] : 'Otras', items: cards.map((c, i) => [c, i]).filter(([c]) => (c.category || '') === k) }))
         .filter(g => g.items.length);
     }
     return SECTIONS.yugioh.map(s => ({ key: s, sec: s, label: SECTION_LABEL[s], items: cards.map((c, i) => [c, i]).filter(([c]) => (c.section || 'main') === s) }))
@@ -2319,7 +2348,7 @@ async function viewDeckEditor(id) {
     $list.className = `db-list db-view-${view}`;
     $list.innerHTML = cards.length || game === 'yugioh' ? groups.map(g => `
       <div class="db-group" data-sec="${g.sec}">
-        <h3>${esc(g.label)} <span>${g.items.reduce((n, [c]) => n + c.qty, 0)}</span></h3>
+        <h3>${esc(g.label)} <span>${g.items.reduce((n, [c]) => n + c.qty, 0)}</span>${g.key === 'trainer' ? trainerBreakdown(g.items.map(([c]) => c)) : ''}</h3>
         <div class="db-cards">${g.items.map(([c, i]) => view === 'grid' ? `
           <div class="db-card" draggable="true" data-i="${i}" tabindex="0" title="${esc(c.name)}${c.set_code_short ? ` · ${esc(c.set_code_short)} ${esc(c.card_code || '')}` : ''}">
             ${cardImg(c)}
@@ -2488,6 +2517,7 @@ async function viewDeckEditor(id) {
       cards = b.dataset.mode === 'replace' ? parsed : mergeCards([...cards, ...parsed]);
       m.remove(); $db.dataset.pane = 'deck';
       toast(`${parsed.reduce((n, c) => n + c.qty, 0)} cartas importadas`); touch();
+      if (game === 'pokemon') sortDeck({ quiet: true });
     }));
   }
   function openExport() {
@@ -3984,6 +4014,40 @@ async function route(parts, params) {
       default: $app.innerHTML = '<div class="empty">Página no encontrada. <a href="#/">Ir al catálogo</a></div>';
     }
   }
+}
+
+// ---------- App instalable (PWA) ----------
+// Service worker: guarda el front para abrir más rápido y muestra un aviso si no hay conexión.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+// "Instalar app": Chrome/Android avisa con beforeinstallprompt; se ofrece una vez (si dices "Ahora no", vuelve en 14 días)
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  if (isStandalone() || Date.now() < Number(localStorage.getItem('installSnooze') || 0)) return;
+  setTimeout(showInstallBanner, 4000);
+});
+window.addEventListener('appinstalled', () => { installEvent = null; document.querySelector('.install-banner')?.remove(); toast('¡Macai TCG quedó instalada!'); });
+function showInstallBanner() {
+  if (!installEvent || document.querySelector('.install-banner')) return;
+  const el = document.createElement('div');
+  el.className = 'install-banner'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Instalar la app');
+  el.innerHTML = `<img src="/img/icon-192.png" alt="" width="44" height="44">
+    <div><b>Instala Macai TCG</b><span>Ábrela desde tu pantalla de inicio, a pantalla completa.</span></div>
+    <button type="button" class="btn primary small" data-install>Instalar</button>
+    <button type="button" class="install-close" data-later aria-label="Ahora no">✕</button>`;
+  el.querySelector('[data-install]').addEventListener('click', async () => {
+    el.remove();
+    installEvent.prompt();
+    const { outcome } = await installEvent.userChoice.catch(() => ({}));
+    if (outcome !== 'accepted') localStorage.setItem('installSnooze', String(Date.now() + 14 * 86400e3));
+    installEvent = null;
+  });
+  el.querySelector('[data-later]').addEventListener('click', () => { localStorage.setItem('installSnooze', String(Date.now() + 14 * 86400e3)); el.remove(); });
+  document.body.appendChild(el);
 }
 
 (async () => {

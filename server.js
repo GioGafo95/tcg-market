@@ -2,7 +2,7 @@ import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler } from './storage/index.js';
-import { searchCards, getCardByRef, cacheRefImage } from './cards.js';
+import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
 import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructure, firstTopRound, nextTopRound, finalPlacement, RULESET } from './tournaments.js';
 import { parseTdf, TdfError, shortName } from './tdf.js';
@@ -53,7 +53,7 @@ function assetVersion(dir) {
 }
 const ASSET_V = assetVersion('public');
 // Los módulos se piden todos a la vez (modulepreload) en lugar de descubrirlos uno por uno
-const FRONT_MODULES = readdirSync('public').filter(f => f.endsWith('.js') && f !== 'app.js');
+const FRONT_MODULES = readdirSync('public').filter(f => f.endsWith('.js') && !['app.js', 'sw.js'].includes(f));   // sw.js es el service worker, no un módulo
 const INDEX_HTML = readFileSync('public/index.html', 'utf8')
   .replace('href="/styles.css"', `href="/v/${ASSET_V}/styles.css"`)
   .replace('<script type="module" src="/app.js"></script>',
@@ -1018,6 +1018,7 @@ function validateDeck(body) {
       ref_id: str(c.ref_id, 80), name: cardName, set_name: str(c.set_name, 120), card_code: str(c.card_code, 40),
       set_code_short: str(c.set_code_short, 10), image: safeImageUrl(c.image), image_large: safeImageUrl(c.image_large),
       category: DECK_CATEGORIES.includes(c.category) ? c.category : '', basic_energy: game === 'pokemon' && !!c.basic_energy,
+      ...(game === 'pokemon' ? { stage: str(c.stage, 12), evolves_from: str(c.evolves_from, 60), trainer_type: str(c.trainer_type, 12), energy_type: str(c.energy_type, 12) } : {}),
       section: SECTIONS[game].includes(c.section) ? c.section : 'main', qty,
       price_usd: Number.isFinite(price) && price > 0 && price < 100000 ? Math.round(price * 100) / 100 : 0,
     };
@@ -1064,19 +1065,57 @@ app.post('/api/decks', requireAuth, async (req, res) => {
   res.status(201).json({ deck: deckOut(d, req.fx) });
 });
 
-// Cartas de Pokémon guardadas sin tipo (la búsqueda no trajo su detalle): se busca su tipo en el catálogo.
-// Devuelve las cartas corregidas o null si no hubo nada que corregir.
+// Datos de juego de cartas de Pokémon (tipo, fase, evolución, tipo de entrenador) para ordenar los decks.
+// Se guardan por nombre en la base de datos: son iguales en todas las impresiones y casi nunca cambian.
+const CARD_INFO_KEY = 'pokemon-card-info-v1';
+let cardInfoCache = null;
+async function cardInfoFor(cards) {
+  cardInfoCache ??= (await repo.getKV(CARD_INFO_KEY).catch(() => null)) || {};
+  const k = n => String(n || '').trim().toLowerCase();
+  const BASIC = /^(basic\s+)?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
+  const missing = [...new Map(cards.filter(c => !BASIC.test(c.name) && !(k(c.name) in cardInfoCache)).map(c => [k(c.name), c])).values()].slice(0, 40);
+  if (missing.length) {
+    const started = Date.now();
+    let i = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (i < missing.length && Date.now() - started < 15000) {
+        const c = missing[i++];
+        const info = await pokemonCardInfo(c.name, c.ref_id || '').catch(() => null);
+        cardInfoCache[k(c.name)] = info || {};       // {} = no se encontró (no se vuelve a buscar)
+      }
+    }));
+    await repo.putKV(CARD_INFO_KEY, cardInfoCache).catch(() => {});
+  }
+  const out = {};
+  for (const c of cards) {
+    if (BASIC.test(c.name)) out[k(c.name)] = { category: 'energy', energy_type: 'Normal' };
+    else if (cardInfoCache[k(c.name)]) out[k(c.name)] = cardInfoCache[k(c.name)];
+  }
+  return out;
+}
+// Completa los datos que le falten a las cartas de un deck de Pokémon. Devuelve las cartas o null si nada cambió.
 async function fillDeckCategories(game, cards) {
   if (game !== 'pokemon') return null;
-  const missing = cards.filter(c => !c.category && c.ref_id).slice(0, 12);
-  if (!missing.length) return null;
+  const needs = c => !c.category || (c.category === 'pokemon' && !c.stage) || (c.category === 'trainer' && !c.trainer_type);
+  if (!cards.some(needs)) return null;
+  const info = await cardInfoFor(cards.filter(needs));
   let changed = false;
-  await Promise.all(missing.map(async c => {
-    const ref = await getCardByRef('pokemon', c.ref_id).catch(() => null);
-    if (ref?.category) { c.category = ref.category; c.basic_energy = !!ref.basic_energy; changed = true; }
-  }));
+  for (const c of cards) {
+    const i = needs(c) && info[c.name.trim().toLowerCase()];
+    if (!i || !Object.keys(i).length) continue;
+    if (!c.category && i.category) c.category = i.category;
+    for (const f of ['stage', 'evolves_from', 'trainer_type', 'energy_type']) if (!c[f] && i[f]) c[f] = i[f];
+    changed = true;
+  }
   return changed ? cards : null;
 }
+
+// Para el constructor: datos de orden de las cartas que todavía no se guardan (p. ej. recién importadas)
+app.post('/api/decks/card-info', requireAuth, async (req, res) => {
+  const cards = (Array.isArray(req.body.cards) ? req.body.cards : []).slice(0, 80)
+    .map(c => ({ name: str(String(c?.name || ''), 80), ref_id: str(String(c?.ref_id || ''), 80) })).filter(c => c.name);
+  res.json({ info: await cardInfoFor(cards) });
+});
 
 app.get('/api/decks/:id', async (req, res) => {
   let { d, own } = await readableDeck(req);

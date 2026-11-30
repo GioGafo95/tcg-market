@@ -2169,3 +2169,17 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
   .db-actions::-webkit-scrollbar { display: none; }
   .db-actions .btn { flex: none; }
 }
+.tr-break { margin-left: .5rem; font-family: var(--font-body, inherit); font-size: .72rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
+
+/* ---------- Aviso "Instalar app" ---------- */
+.install-banner { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 950;
+  width: min(520px, calc(100vw - 1.5rem)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .7rem; align-items: center;
+  padding: .7rem .8rem; border-radius: 16px; background: var(--cream); color: var(--ink); box-shadow: 0 14px 34px -10px rgba(0, 0, 0, .7);
+  animation: install-in .3s ease; }
+.install-banner img { border-radius: 11px; }
+.install-banner b { display: block; font-family: var(--font-title); color: var(--ink); }
+.install-banner span { display: block; font-size: .8rem; color: var(--ink-soft); }
+.install-close { border: 0; background: none; color: var(--ink-soft); font-size: 1rem; cursor: pointer; padding: .3rem; }
+@keyframes install-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+@media (min-width: 901px) { .install-banner { bottom: 1.2rem; } }
+@media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
