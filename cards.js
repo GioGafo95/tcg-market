@@ -265,22 +265,25 @@ export async function pokemonCardInfo(name, refId = '') {
     const c = await getJSON(`${TCGDEX}/cards/${refId.slice(7)}`).catch(() => null);
     if (c?.id) return infoOf(c);
   }
-  const list = await getJSON(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`).catch(() => null);
+  const list = await tcgdexTry(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`);
   const prints = (Array.isArray(list) ? list : []).filter(c => !isPocket(c));
   if (!prints.length) return null;
   const sets = await tcgdexSets().catch(() => new Map());
   const newest = [...prints].sort((a, b) => (sets.get(setIdOf(b.id))?.date || '').localeCompare(sets.get(setIdOf(a.id))?.date || ''))[0];
-  const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`).catch(() => null);
+  const c = await tcgdexTry(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`);
   return c?.id ? infoOf(c) : null;
 }
 
+// TCGdex a veces falla un momento: cada consulta se reintenta una vez antes de rendirse
+const tcgdexTry = async (url) => { for (let i = 0; i < 2; i++) { const r = await getJSON(url).catch(() => null); if (r && (Array.isArray(r) ? r.length : r.id)) return r; if (!i) await new Promise(ok => setTimeout(ok, 1000)); } return null; };
+
 export async function pokemonCardText(name) {
-  const list = await getJSON(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`).catch(() => null);
+  const list = await tcgdexTry(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`);
   const prints = (Array.isArray(list) ? list : []).filter(c => !isPocket(c));
   if (!prints.length) return null;
   const sets = await tcgdexSets().catch(() => new Map());
   const newest = [...prints].sort((a, b) => (sets.get(setIdOf(b.id))?.date || '').localeCompare(sets.get(setIdOf(a.id))?.date || ''))[0];
-  const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`).catch(() => null);
+  const c = await tcgdexTry(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`);
   if (!c?.id) return null;
   const parts = [];
   if (c.effect) parts.push(c.effect);

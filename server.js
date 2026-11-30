@@ -1068,20 +1068,25 @@ app.post('/api/decks', requireAuth, async (req, res) => {
 // Datos de juego de cartas de Pokémon (tipo, fase, evolución, tipo de entrenador) para ordenar los decks.
 // Se guardan por nombre en la base de datos: son iguales en todas las impresiones y casi nunca cambian.
 const CARD_INFO_KEY = 'pokemon-card-info-v1';
+// Una carta que no se encontró (o TCGdex no respondió) se marca { _miss: fecha } y se vuelve a intentar a los 30 min
+const MISS_RETRY = 30 * 60e3;
+const cachedOk = e => e && (e._miss ? Date.now() - e._miss < MISS_RETRY : Object.keys(e).length > 0);
+// Texto de carta: si TCGdex aún no tiene el efecto (cartas muy nuevas) se vuelve a revisar cada día
+const textOk = e => cachedOk(e) && (e._miss || e.text || Date.now() - (e._at || 0) < 24 * 3600e3);
 let cardInfoCache = null;
 async function cardInfoFor(cards) {
   cardInfoCache ??= (await repo.getKV(CARD_INFO_KEY).catch(() => null)) || {};
   const k = n => String(n || '').trim().toLowerCase();
   const BASIC = /^(basic\s+)?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
-  const missing = [...new Map(cards.filter(c => !BASIC.test(c.name) && !(k(c.name) in cardInfoCache)).map(c => [k(c.name), c])).values()].slice(0, 40);
+  const missing = [...new Map(cards.filter(c => !BASIC.test(c.name) && !cachedOk(cardInfoCache[k(c.name)])).map(c => [k(c.name), c])).values()].slice(0, 40);
   if (missing.length) {
     const started = Date.now();
     let i = 0;
-    await Promise.all(Array.from({ length: 4 }, async () => {
+    await Promise.all(Array.from({ length: 3 }, async () => {
       while (i < missing.length && Date.now() - started < 15000) {
         const c = missing[i++];
         const info = await pokemonCardInfo(c.name, c.ref_id || '').catch(() => null);
-        cardInfoCache[k(c.name)] = info || {};       // {} = no se encontró (no se vuelve a buscar)
+        cardInfoCache[k(c.name)] = info || { _miss: Date.now() };
       }
     }));
     await repo.putKV(CARD_INFO_KEY, cardInfoCache).catch(() => {});
@@ -1089,7 +1094,7 @@ async function cardInfoFor(cards) {
   const out = {};
   for (const c of cards) {
     if (BASIC.test(c.name)) out[k(c.name)] = { category: 'energy', energy_type: 'Normal' };
-    else if (cardInfoCache[k(c.name)]) out[k(c.name)] = cardInfoCache[k(c.name)];
+    else if (cardInfoCache[k(c.name)] && !cardInfoCache[k(c.name)]._miss) out[k(c.name)] = cardInfoCache[k(c.name)];
   }
   return out;
 }
@@ -1236,13 +1241,19 @@ let cardTextCache = null;
 app.get('/api/meta/card-text', async (req, res) => {
   const names = [...new Set(String(req.query.names || '').split('|').map(n => str(n, 80)).filter(Boolean))].slice(0, 10);
   cardTextCache ??= (await repo.getKV(CARD_TEXT_KEY).catch(() => null)) || {};
-  const missing = names.filter(n => !(n.toLowerCase() in cardTextCache));
+  const missing = names.filter(n => !textOk(cardTextCache[n.toLowerCase()]));
   if (missing.length) {
-    await Promise.all(missing.map(async n => { cardTextCache[n.toLowerCase()] = (await pokemonCardText(n).catch(() => null)) || {}; }));
+    // De 3 en 3: TCGdex rechaza ráfagas de muchas consultas a la vez
+    let i = 0;
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      while (i < missing.length) { const n = missing[i++]; const t = await pokemonCardText(n).catch(() => null); cardTextCache[n.toLowerCase()] = t ? { ...t, _at: Date.now() } : { _miss: Date.now() }; }
+    }));
     await repo.putKV(CARD_TEXT_KEY, cardTextCache).catch(() => {});
   }
-  res.set('Cache-Control', 'public, max-age=86400');
-  res.json({ cards: Object.fromEntries(names.map(n => [n, cardTextCache[n.toLowerCase()] || {}])) });
+  const cards = Object.fromEntries(names.map(n => { const e = cardTextCache[n.toLowerCase()]; return [n, e && !e._miss ? e : {}]; }));
+  // Si faltó alguna, el navegador no guarda la respuesta (así se reintenta en la siguiente visita)
+  res.set('Cache-Control', Object.values(cards).some(c => !c.text) ? 'no-store' : 'public, max-age=86400');
+  res.json({ cards });
 });
 
 // Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless la primera vez y se guarda).
