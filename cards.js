@@ -141,12 +141,21 @@ async function searchTcgdex({ name, number, setWords = '' }, page, lang = 'en') 
     .sort((a, b) => b.date.localeCompare(a.date) || a.i - b.i)
     .map(x => x.c);
   const items = all.slice((page - 1) * PAGE, page * PAGE);
+  const detail = id => getJSON(`${TCGDEX}/cards/${encodeURIComponent(id)}`).catch(() => null);
   const cards = await Promise.all(items.map(async it => {
-    const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(it.id)}`).catch(() => null);
+    // El listado de TCGdex no trae el tipo de carta: viene en el detalle (se reintenta una vez si falla)
+    let c = await detail(it.id);
+    if (!c?.id) c = await detail(it.id);
     const card = c?.id ? mapTcgdex(c)
       : mapTcgdex({ ...it, image: it.image?.replace('/es/', '/en/'), set: { name: sets.get(setIdOf(it.id))?.name } });
     return lang === 'en' ? card : { ...card, card_name: it.name };
   }));
+  // Si un detalle no llegó, la carta se queda sin tipo ("Otras"): se toma de otra impresión con el mismo nombre
+  const kindByName = new Map(cards.filter(x => x.category).map(x => [x.card_name.toLowerCase(), x]));
+  for (const x of cards) {
+    const twin = !x.category && kindByName.get(x.card_name.toLowerCase());
+    if (twin) { x.category = twin.category; x.basic_energy = twin.basic_energy; }
+  }
   return { results: cards, has_more: all.length > page * PAGE, total: all.length, source: lang === 'en' ? 'tcgdex' : 'tcgdex-es' };
 }
 

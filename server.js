@@ -1058,18 +1058,38 @@ app.get('/api/decks', requireAuth, async (req, res) => {
 app.post('/api/decks', requireAuth, async (req, res) => {
   const mine = await repo.listDecks(req.user.id);
   if (mine.length >= 100) throw new HttpError(400, 'Llegaste al máximo de 100 decks. Borra alguno para crear otro.');
-  const d = await repo.createDeck(req.user.id, validateDeck(req.body));
+  const body = validateDeck(req.body);
+  body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
+  const d = await repo.createDeck(req.user.id, body);
   res.status(201).json({ deck: deckOut(d, req.fx) });
 });
 
+// Cartas de Pokémon guardadas sin tipo (la búsqueda no trajo su detalle): se busca su tipo en el catálogo.
+// Devuelve las cartas corregidas o null si no hubo nada que corregir.
+async function fillDeckCategories(game, cards) {
+  if (game !== 'pokemon') return null;
+  const missing = cards.filter(c => !c.category && c.ref_id).slice(0, 12);
+  if (!missing.length) return null;
+  let changed = false;
+  await Promise.all(missing.map(async c => {
+    const ref = await getCardByRef('pokemon', c.ref_id).catch(() => null);
+    if (ref?.category) { c.category = ref.category; c.basic_energy = !!ref.basic_energy; changed = true; }
+  }));
+  return changed ? cards : null;
+}
+
 app.get('/api/decks/:id', async (req, res) => {
-  const { d, own } = await readableDeck(req);
+  let { d, own } = await readableDeck(req);
+  const fixed = await fillDeckCategories(d.game, d.cards.map(c => ({ ...c })));
+  if (fixed) d = (await repo.updateDeck(d.id, { name: d.name, game: d.game, description: d.description, is_public: d.is_public, cards: fixed })) || d;
   res.json({ deck: deckOut(d, req.fx), can_edit: own });
 });
 
 app.put('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req);
-  res.json({ deck: deckOut(await repo.updateDeck(d.id, validateDeck(req.body)), req.fx) });
+  const body = validateDeck(req.body);
+  body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
+  res.json({ deck: deckOut(await repo.updateDeck(d.id, body), req.fx) });
 });
 
 app.delete('/api/decks/:id', requireAuth, async (req, res) => {
