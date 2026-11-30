@@ -2186,130 +2186,366 @@ async function viewDeckEditor(id) {
   let game = deck.game;
   let dirty = false;
   let fx = deck.summary?.fx || null;
+  let view = localStorage.getItem('dbView') || 'grid';
+  const history = [];                       // deshacer (Ctrl+Z): copias del deck antes de cada cambio
+  const LIMIT = () => (game === 'pokemon' ? 4 : 3);
+  const goal = () => (game === 'pokemon' ? 60 : 40);
+  const back = id ? `#/decks/${id}` : '#/decks';
 
-  // Diseño: datos del deck arriba; buscador a la izquierda; el deck a la derecha (fijo al bajar).
-  // En celular el deck se abre como panel desde la barra inferior "Ver mi deck".
-  const target = game === 'pokemon' ? 60 : 40;
+  // Diseño (como los constructores modernos): barra con nombre y acciones; el deck a la izquierda como cuadrícula
+  // de cartas y el buscador a la derecha. Se arrastran cartas entre los dos. En el teléfono, pestañas Deck / Buscar.
   $app.innerHTML = `
-    <p><a href="${id ? `#/decks/${id}` : '#/decks'}">← ${id ? 'Volver al deck' : 'Mis decks'}</a></p>
-    <div class="page-head">
-      <div><h1>${id ? 'Editar deck' : 'Nuevo deck'}</h1><p class="muted">Busca cartas y tócalas para agregarlas. Se guarda aunque esté incompleto.</p></div>
-      <div class="t-actions only-desktop-flex">
-        <a class="btn" href="${id ? `#/decks/${id}` : '#/decks'}" data-cancel>Cancelar</a>
-        <button class="btn primary" data-save>${id ? 'Guardar cambios' : 'Guardar deck'}</button>
-      </div>
-    </div>
-    <div class="panel deck-meta">
-      <div class="deck-meta-row">
-        <div class="field grow"><label>Nombre del deck</label><input id="dName" maxlength="60" value="${esc(deck.name)}" placeholder="ej. Charizard ex · Dragapult"></div>
-        <div class="field"><label>Juego</label>
-          <div class="segmented" id="dGame">${['pokemon', 'yugioh'].map(g => `<button type="button" class="${game === g ? 'active' : ''}" data-game="${g}">${GAME_LABEL[g]}</button>`).join('')}</div></div>
-        <label class="switch"><input type="checkbox" id="dPublic" ${deck.is_public ? 'checked' : ''}><span class="switch-ui"></span>
-          <span><b>Público</b><small>Visible con el enlace y en tu perfil</small></span></label>
-      </div>
-      <details class="manual"><summary>Notas del deck <span class="card-meta">(opcional)</span></summary>
-        <textarea id="dDesc" maxlength="1000" rows="2" placeholder="Estrategia, cambios pendientes, para qué torneo…">${esc(deck.description)}</textarea></details>
-    </div>
-
-    <div class="builder">
-      <section class="panel builder-search">
-        <form id="dSearch" class="search-row">
-          <input id="dq" type="search" placeholder="Buscar: Charizard ex, Ultra Ball, Dark Magician…" autocomplete="off" aria-label="Buscar cartas">
-          <button class="btn primary" type="submit">Buscar</button>
-        </form>
-        <div class="chips result-filter" id="dFilter"></div>
-        <p class="card-meta" id="dHint">Toca una carta para agregar una copia.${game === 'yugioh' ? ' Las de fusión, sincronía, XYZ y link van solas al Extra Deck.' : ''}</p>
-        <div class="lookup-results deck-results" id="dResults"></div>
-        <details class="manual deck-import">
-          <summary>📋 Importar una lista en texto</summary>
-          <p class="card-meta">Pega la lista exportada de Pokémon TCG Live (o líneas como "4 Pikachu ex SVI 57" / "3 Dark Magician").
-            Las cartas importadas no traen imagen ni precio; puedes reemplazarlas buscándolas.</p>
-          <textarea id="dImport" rows="6" placeholder="Pokémon: 12&#10;4 Charmander PAF 7&#10;…"></textarea>
-          <button type="button" class="btn small" id="dImportBtn">Agregar al deck</button>
-        </details>
-      </section>
-      <aside class="panel builder-deck" id="deckPanel">
-        <div class="deck-panel-head">
-          <h2>Tu deck</h2>
-          <button type="button" class="btn small only-mobile" id="closeDeck">Cerrar</button>
+    <div class="db" id="db" data-pane="${cards.length ? 'deck' : 'search'}">
+      <div class="db-top panel">
+        <a class="db-back" href="${back}" data-cancel aria-label="Volver">←</a>
+        <input id="dName" class="db-name" maxlength="60" value="${esc(deck.name)}" placeholder="Nombre del deck" aria-label="Nombre del deck">
+        <div class="segmented db-game" id="dGame">${['pokemon', 'yugioh'].map(g => `<button type="button" class="${game === g ? 'active' : ''}" data-game="${g}">${GAME_LABEL[g]}</button>`).join('')}</div>
+        <div class="db-actions">
+          <button type="button" class="btn small" id="dbUndo" title="Deshacer (Ctrl+Z)" disabled>↶</button>
+          <button type="button" class="btn small" id="dbSort" title="Ordenar (S)">⇅ Ordenar</button>
+          <button type="button" class="btn small" id="dbView" title="Cambiar vista">${view === 'grid' ? '☰ Lista' : '▦ Cartas'}</button>
+          <button type="button" class="btn small" id="dbImport">⬇ Importar</button>
+          <button type="button" class="btn small" id="dbExport">⬆ Exportar</button>
+          <button type="button" class="btn small" id="dbHand" title="Robar una mano de prueba">🎴 Mano</button>
+          <button type="button" class="btn small" id="dbHelp" title="Atajos (H)">?</button>
+          <button type="button" class="btn primary small" data-save>${id ? 'Guardar' : 'Guardar deck'}</button>
         </div>
-        <div id="dSummary"></div>
-        <div id="dList"></div>
-        <p class="error" id="dErr"></p>
-      </aside>
-    </div>
-
-    <div class="deck-dock">
-      <button type="button" class="dock-count" id="openDeck"><span id="dockCount">0/${target}</span><small>Ver mi deck</small></button>
-      <button type="button" class="btn primary" data-save>${id ? 'Guardar' : 'Guardar deck'}</button>
+        <details class="db-more">
+          <summary>Notas y visibilidad</summary>
+          <div class="db-more-body">
+            <textarea id="dDesc" maxlength="1000" rows="2" placeholder="Estrategia, cambios pendientes, para qué torneo…">${esc(deck.description)}</textarea>
+            <label class="switch"><input type="checkbox" id="dPublic" ${deck.is_public ? 'checked' : ''}><span class="switch-ui"></span>
+              <span><b>Público</b><small>Visible con el enlace y en tu perfil</small></span></label>
+          </div>
+        </details>
+      </div>
+      <p class="error" id="dErr"></p>
+      <div class="db-main">
+        <section class="db-deck panel" id="dbDeck" aria-label="Tu deck">
+          <div id="dSummary"></div>
+          <div id="dList" class="db-list"></div>
+        </section>
+        <aside class="db-search panel" id="dbSearch" aria-label="Buscar cartas">
+          <form id="dSearch" class="db-search-form">
+            <input id="dq" type="search" placeholder="Buscar carta: Dragapult ex, Ultra Ball…" autocomplete="off" aria-label="Buscar cartas">
+            <button class="btn primary small" type="submit">Buscar</button>
+          </form>
+          <div class="chips result-filter" id="dFilter"></div>
+          <div class="db-results" id="dResults"><div class="db-empty-search">
+            <b>Busca cartas para tu deck</b>
+            <span>Toca una carta para agregarla, o arrástrala al deck.</span>
+            <span class="only-desktop-inline">Clic derecho: +1 · Ctrl + clic derecho: +4 · Arrastra una carta del deck aquí para quitarla.</span>
+          </div></div>
+          <div class="db-trash">🗑 Suelta aquí para quitarla del deck</div>
+        </aside>
+      </div>
+      <nav class="db-tabs" aria-label="Constructor">
+        <button type="button" data-pane="deck">🃏 Deck <b id="dockCount">0/${goal()}</b></button>
+        <button type="button" data-pane="search">🔍 Buscar</button>
+        <button type="button" class="db-tab-save" data-save>💾</button>
+      </nav>
     </div>`;
 
-  const $list = document.getElementById('dList'), $sum = document.getElementById('dSummary'), $res = document.getElementById('dResults');
+  const $db = document.getElementById('db'), $list = document.getElementById('dList'), $sum = document.getElementById('dSummary');
+  const $res = document.getElementById('dResults'), $deckPane = document.getElementById('dbDeck'), $searchPane = document.getElementById('dbSearch');
+
+  // ---------- Estado del deck ----------
+  const snapshot = () => { history.push(JSON.stringify(cards)); if (history.length > 60) history.shift(); document.getElementById('dbUndo').disabled = false; };
   const touch = () => { dirty = true; paint(); };
-  const $panel = document.getElementById('deckPanel');
-  document.getElementById('openDeck').addEventListener('click', () => { $panel.classList.add('open'); document.body.classList.add('lb-open'); });
-  document.getElementById('closeDeck').addEventListener('click', () => { $panel.classList.remove('open'); document.body.classList.remove('lb-open'); });
-  window.addEventListener('hashchange', () => document.body.classList.remove('lb-open'), { once: true });
+  const copiesOf = (name) => cards.filter(c => c.name.toLowerCase() === name.toLowerCase()).reduce((n, c) => n + c.qty, 0);
+  const sectionFor = (r, wanted) => (game === 'yugioh' ? (wanted || (r.category === 'extra' ? 'extra' : 'main')) : 'main');
+  function addCopies(r, n = 1, wanted) {
+    const section = sectionFor(r, wanted);
+    const name = r.card_name || r.name;
+    const basic = game === 'pokemon' && !!r.basic_energy;
+    const room = basic ? n : Math.max(0, Math.min(n, LIMIT() - copiesOf(name)));
+    if (!room) { toast(`Máximo ${LIMIT()} copias de ${name}`); return false; }
+    snapshot();
+    const existing = cards.find(c => (r.ref_id ? c.ref_id === r.ref_id : c.name === name && c.card_code === (r.card_code || '')) && c.section === section);
+    if (existing) existing.qty = Math.min(MAX_QTY, existing.qty + room);
+    else cards.push(r.card_name ? {
+      ref_id: r.ref_id, name, set_name: r.set_name, card_code: r.card_code, set_code_short: r.set_code_short || '',
+      image: r.image_small || r.image_url, image_large: r.image_url, category: r.category || '', basic_energy: basic,
+      section, qty: room, price_usd: r.market_price || 0,
+    } : { ...r, section, qty: room });
+    if (room < n) toast(`Máximo ${LIMIT()} copias de ${name}`);
+    touch(); return true;
+  }
+  function changeQty(i, delta) {
+    const c = cards[i]; if (!c) return;
+    if (delta > 0 && !(game === 'pokemon' && c.basic_energy) && copiesOf(c.name) >= LIMIT()) { toast(`Máximo ${LIMIT()} copias de ${c.name}`); return; }
+    snapshot();
+    c.qty = Math.min(MAX_QTY, c.qty + delta);
+    if (c.qty < 1) cards.splice(i, 1);
+    touch();
+  }
+  function setQty(i, n) {
+    const c = cards[i]; if (!c) return;
+    const max = game === 'pokemon' && c.basic_energy ? MAX_QTY : LIMIT() - (copiesOf(c.name) - c.qty);
+    snapshot();
+    if (n <= 0) cards.splice(i, 1); else c.qty = Math.min(n, max);
+    touch();
+  }
+  function removeAll(i) { if (!cards[i]) return; snapshot(); cards.splice(i, 1); touch(); }
+  function sortDeck() {
+    if (!cards.length) return;
+    snapshot();
+    const order = ['pokemon', 'trainer', 'energy', 'monster', 'spell', 'trap', 'extra', ''];
+    cards.sort((a, b) => (SECTIONS[game].indexOf(a.section || 'main') - SECTIONS[game].indexOf(b.section || 'main'))
+      || order.indexOf(a.category || '') - order.indexOf(b.category || '') || b.qty - a.qty || a.name.localeCompare(b.name));
+    touch(); toast('Deck ordenado');
+  }
+
+  // Grupos en el orden del deck (así se respeta el orden manual al arrastrar)
+  function groupsInOrder() {
+    if (game === 'pokemon') {
+      return ['pokemon', 'trainer', 'energy', ''].map(k => ({ key: k, sec: 'main', label: k ? CATEGORY_LABEL[k] : 'Otras', items: cards.map((c, i) => [c, i]).filter(([c]) => (c.category || '') === k) }))
+        .filter(g => g.items.length);
+    }
+    return SECTIONS.yugioh.map(s => ({ key: s, sec: s, label: SECTION_LABEL[s], items: cards.map((c, i) => [c, i]).filter(([c]) => (c.section || 'main') === s) }))
+      .filter(g => g.items.length || game === 'yugioh');
+  }
+  const cardImg = (c) => (safeImg(c.image) ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy" draggable="false" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'db-noimg',textContent:this.alt}))">`
+    : `<span class="db-noimg">${esc(c.name)}</span>`);
 
   function paint() {
     const s = deckSummary(game, cards);
     if (fx && s.value_usd) s.value_mxn = Math.round(s.value_usd * fx.rate * 100) / 100;
     $sum.innerHTML = summaryBox(game, s, fx);
-    const goal = game === 'pokemon' ? 60 : 40;
-    document.getElementById('dockCount').textContent = `${game === 'pokemon' ? s.total : s.counts.main}/${goal}${s.valid ? ' ✔' : ''}`;
+    const main = game === 'pokemon' ? s.total : s.counts.main;
+    document.getElementById('dockCount').textContent = `${main}/${goal()}${s.valid ? ' ✔' : ''}`;
+    document.getElementById('dbUndo').disabled = !history.length;
+    const groups = groupsInOrder();
+    $list.className = `db-list db-view-${view}`;
+    $list.innerHTML = cards.length || game === 'yugioh' ? groups.map(g => `
+      <div class="db-group" data-sec="${g.sec}">
+        <h3>${esc(g.label)} <span>${g.items.reduce((n, [c]) => n + c.qty, 0)}</span></h3>
+        <div class="db-cards">${g.items.map(([c, i]) => view === 'grid' ? `
+          <div class="db-card" draggable="true" data-i="${i}" tabindex="0" title="${esc(c.name)}${c.set_code_short ? ` · ${esc(c.set_code_short)} ${esc(c.card_code || '')}` : ''}">
+            ${cardImg(c)}
+            <b class="db-qty">${c.qty}</b>
+            <div class="db-hover">
+              <button type="button" data-act="dec" aria-label="Quitar una copia de ${esc(c.name)}">−</button>
+              <button type="button" data-act="zoom" aria-label="Ver ${esc(c.name)} en grande">🔍</button>
+              <button type="button" data-act="inc" aria-label="Agregar una copia de ${esc(c.name)}">+</button>
+            </div>
+          </div>` : `
+          <div class="db-row" draggable="true" data-i="${i}" tabindex="0">
+            <span class="db-row-img">${cardImg(c)}</span>
+            <span class="db-row-name"><b>${esc(c.name)}</b><small>${esc([c.set_name || c.set_code_short, c.card_code].filter(Boolean).join(' · '))}</small></span>
+            <span class="db-row-qty"><button type="button" data-act="dec" aria-label="Quitar una">−</button><b>${c.qty}</b><button type="button" data-act="inc" aria-label="Agregar una">+</button></span>
+          </div>`).join('') || '<div class="db-drop-hint">Arrastra cartas aquí</div>'}</div>
+      </div>`).join('')
+      : `<div class="db-dropzone"><b>Tu deck está vacío</b><span>Arrastra cartas desde el buscador, tócalas para agregarlas o importa una lista de TCG Live.</span>
+         <button type="button" class="btn small" id="dbImport2">⬇ Importar lista</button></div>`;
+    document.getElementById('dbImport2')?.addEventListener('click', openImport);
     refreshResultBadges();
-    const groups = deckGroups(game, cards);
-    $list.innerHTML = groups.map(g => `
-      <h3 class="deck-group">${esc(g.label)} <span class="muted">(${g.cards.reduce((n, c) => n + c.qty, 0)})</span></h3>
-      ${g.cards.map(c => {
-        const i = cards.indexOf(c);
-        return `
-        <div class="deck-row">
-          <div class="deck-row-img">${deckThumb(c)}</div>
-          <div class="deck-row-name"><b>${esc(c.name)}</b>
-            <div class="card-meta">${esc([c.set_name || c.set_code_short, c.card_code].filter(Boolean).join(' · ') || (c.ref_id ? '' : 'importada'))}</div>
-            ${game === 'yugioh' ? `<select data-sec="${i}" aria-label="Sección">${SECTIONS.yugioh.map(sec => `<option value="${sec}" ${c.section === sec ? 'selected' : ''}>${SECTION_LABEL[sec]}</option>`).join('')}</select>` : ''}
-          </div>
-          <div class="qty-ctrl">
-            <button type="button" class="btn small" data-dec="${i}" aria-label="Quitar una">−</button>
-            <b>${c.qty}</b>
-            <button type="button" class="btn small" data-inc="${i}" aria-label="Agregar una">+</button>
-            <button type="button" class="btn small danger" data-rm="${i}" aria-label="Quitar del deck">✕</button>
-          </div>
-        </div>`;
-      }).join('')}`).join('') || '<div class="empty small">Tu deck está vacío. Busca cartas a la izquierda o importa una lista.</div>';
   }
 
+  // ---------- Clics, clic derecho y teclado en el deck ----------
+  const idxOf = (el) => Number(el.closest('[data-i]')?.dataset.i);
   $list.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.inc) { const c = cards[b.dataset.inc]; c.qty = Math.min(MAX_QTY, c.qty + 1); }
-    else if (b.dataset.dec) { const c = cards[b.dataset.dec]; c.qty -= 1; if (c.qty < 1) cards.splice(b.dataset.dec, 1); }
-    else if (b.dataset.rm) cards.splice(b.dataset.rm, 1);
-    else return;
-    touch();
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const i = idxOf(b); if (Number.isNaN(i)) return;
+    if (b.dataset.act === 'inc') changeQty(i, 1);
+    else if (b.dataset.act === 'dec') changeQty(i, -1);
+    else if (b.dataset.act === 'zoom') zoomDeck(i);
   });
-  $list.addEventListener('change', (e) => {
-    if (e.target.dataset.sec === undefined) return;
-    cards[e.target.dataset.sec].section = e.target.value;
+  $list.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    e.preventDefault();
+    const i = idxOf(el);
+    if (e.altKey) changeQty(i, 1); else if (e.ctrlKey || e.metaKey) removeAll(i); else changeQty(i, -1);
+  });
+  function zoomDeck(i) {
+    const list = cards.filter(c => safeImg(c.image_large || c.image));
+    const at = list.indexOf(cards[i]);
+    if (at >= 0) openLightbox(list.map(c => ({ url: c.image_large || c.image, label: `${c.qty}× ${c.name}` })), at);
+  }
+
+  // Tarjeta bajo el cursor (para los atajos de teclado)
+  let hovered = null;
+  const trackHover = (e) => { hovered = e.target.closest('[data-i], .db-result') || null; };
+  $list.addEventListener('mouseover', trackHover); $res.addEventListener('mouseover', trackHover);
+  $list.addEventListener('mouseleave', () => { hovered = null; }); $res.addEventListener('mouseleave', () => { hovered = null; });
+  const onKey = (e) => {
+    if (!document.body.contains($db)) { document.removeEventListener('keydown', onKey); return; }
+    if (document.querySelector('.lightbox, .db-modal')) { if (e.key === 'Escape') document.querySelector('.db-modal')?.remove(); return; }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); return; }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k === '/' ) { e.preventDefault(); document.getElementById('dq').focus(); document.getElementById('dq').select(); return; }
+    if (k.toLowerCase() === 's') { sortDeck(); return; }
+    if (k.toLowerCase() === 'h' || k === '?') { openHelp(); return; }
+    const target = hovered && document.body.contains(hovered) ? hovered : (document.activeElement?.closest?.('[data-i], .db-result') || null);
+    if (!target) return;
+    if (target.dataset.i !== undefined) {
+      const i = Number(target.dataset.i);
+      if (k === '+' || k === 'a' || k === '=') changeQty(i, 1);
+      else if (k === '-' || k === 'r') changeQty(i, -1);
+      else if (/^[0-9]$/.test(k)) setQty(i, Number(k));
+      else if (k === 'Enter') zoomDeck(i);
+      else return;
+    } else {
+      const r = found[Number(target.dataset.idx)]; if (!r) return;
+      if (k === '+' || k === 'a' || k === '=' || k === 'Enter') addCopies(r, 1);
+      else if (k === '-' || k === 'r') subResult(r);
+      else if (/^[0-9]$/.test(k)) { const cur = inDeck(r); if (Number(k) > cur) addCopies(r, Number(k) - cur); else for (let n = cur; n > Number(k); n--) subResult(r); }
+      else return;
+    }
+    e.preventDefault();
+  };
+  document.addEventListener('keydown', onKey);
+  function undo() {
+    if (!history.length) return;
+    cards = JSON.parse(history.pop()); dirty = true; paint(); toast('Cambio deshecho');
+  }
+
+  // ---------- Arrastrar y soltar ----------
+  // Del buscador al deck: agrega (Ctrl/Cmd = 4). Del deck al buscador: quita todas (Ctrl/Cmd = una).
+  // Dentro del deck: reordena; en Yu-Gi-Oh! soltar en otra sección la mueve (Main / Extra / Side).
+  let drag = null;
+  document.getElementById('db').addEventListener('dragstart', (e) => {
+    const res = e.target.closest?.('.db-result'), own = e.target.closest?.('[data-i]');
+    if (res) drag = { from: 'search', idx: Number(res.dataset.idx) };
+    else if (own) drag = { from: 'deck', i: Number(own.dataset.i) };
+    else return;
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData('text/plain', 'card');
+    const img = (res || own).querySelector('img'); if (img) e.dataTransfer.setDragImage(img, img.width / 2, img.height / 2);
+    $db.classList.add(drag.from === 'search' ? 'dragging-in' : 'dragging-out');
+  });
+  document.getElementById('db').addEventListener('dragend', () => { drag = null; $db.classList.remove('dragging-in', 'dragging-out'); document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before')); });
+  $deckPane.addEventListener('dragover', (e) => {
+    if (!drag) return; e.preventDefault();
+    document.querySelectorAll('.drop-before').forEach(x => x.classList.remove('drop-before'));
+    const over = e.target.closest('[data-i]'); if (over && drag.from === 'deck') over.classList.add('drop-before');
+    e.dataTransfer.dropEffect = drag.from === 'search' ? 'copy' : 'move';
+  });
+  $deckPane.addEventListener('drop', (e) => {
+    if (!drag) return; e.preventDefault();
+    const sec = e.target.closest('.db-group')?.dataset.sec;
+    if (drag.from === 'search') { const r = found[drag.idx]; if (r) addCopies(r, e.ctrlKey || e.metaKey ? 4 : 1, sec); return; }
+    const over = e.target.closest('[data-i]'); const from = drag.i;
+    if (!cards[from]) return;
+    snapshot();
+    const moved = cards[from];
+    if (game === 'yugioh' && sec && sec !== (moved.section || 'main')) moved.section = sec;
+    if (over && Number(over.dataset.i) !== from) {
+      const to = Number(over.dataset.i);
+      cards.splice(from, 1);
+      cards.splice(to > from ? to - 1 : to, 0, moved);
+    }
     cards = mergeCards(cards); touch();
   });
+  $searchPane.addEventListener('dragover', (e) => { if (drag?.from === 'deck') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } });
+  $searchPane.addEventListener('drop', (e) => {
+    if (drag?.from !== 'deck') return; e.preventDefault();
+    if (e.ctrlKey || e.metaKey) changeQty(drag.i, -1); else removeAll(drag.i);
+  });
+
+  // ---------- Barra de acciones ----------
+  document.getElementById('dbUndo').addEventListener('click', undo);
+  document.getElementById('dbSort').addEventListener('click', sortDeck);
+  document.getElementById('dbView').addEventListener('click', (e) => {
+    view = view === 'grid' ? 'list' : 'grid'; localStorage.setItem('dbView', view);
+    e.currentTarget.textContent = view === 'grid' ? '☰ Lista' : '▦ Cartas'; paint();
+  });
+  document.getElementById('dbImport').addEventListener('click', openImport);
+  document.getElementById('dbExport').addEventListener('click', openExport);
+  document.getElementById('dbHand').addEventListener('click', openHand);
+  document.getElementById('dbHelp').addEventListener('click', openHelp);
+  $db.querySelectorAll('.db-tabs [data-pane]').forEach(b => b.addEventListener('click', () => { $db.dataset.pane = b.dataset.pane; if (b.dataset.pane === 'search') document.getElementById('dq').focus(); }));
+
+  function modal(title, body) {
+    document.querySelector('.db-modal')?.remove();
+    const m = document.createElement('div');
+    m.className = 'db-modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+    m.innerHTML = `<div class="db-modal-card panel"><div class="db-modal-head"><h2>${title}</h2><button type="button" class="btn small" data-close aria-label="Cerrar">✕</button></div>${body}</div>`;
+    m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); });
+    document.body.appendChild(m);
+    return m;
+  }
+  function openImport() {
+    const m = modal('⬇ Importar lista', `
+      <p class="card-meta">Pega la lista tal como la exporta <b>Pokémon TCG Live</b> (Mi colección → Mazos → Exportar) o Limitless:
+        "Pokémon: 10", "4 Dreepy TWM 128", "3 Basic {R} Energy SVE 2"… Las cartas con código de expansión traen su imagen.</p>
+      <textarea id="dImport" rows="12" placeholder="Pokémon: 10&#10;4 Dreepy TWM 128&#10;…&#10;&#10;Trainer: 14&#10;4 Ultra Ball 30C 128&#10;…&#10;&#10;Energy: 3&#10;3 Basic {R} Energy SVE 2"></textarea>
+      <p class="card-meta" id="dImportInfo"></p>
+      <div class="t-actions"><button type="button" class="btn primary" data-mode="replace">Reemplazar el deck</button>
+        <button type="button" class="btn" data-mode="add">Agregar a lo que ya tengo</button></div>`);
+    const ta = m.querySelector('#dImport'), info = m.querySelector('#dImportInfo');
+    ta.focus();
+    ta.addEventListener('input', () => {
+      const p = parseDeckText(game, ta.value);
+      info.textContent = p.length ? `Se leen ${p.reduce((n, c) => n + c.qty, 0)} cartas (${p.length} distintas)${p.some(c => !c.image) && game === 'pokemon' ? ` · ${p.filter(c => !c.image).length} sin imagen (sin código de expansión)` : ''}.` : '';
+    });
+    m.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+      const parsed = parseDeckText(game, ta.value);
+      if (!parsed.length) { toast('No se reconoció ninguna línea ("4 Nombre de la carta SET 123")'); return; }
+      snapshot();
+      cards = b.dataset.mode === 'replace' ? parsed : mergeCards([...cards, ...parsed]);
+      m.remove(); $db.dataset.pane = 'deck';
+      toast(`${parsed.reduce((n, c) => n + c.qty, 0)} cartas importadas`); touch();
+    }));
+  }
+  function openExport() {
+    if (!cards.length) { toast('El deck está vacío'); return; }
+    const text = deckToText(game, cards) + (game === 'pokemon' ? `\n\nTotal Cards: ${cards.reduce((n, c) => n + c.qty, 0)}` : '');
+    const m = modal('⬆ Exportar lista', `
+      <p class="card-meta">Formato de Pokémon TCG Live / Limitless. ${cards.some(c => !c.set_code_short) ? 'Las cartas agregadas desde el buscador salen sin código de expansión; en TCG Live puede que tengas que elegir la versión.' : 'Cópiala y pégala en TCG Live para importarla.'}</p>
+      <textarea readonly rows="14">${esc(text)}</textarea>
+      <div class="t-actions"><button type="button" class="btn primary" id="dCopy">📋 Copiar</button></div>`);
+    m.querySelector('#dCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); toast('Lista copiada'); }
+      catch { m.querySelector('textarea').select(); document.execCommand('copy'); toast('Lista copiada'); }
+    });
+  }
+  // Mano de prueba: baraja el deck principal y roba 7 (Pokémon) o 5 (Yu-Gi-Oh!)
+  function openHand() {
+    const pool = cards.filter(c => (c.section || 'main') === 'main').flatMap(c => Array(c.qty).fill(c));
+    if (pool.length < 7) { toast('Agrega más cartas para robar una mano'); return; }
+    const n = game === 'pokemon' ? 7 : 5;
+    const draw = () => { const d = [...pool]; for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; } return d; };
+    const m = modal('🎴 Mano de prueba', '<div class="db-hand" id="dHand"></div><p class="card-meta" id="dHandInfo"></p><div class="t-actions"><button type="button" class="btn primary" id="dRedraw">🔄 Otra mano</button></div>');
+    const show = () => {
+      const d = draw(), hand = d.slice(0, n);
+      m.querySelector('#dHand').innerHTML = hand.map(c => `<figure class="db-hand-card">${cardImg(c)}</figure>`).join('');
+      m.querySelector('#dHandInfo').textContent = game === 'pokemon'
+        ? `Premios: ${d.slice(n, n + 6).map(c => c.name).join(', ')}` : '';
+    };
+    m.querySelector('#dRedraw').addEventListener('click', show); show();
+  }
+  function openHelp() {
+    modal('⌨️ Atajos del constructor', `<ul class="db-help">
+      <li><b>Tocar</b> una carta del buscador: agrega una copia</li>
+      <li><b>Arrastrar</b> del buscador al deck: agrega una (con <kbd>Ctrl</kbd>: cuatro)</li>
+      <li><b>Arrastrar</b> del deck al buscador: quita todas (con <kbd>Ctrl</kbd>: una)</li>
+      <li><b>Arrastrar</b> dentro del deck: cambia el orden${game === 'yugioh' ? ' o la mueve entre Principal, Extra y Side' : ''}</li>
+      <li><b>Clic derecho</b> en el buscador: +1 (<kbd>Ctrl</kbd>: +4) · en el deck: −1 (<kbd>Ctrl</kbd>: todas, <kbd>Alt</kbd>: +1)</li>
+      <li>Con el cursor sobre una carta: <kbd>+</kbd>/<kbd>A</kbd> agrega, <kbd>−</kbd>/<kbd>R</kbd> quita, <kbd>0</kbd>–<kbd>9</kbd> fija las copias, <kbd>Enter</kbd> la ve en grande</li>
+      <li><kbd>/</kbd> buscar · <kbd>S</kbd> ordenar · <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshacer · <kbd>H</kbd> esta ayuda</li></ul>`);
+  }
 
   // Cambiar de juego vacía el deck (las cartas de un juego no sirven en el otro)
   document.getElementById('dGame').addEventListener('click', (e) => {
     const b = e.target.closest('[data-game]'); if (!b || b.dataset.game === game) return;
     if (cards.length && !confirm('Cambiar de juego vacía el deck. ¿Continuar?')) return;
-    game = b.dataset.game; cards = []; found = []; catFilter = ''; $res.innerHTML = ''; renderFilter();
+    snapshot();
+    game = b.dataset.game; cards = []; found = []; catFilter = ''; renderFilter(); renderResults();
     document.querySelectorAll('#dGame button').forEach(t => t.classList.toggle('active', t === b));
-    document.getElementById('dHint').textContent = 'Toca una carta para agregar una copia.' +
-      (game === 'yugioh' ? ' Las de fusión, sincronía, XYZ y link van solas al Extra Deck.' : '');
     touch();
   });
 
-  // Búsqueda (mismo buscador que al vender: páginas con "Ver más"), con filtro por tipo de carta
-  let found = [], query = '', source = '', hasMore = false, lastPage = 1, catFilter = '';
+  // ---------- Buscador (búsqueda al escribir, con "Ver más" y filtro por tipo) ----------
+  let found = [], query = '', source = '', hasMore = false, lastPage = 1, catFilter = '', searchSeq = 0;
   const FILTERS = { pokemon: ['pokemon', 'trainer', 'energy'], yugioh: ['monster', 'spell', 'trap', 'extra'] };
-  const inDeck = (refId) => cards.filter(c => c.ref_id && c.ref_id === refId).reduce((n, c) => n + c.qty, 0);
-
+  const inDeck = (r) => cards.filter(c => (r.ref_id ? c.ref_id === r.ref_id : false)).reduce((n, c) => n + c.qty, 0);
+  function subResult(r) {
+    const c = [...cards].reverse().find(x => x.ref_id === r.ref_id);
+    if (c) changeQty(cards.indexOf(c), -1);
+  }
   function renderFilter() {
     const cats = FILTERS[game].filter(k => found.some(r => r.category === k));
     document.getElementById('dFilter').innerHTML = cats.length > 1
@@ -2318,52 +2554,51 @@ async function viewDeckEditor(id) {
       : '';
   }
   function renderResults() {
+    if (!query) return;
     const list = found.map((c, i) => [c, i]).filter(([c]) => !catFilter || c.category === catFilter);
     $res.innerHTML = found.length ? `
       <div class="lookup-count muted">${list.length}${hasMore && !catFilter ? '+' : ''} resultado(s)</div>
-      ${list.map(([c, i]) => `
-        <div class="result-card" data-ref="${esc(c.ref_id)}">
-          <button type="button" class="rc-add" data-add="${i}" title="Agregar ${esc(c.card_name)}">
-            ${safeImg(c.image_small || c.image_url) ? `<img src="${esc(c.image_small || c.image_url)}" alt="" loading="lazy">` : '<span class="no-img">✦</span>'}
-            <span class="rc-qty" hidden></span>
-            <span class="rc-plus">＋</span>
-          </button>
-          <div class="rc-info"><b class="one-line">${esc(c.card_name)}</b>
-            <div class="muted one-line">${esc([c.set_name, c.card_code].filter(Boolean).join(' · '))}</div></div>
-          <button type="button" class="rc-minus" data-sub="${i}" aria-label="Quitar una" hidden>−</button>
-        </div>`).join('')}
+      <div class="db-result-grid">${list.map(([c, i]) => `
+        <button type="button" class="db-result" draggable="true" data-idx="${i}" data-ref="${esc(c.ref_id)}" title="${esc(c.card_name)} · ${esc([c.set_name, c.card_code].filter(Boolean).join(' '))}">
+          ${safeImg(c.image_small || c.image_url) ? `<img src="${esc(c.image_small || c.image_url)}" alt="${esc(c.card_name)}" loading="lazy" draggable="false">` : `<span class="db-noimg">${esc(c.card_name)}</span>`}
+          <span class="db-qty" hidden></span>
+          <span class="db-res-name">${esc(c.card_name)}<small>${esc([c.set_name, c.card_code].filter(Boolean).join(' · '))}</small></span>
+        </button>`).join('')}</div>
       ${hasMore ? `<button type="button" class="btn small more" data-more="${lastPage + 1}">Ver más resultados</button>` : ''}`
       : '<div class="lookup-count muted">Sin resultados. Prueba con el nombre en inglés o con el número de la carta.</div>';
     refreshResultBadges();
   }
-  // Cuántas copias de cada resultado ya están en el deck (insignia y botón "−")
   function refreshResultBadges() {
-    $res.querySelectorAll('.result-card').forEach(el => {
-      const n = inDeck(el.dataset.ref);
-      const q = el.querySelector('.rc-qty');
-      q.hidden = !n; q.textContent = `×${n}`;
-      el.querySelector('.rc-minus').hidden = !n;
+    $res.querySelectorAll('.db-result').forEach(el => {
+      const r = found[Number(el.dataset.idx)]; if (!r) return;
+      const n = inDeck(r), q = el.querySelector('.db-qty');
+      q.hidden = !n; q.textContent = n;
       el.classList.toggle('in-deck', n > 0);
     });
   }
   async function search(page) {
+    const seq = ++searchSeq;
     if (page === 1) { found = []; catFilter = ''; $res.innerHTML = '<div class="lookup-count muted">Buscando…</div>'; renderFilter(); }
     try {
       const qs = new URLSearchParams({ game, q: query, page, ...(page > 1 && source ? { source } : {}) });
       const r = await api(`/api/lookup?${qs}`);
+      if (seq !== searchSeq) return;               // llegó una búsqueda más nueva
       if (page === 1) source = r.source || '';
       if (r.fx) fx = r.fx;
       const seen = new Set(found.map(x => x.ref_id));
       found.push(...r.results.filter(x => !seen.has(x.ref_id)));
       hasMore = r.has_more; lastPage = page;
       renderFilter(); renderResults();
-    } catch (err) { $res.innerHTML = `<div class="lookup-count error">${esc(err.message)}</div>`; }
+    } catch (err) { if (seq === searchSeq) $res.innerHTML = `<div class="lookup-count error">${esc(err.message)}</div>`; }
   }
+  let typeTimer;
+  const runSearch = () => { const q = document.getElementById('dq').value.trim(); if (q.length < 2 || q === query) return; query = q; search(1); };
+  document.getElementById('dq').addEventListener('input', () => { clearTimeout(typeTimer); typeTimer = setTimeout(runSearch, 450); });
   document.getElementById('dSearch').addEventListener('submit', (e) => {
-    e.preventDefault();
-    query = document.getElementById('dq').value.trim();
-    if (query.length < 2) { toast('Escribe al menos 2 letras'); return; }
-    search(1);
+    e.preventDefault(); clearTimeout(typeTimer);
+    const q = document.getElementById('dq').value.trim();
+    if (q.length < 2) { toast('Escribe al menos 2 letras'); return; }
+    query = q; search(1);
   });
   document.getElementById('dFilter').addEventListener('click', (e) => {
     const b = e.target.closest('[data-cat]'); if (!b) return;
@@ -2372,36 +2607,17 @@ async function viewDeckEditor(id) {
   $res.addEventListener('click', (e) => {
     const more = e.target.closest('[data-more]');
     if (more) { more.disabled = true; more.textContent = 'Cargando…'; search(Number(more.dataset.more)); return; }
-    const sub = e.target.closest('[data-sub]');
-    if (sub) {
-      const r = found[sub.dataset.sub];
-      const c = [...cards].reverse().find(x => x.ref_id === r.ref_id);
-      if (c) { c.qty -= 1; if (c.qty < 1) cards.splice(cards.indexOf(c), 1); touch(); }
-      return;
-    }
-    const b = e.target.closest('[data-add]'); if (!b) return;
-    const r = found[b.dataset.add];
-    const section = game === 'yugioh' && r.category === 'extra' ? 'extra' : 'main';
-    const existing = cards.find(c => c.ref_id && c.ref_id === r.ref_id && c.section === section);
-    if (existing) existing.qty = Math.min(MAX_QTY, existing.qty + 1);
-    else cards.push({
-      ref_id: r.ref_id, name: r.card_name, set_name: r.set_name, card_code: r.card_code, set_code_short: '',
-      image: r.image_small || r.image_url, image_large: r.image_url, category: r.category || '', basic_energy: !!r.basic_energy,
-      section, qty: 1, price_usd: r.market_price || 0,
-    });
-    const card = b.closest('.result-card');
-    card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
-    touch();
+    const b = e.target.closest('.db-result'); if (!b) return;
+    const r = found[Number(b.dataset.idx)];
+    if (r && addCopies(r, e.shiftKey ? 4 : 1)) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  });
+  $res.addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('.db-result'); if (!b) return;
+    e.preventDefault();
+    const r = found[Number(b.dataset.idx)]; if (r) addCopies(r, e.ctrlKey || e.metaKey ? 4 : 1);
   });
 
-  document.getElementById('dImportBtn').addEventListener('click', () => {
-    const parsed = parseDeckText(game, document.getElementById('dImport').value);
-    if (!parsed.length) { toast('No se reconoció ninguna línea ("4 Nombre de la carta")'); return; }
-    cards = mergeCards([...cards, ...parsed]);
-    document.getElementById('dImport').value = '';
-    toast(`${parsed.reduce((n, c) => n + c.qty, 0)} cartas importadas`); touch();
-  });
-
+  // ---------- Guardar ----------
   ['dName', 'dDesc'].forEach(k => document.getElementById(k).addEventListener('input', () => { dirty = true; }));
   document.getElementById('dPublic').addEventListener('change', () => { dirty = true; });
   document.querySelectorAll('[data-cancel]').forEach(a => a.addEventListener('click', (e) => {
@@ -2415,7 +2631,7 @@ async function viewDeckEditor(id) {
       const body = { name: document.getElementById('dName').value, game, description: document.getElementById('dDesc').value,
                      is_public: document.getElementById('dPublic').checked, cards };
       const { deck: saved } = await api(id ? `/api/decks/${id}` : '/api/decks', { method: id ? 'PUT' : 'POST', body });
-      dirty = false; document.body.classList.remove('lb-open');
+      dirty = false;
       toast(id ? 'Deck guardado' : '¡Deck creado!'); go(`#/decks/${saved.id}`);
     } catch (e2) {
       err.textContent = e2.message; toast(e2.message);
@@ -2446,6 +2662,7 @@ function compNav(active, game) {
        ['cartas', '#/competitivo/cartas?juego=yugioh', '🃏 Cartas más usadas']]
     : [['meta', '#/competitivo', '📊 Metajuego'], ['oficiales', '#/competitivo/oficiales', '🏟️ Oficiales'],
        ['online', '#/competitivo/online', '🌐 Online'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas']];
+  if (game !== 'yugioh') tabs.push(['proximos', '#/competitivo/proximos', '📅 Próximos torneos']);
   tabs.push(['locales', '#/torneos', '⚔️ Torneos locales'], ['partidas', '#/partidas', '📝 Mis partidas']);
   return `<div class="comp-top">
     <div class="game-switch" role="tablist" aria-label="Juego">
@@ -2867,6 +3084,134 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
         ? `<figure class="ev-cardimg" title="${n}× ${esc(name)}"><img src="${esc(img)}" alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
         : `<figure class="ev-cardimg noimg" title="${n}× ${esc(name)}"><span>${esc(name)}</span><b>${n}</b></figure>`).join('')}</div></div>`;
   }).join('')}</div>`;
+}
+
+// ---------- Próximos torneos (League Challenges y Cups en México) ----------
+// Calendario de pokedata.ovh (vía /api/events/upcoming). Filtros: estado, tipo, texto y "cerca de mí" (ubicación
+// del navegador, solo se usa en este dispositivo para medir distancias; no se envía al servidor).
+const UP_TYPE = { cup: 'League Cup', challenge: 'League Challenge' };
+const kmBetween = (a, b) => {
+  const r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+// "2026-12-06 12:00:00" → partes sin convertir de zona horaria (es la hora local de la tienda)
+const upParts = when => { const [d, t = ''] = when.split(' '); const [y, m, day] = d.split('-').map(Number); return { date: new Date(y, m - 1, day), time: t.slice(0, 5) }; };
+const upDay = when => upParts(when).date.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function upcomingICS(e) {
+  const esc2 = v => String(v || '').replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, ' ');
+  const dt = e.when.replace(/[-:]/g, '').replace(' ', 'T').slice(0, 15);
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Macai TCG//Torneos//ES', 'BEGIN:VEVENT',
+    `UID:${e.id}@macai-tcg`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART:${dt}`, 'DURATION:PT5H',
+    `SUMMARY:${esc2(`${UP_TYPE[e.type]} · ${e.shop}`)}`, `LOCATION:${esc2(e.address || `${e.city}, ${e.state}`)}`,
+    `DESCRIPTION:${esc2(`${e.name}${e.url ? ` · ${e.url}` : ''}`)}`, ...(e.url ? [`URL:${e.url}`] : []), 'END:VEVENT', 'END:VCALENDAR'];
+  return ics.join('\r\n');
+}
+
+async function viewUpcoming() {
+  const { events, updated_at } = await api('/api/events/upcoming');
+  const states = [...new Set(events.map(e => e.state).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const saved = JSON.parse(localStorage.getItem('upFilters') || 'null') || {};
+  // Estado inicial: el guardado o, si la zona del perfil menciona un estado o ciudad conocidos, ese estado
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const loc = norm(currentUser?.location);
+  const guess = loc ? (states.find(st => loc.includes(norm(st))) || events.find(e => e.city && loc.includes(norm(e.city)))?.state || '') : '';
+  const f = { state: saved.state ?? guess, type: saved.type || '', q: '', radius: saved.radius || 150, near: null, shown: 40 };
+
+  $app.innerHTML = `
+    ${compNav('proximos', 'pokemon')}
+    <div class="page-head"><div>
+      <h1>📅 Próximos torneos en México</h1>
+      <p class="muted">League Challenges y League Cups oficiales de Play! Pokémon. Inscríbete en la página oficial o directamente en la tienda.</p></div></div>
+    <section class="panel up-filters">
+      <div class="up-row">
+        <label><span>Estado</span><select id="upState"><option value="">Todo México</option>${states.map(st => `<option ${st === f.state ? 'selected' : ''}>${esc(st)}</option>`).join('')}</select></label>
+        <label class="grow"><span>Buscar</span><input id="upQ" type="search" placeholder="Ciudad, tienda o nombre…" autocomplete="off"></label>
+      </div>
+      <div class="up-row">
+        <div class="up-types" role="group" aria-label="Tipo de torneo">
+          ${[['', 'Todos'], ['cup', '🏆 League Cup'], ['challenge', '⚔️ League Challenge']].map(([k, t]) => `<button type="button" class="chip ${f.type === k ? 'active' : ''}" data-type="${k}">${t}</button>`).join('')}
+        </div>
+        <div class="up-near">
+          <button type="button" class="btn small" id="upNear">📍 Cerca de mí</button>
+          <select id="upRadius" aria-label="Distancia máxima" hidden>${[50, 100, 150, 250, 400].map(r => `<option value="${r}" ${r === f.radius ? 'selected' : ''}>a menos de ${r} km</option>`).join('')}</select>
+        </div>
+      </div>
+    </section>
+    <p class="card-meta up-count" id="upCount"></p>
+    <div id="upList" class="up-list"></div>
+    <p class="card-meta source-note">Fuente: calendario de <a href="https://www.pokedata.ovh" target="_blank" rel="noopener">pokedata.ovh</a> con los torneos publicados en pokemon.com · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}. Confirma fecha y hora con la tienda.</p>`;
+
+  const save = () => localStorage.setItem('upFilters', JSON.stringify({ state: f.state, type: f.type, radius: f.radius }));
+  const render = () => {
+    const q = norm(f.q);
+    let list = events.filter(e => (!f.type || e.type === f.type)
+      && (f.near ? true : !f.state || e.state === f.state)
+      && (!q || norm(`${e.city} ${e.shop} ${e.name} ${e.state}`).includes(q)));
+    if (f.near) list = list.map(e => ({ ...e, km: e.lat ? kmBetween(f.near, e) : Infinity })).filter(e => e.km <= f.radius);
+    const cups = list.filter(e => e.type === 'cup').length;
+    document.getElementById('upCount').textContent = list.length
+      ? `${list.length} torneo${list.length === 1 ? '' : 's'}${cups ? ` · ${cups} League Cup${cups === 1 ? '' : 's'}` : ''}${f.near ? ` a menos de ${f.radius} km de ti` : f.state ? ` en ${f.state}` : ' en México'}`
+      : '';
+    let lastDay = '';
+    const shown = list.slice(0, f.shown);
+    document.getElementById('upList').innerHTML = !list.length
+      ? `<div class="empty">No hay torneos con estos filtros${f.near ? '. Prueba con una distancia mayor' : f.state ? ` en ${esc(f.state)}. Prueba con "Todo México"` : ''}.</div>`
+      : shown.map(e => {
+        const day = upDay(e.when), head = day !== lastDay ? `<h2 class="up-day">${esc(day)}</h2>` : '';
+        lastDay = day;
+        return `${head}<article class="up-card ${e.type}">
+          <div class="up-time"><b>${upParts(e.when).time || '—'}</b><span class="badge ${e.type === 'cup' ? 'up-cup' : 'up-chal'}">${UP_TYPE[e.type]}</span></div>
+          <div class="up-info">
+            <h3>${esc(e.shop || e.name)}</h3>
+            <p class="up-place">📍 ${esc(e.city)}${e.state ? `, ${esc(e.state)}` : ''}${e.km != null && Number.isFinite(e.km) ? ` · <b>${Math.round(e.km)} km</b>` : ''}</p>
+            ${e.name && e.name !== e.shop ? `<p class="up-name">${esc(e.name)}</p>` : ''}
+            ${e.cost ? `<p class="up-name">Entrada: <b>${esc(/^\d/.test(e.cost) ? `${e.cost}` : e.cost)}</b></p>` : ''}
+          </div>
+          <div class="up-actions">
+            ${e.url ? `<a class="btn small primary" href="${esc(e.url)}" target="_blank" rel="noopener">Ver en pokemon.com ↗</a>` : ''}
+            ${e.register ? `<a class="btn small" href="${esc(e.register)}" target="_blank" rel="noopener">Inscripción ↗</a>` : ''}
+            ${e.lat ? `<a class="btn small" href="https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}" target="_blank" rel="noopener">🗺️ Mapa</a>` : ''}
+            <button type="button" class="btn small" data-ics="${esc(e.id)}">📆 A mi calendario</button>
+          </div>
+        </article>`;
+      }).join('') + (list.length > f.shown ? `<button type="button" class="btn ev-more" id="upMore">Ver ${Math.min(40, list.length - f.shown)} más (de ${list.length - f.shown})</button>` : '');
+    document.getElementById('upMore')?.addEventListener('click', () => { f.shown += 40; render(); });
+  };
+
+  document.getElementById('upState').addEventListener('change', e => {
+    f.state = e.target.value; f.near = null; f.shown = 40; save();
+    document.getElementById('upNear').classList.remove('primary'); document.getElementById('upRadius').hidden = true; render();
+  });
+  let qTimer;
+  document.getElementById('upQ').addEventListener('input', e => { clearTimeout(qTimer); qTimer = setTimeout(() => { f.q = e.target.value; f.shown = 40; render(); }, 150); });
+  $app.querySelectorAll('[data-type]').forEach(b => b.addEventListener('click', () => {
+    f.type = b.dataset.type; f.shown = 40; save();
+    $app.querySelectorAll('[data-type]').forEach(x => x.classList.toggle('active', x === b)); render();
+  }));
+  document.getElementById('upRadius').addEventListener('change', e => { f.radius = Number(e.target.value); f.shown = 40; save(); render(); });
+  document.getElementById('upNear').addEventListener('click', e => {
+    const btn = e.currentTarget;
+    if (f.near) { f.near = null; btn.classList.remove('primary'); btn.textContent = '📍 Cerca de mí'; document.getElementById('upRadius').hidden = true; render(); return; }
+    if (!navigator.geolocation) { toast('Tu navegador no comparte la ubicación'); return; }
+    btn.disabled = true; btn.textContent = 'Buscando tu ubicación…';
+    navigator.geolocation.getCurrentPosition(pos => {
+      f.near = { lat: pos.coords.latitude, lng: pos.coords.longitude }; f.shown = 40;
+      btn.disabled = false; btn.classList.add('primary'); btn.textContent = '📍 Cerca de mí ✕';
+      document.getElementById('upRadius').hidden = false; render();
+    }, () => { btn.disabled = false; btn.textContent = '📍 Cerca de mí'; toast('No se pudo obtener tu ubicación; elige tu estado'); },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+  document.getElementById('upList').addEventListener('click', e => {
+    const b = e.target.closest('[data-ics]'); if (!b) return;
+    const ev = events.find(x => x.id === b.dataset.ics); if (!ev) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([upcomingICS(ev)], { type: 'text/calendar' }));
+    a.download = `torneo-${ev.date}.ics`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  render();
 }
 
 // ---------- Competitivo: Yu-Gi-Oh! y cartas más usadas ----------
@@ -3624,6 +3969,7 @@ async function route(parts, params) {
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);
         if (parts[1] === 'yugioh') return parts[2] === 'torneos' ? await viewYgoEvents() : await viewYgoMeta(params);
         if (parts[1] === 'cartas') return await viewCardUsage(params);
+        if (parts[1] === 'proximos') return await viewUpcoming();
         return await viewMeta(params);
       case 'partidas':
         if (parts[1] === 'nueva') return await viewMatchForm(params);

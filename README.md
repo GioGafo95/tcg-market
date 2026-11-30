@@ -61,6 +61,13 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   como las cartas (fotos, contacto, editar, marcar vendido) con categoría, marca, estado (nuevo, como nuevo, usado)
   y para qué juego (Pokémon, Yu-Gi-Oh! o universal). No se mezclan con el catálogo de cartas.
 - **Decks** (`#/decks`): cada usuario arma y guarda los decks que quiera (máximo 100) de Pokémon o Yu-Gi-Oh!.
+  - **Constructor** (estilo Limitless): el deck a la izquierda como cuadrícula de cartas y el buscador a la derecha. Se
+    arrastran cartas del buscador al deck (Ctrl = 4) y del deck al buscador para quitarlas; dentro del deck se reordenan y
+    en Yu-Gi-Oh! se mueven entre Principal, Extra y Side. Clic derecho, botones +/− al pasar el cursor, atajos de
+    teclado (H muestra la ayuda), deshacer, ordenar, vista de lista, mano de prueba y límite de copias (4 / 3). En el
+    teléfono, pestañas Deck / Buscar.
+  - **Importar / exportar** en el formato de Pokémon TCG Live / Limitless: entiende "Basic {R} Energy" y trae la imagen de
+    cada carta por su código de expansión (CDN de Limitless); al exportar escribe la energía como TCG Live.
   Se buscan cartas con el mismo buscador que al vender, se ajustan cantidades y, en Yu-Gi-Oh!, la sección (principal,
   Extra o Side; las de fusión, sincronía, XYZ y link van solas al Extra Deck). Avisa en vivo si el deck no es legal
   (Pokémon: 60 cartas y máximo 4 copias salvo energía básica; Yu-Gi-Oh!: principal 40-60, Extra y Side hasta 15,
@@ -80,6 +87,10 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   - **Comparador de enfrentamientos** (encima de cada matriz, Pokémon y Yu-Gi-Oh!): eliges tu deck y el rival y muestra
     su % de victorias, partidas, % yendo primero/segundo (YGO) y los mejores y peores enfrentamientos de tu deck. Cubre
     los 25 decks más usados de Pokémon y los 8 arquetipos principales de Omega contra todos sus rivales.
+  - **Próximos torneos** (`#/competitivo/proximos`, [upcoming.js](upcoming.js)): League Challenges y League Cups de México
+    del calendario de [pokedata.ovh](https://www.pokedata.ovh/events/apiv2/help) (se guarda 6 h). Filtros por estado,
+    tipo, texto y "cerca de mí" (la ubicación solo se usa en el navegador); enlace a pokemon.com, mapa y archivo .ics. No
+    se guardan los correos ni teléfonos que trae la fuente.
   - En **Torneos oficiales** y **Torneos online** se puede tocar a cualquier jugador del top 8 para ver su lista completa
     (la del campeón viene en la foto; las demás se piden al tocarlas y se guardan).
     La "foto" del metajuego se guarda en la base de datos y se rehace con `POST /api/meta/refresh` (solo si tiene más de
@@ -199,6 +210,7 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 | GET | /api/meta/cards?game=pokemon (o yugioh) | Cartas más usadas (general, por sección y por arquetipo) |
 | POST | /api/meta/refresh?part=pokemon (o yugioh) | Rehace esa foto del metajuego si tiene más de 5 h |
 | GET | /api/meta/decklist?src=official (u online)&event=&ref= | Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless una vez y se guarda) |
+| GET | /api/events/upcoming | Próximos League Challenges y Cups en México (pokedata.ovh, guardado 6 h) |
 | GET/POST | /api/my-matches | Mis partidas / registrar (física o con log de TCG Live) |
 | GET/PUT/DELETE | /api/my-matches/:id | Ver (con log), editar y borrar una partida |
 | PUT | /api/tournaments/:id/deck | Mi deck en un torneo de la app (`deck_id` de un deck guardado) |

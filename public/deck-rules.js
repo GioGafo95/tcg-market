@@ -60,7 +60,10 @@ export function deckSummary(game, cards) {
 
 // Lista en texto (compatible con el formato de exportar de Pokémon TCG Live: "4 Pikachu ex SVI 57")
 export function deckToText(game, cards) {
-  const line = c => [c.qty, c.name, c.set_code_short || '', c.card_code || ''].filter(v => v !== '').join(' ');
+  // La energía básica se escribe como la exporta TCG Live (Basic {R} Energy) para que se pueda importar allá tal cual
+  const SYMBOL_OF = Object.fromEntries(Object.entries(ENERGY_SYMBOL).map(([k, v]) => [v.toLowerCase(), k]));
+  const nameOut = c => { const t = c.basic_energy && BASIC_RE.exec(c.name)?.[1]; return t ? `Basic {${SYMBOL_OF[t.toLowerCase()]}} Energy` : c.name; };
+  const line = c => [c.qty, nameOut(c), c.set_code_short || '', c.card_code || ''].filter(v => v !== '').join(' ');
   const groups = game === 'pokemon'
     ? [['pokemon', 'Pokémon'], ['trainer', 'Trainer'], ['energy', 'Energy'], ['', 'Otras']]
         .map(([k, label]) => [label, cards.filter(c => (c.category || '') === k)])
@@ -68,6 +71,23 @@ export function deckToText(game, cards) {
         .map(([k, label]) => [label, cards.filter(c => (c.section || 'main') === k)]);
   return groups.filter(([, list]) => list.length)
     .map(([label, list]) => `${label}: ${sum(list)}\n${list.map(line).join('\n')}`).join('\n\n');
+}
+
+// ---------- Importación desde Pokémon TCG Live / Limitless ----------
+// TCG Live escribe la energía básica con símbolos: "Basic {R} Energy SVE 2" o "Basic {D} Energy SVALT 137"
+const ENERGY_SYMBOL = { G: 'Grass', R: 'Fire', W: 'Water', L: 'Lightning', P: 'Psychic', F: 'Fighting', D: 'Darkness', M: 'Metal', Y: 'Fairy' };
+const BASIC_ENERGY = ['Grass', 'Fire', 'Water', 'Lightning', 'Psychic', 'Fighting', 'Darkness', 'Metal', 'Fairy'];
+const BASIC_RE = /^(?:basic\s+)?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i;
+// Imagen de la carta en la CDN de Limitless, con el código de expansión de TCG Live (TWM, SFA, 30C…)
+const LIMITLESS_IMG = 'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci';
+export const limitlessCardImage = (set, number, size = 'SM') => (/^[A-Z0-9]{2,6}$/.test(set || '') && /^\d{1,3}$/.test(String(number || ''))
+  ? `${LIMITLESS_IMG}/${set}/${set}_${String(number).padStart(3, '0')}_R_EN_${size}.png` : '');
+function normalizeEnergy(name) {
+  const sym = /^basic\s+\{([A-Z])\}\s+energy$/i.exec(name);
+  const type = sym ? ENERGY_SYMBOL[sym[1].toUpperCase()] : BASIC_RE.exec(name)?.[1];
+  if (!type) return null;
+  const t = type[0].toUpperCase() + type.slice(1).toLowerCase();
+  return { name: `Basic ${t} Energy`, set: 'SVE', number: String(BASIC_ENERGY.indexOf(t) + 1) };
 }
 
 // Lee una lista en texto. Acepta encabezados ("Pokémon: 12", "Trainer", "Energy", "Main", "Extra", "Side")
@@ -79,21 +99,28 @@ export function parseDeckText(game, text) {
     'pokémon': ['main', 'pokemon'], pokemon: ['main', 'pokemon'], trainer: ['main', 'trainer'], trainers: ['main', 'trainer'],
     entrenador: ['main', 'trainer'], entrenadores: ['main', 'trainer'], energy: ['main', 'energy'], 'energía': ['main', 'energy'],
     main: ['main', ''], 'main deck': ['main', ''], principal: ['main', ''], extra: ['extra', 'extra'], 'extra deck': ['extra', 'extra'],
-    side: ['side', ''], 'side deck': ['side', ''],
+    side: ['side', ''], 'side deck': ['side', ''], 'pokémon trainer': ['main', 'trainer'], 'trainer cards': ['main', 'trainer'],
+    'energies': ['main', 'energy'], 'energy cards': ['main', 'energy'],
   };
   for (const raw of String(text || '').split(/\r?\n/)) {
     const lineText = raw.trim();
     if (!lineText || lineText.startsWith('#') || lineText.startsWith('//')) continue;
     const header = HEADERS[lineText.replace(/[:\s]*\d*$/, '').trim().toLowerCase()];
     if (header) { [section, category] = header; if (game === 'pokemon') section = 'main'; continue; }
-    const m = /^(\d{1,2})x?\s+(.+?)(?:\s+([A-Z0-9-]{2,6})\s+([A-Za-z0-9-]{1,8}))?$/.exec(lineText);
+    const m = /^(?:\*\s*)?(\d{1,2})x?\s+(.+?)(?:\s+([A-Z0-9-]{2,6})\s+([A-Za-z0-9-]{1,8}))?(?:\s+PH)?$/.exec(lineText);
     if (!m) continue;
-    const name = m[2].trim();
+    let name = m[2].trim(), set = m[3] || '', number = m[4] || '';
     const isEnergy = category === 'energy' || /\benergy$/i.test(name);
+    // Energía básica: nombre normal y la imagen estándar (SVE); se conserva el código original para exportar igual
+    const basic = game === 'pokemon' && isEnergy ? normalizeEnergy(name) : null;
+    if (basic) name = basic.name;
+    const image = game === 'pokemon' ? (limitlessCardImage(set, number) && set !== 'SVALT' ? limitlessCardImage(set, number)
+      : basic ? limitlessCardImage(basic.set, basic.number) : '') : '';
     cards.push({
-      ref_id: '', name, set_name: '', card_code: m[4] || '', set_code_short: m[3] || '', image: '',
+      ref_id: '', name, set_name: '', card_code: number, set_code_short: set, image,
+      image_large: image ? image.replace(/_SM\.png$/, '_LG.png') : '',
       category: game === 'pokemon' ? (category || (isEnergy ? 'energy' : '')) : category,
-      basic_energy: game === 'pokemon' && isEnergy && /^(basic\s+)?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy)\s+energy$/i.test(name),
+      basic_energy: !!basic,
       section: game === 'pokemon' ? 'main' : section, qty: Math.min(MAX_QTY, Number(m[1])), price_usd: 0,
     });
   }

@@ -9,6 +9,7 @@ import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot } from './ygo-meta.js';
+import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
 
 const fxInfo = fx => (fx ? { rate: Math.round(fx.rate * 10000) / 10000, date: fx.date, source: fx.source } : null);
@@ -1131,6 +1132,27 @@ app.get('/api/meta', async (_req, res) => {
   if (!snap) throw new HttpError(502, 'No se pudieron obtener las estadísticas de Limitless ahora. Intenta en unos minutos.');
   res.set('Cache-Control', 'public, max-age=300');
   res.json(snap);
+});
+
+// Próximos torneos (League Challenges y Cups) en México: calendario de pokedata.ovh guardado 6 h en la base de datos.
+// Si la fuente falla se responde con lo último guardado.
+const UPCOMING_KEY = 'upcoming-mx-v1';
+const UPCOMING_TTL = 6 * 3600e3;
+let upcomingBuilding = null;
+app.get('/api/events/upcoming', async (_req, res) => {
+  const cur = await repo.getKV(UPCOMING_KEY).catch(() => null);
+  let data = cur;
+  if (!cur || Date.now() - Date.parse(cur.updated_at) > UPCOMING_TTL) {
+    upcomingBuilding ??= fetchUpcoming('MX')
+      .then(async events => { const snap = { updated_at: new Date().toISOString(), events }; await repo.putKV(UPCOMING_KEY, snap); return snap; })
+      .finally(() => { upcomingBuilding = null; });
+    data = await upcomingBuilding.catch(err => { console.error('upcoming:', err.message); return cur; });
+  }
+  if (!data) throw new HttpError(502, 'No se pudo leer el calendario de torneos ahora. Intenta en unos minutos.');
+  // Se quitan los que ya pasaron desde la última actualización
+  const today = new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10);   // hora de México (aprox.)
+  res.set('Cache-Control', 'public, max-age=600');
+  res.json({ updated_at: data.updated_at, source: 'https://www.pokedata.ovh', events: data.events.filter(e => e.date >= today) });
 });
 
 // Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless la primera vez y se guarda).
