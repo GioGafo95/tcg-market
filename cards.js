@@ -274,6 +274,21 @@ export async function pokemonCardInfo(name, refId = '') {
   return c?.id ? infoOf(c) : null;
 }
 
+export async function pokemonCardText(name) {
+  const list = await getJSON(`${TCGDEX}/cards?name=eq:${encodeURIComponent(name)}`).catch(() => null);
+  const prints = (Array.isArray(list) ? list : []).filter(c => !isPocket(c));
+  if (!prints.length) return null;
+  const sets = await tcgdexSets().catch(() => new Map());
+  const newest = [...prints].sort((a, b) => (sets.get(setIdOf(b.id))?.date || '').localeCompare(sets.get(setIdOf(a.id))?.date || ''))[0];
+  const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(newest.id)}`).catch(() => null);
+  if (!c?.id) return null;
+  const parts = [];
+  if (c.effect) parts.push(c.effect);
+  for (const a of c.abilities || []) parts.push(`[${a.type || 'Ability'}] ${a.name}: ${a.effect || ''}`);
+  for (const a of c.attacks || []) parts.push(`[Ataque] ${a.name}${a.damage ? ` (${a.damage})` : ''}${a.effect ? `: ${a.effect}` : ''}`);
+  return { text: parts.join('\n').slice(0, 900), category: pokemonKind(c.category, c.name).category, trainer_type: c.trainerType || '', stage: c.stage || '', hp: c.hp || null };
+}
+
 export async function getCardByRef(game, refId) {
   if (!refId) return null;
   if (game === 'pokemon' && refId.startsWith('tcgdex:')) {

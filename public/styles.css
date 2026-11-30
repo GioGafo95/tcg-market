@@ -2183,3 +2183,61 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
 @keyframes install-in { from { opacity: 0; transform: translate(-50%, 12px); } }
 @media (min-width: 901px) { .install-banner { bottom: 1.2rem; } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
+
+/* ---------- Competitivo: sub-pestañas, accesos y techs ---------- */
+.sub-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: -.2rem 0 1rem; }
+.sub-tabs a { padding: .42rem .9rem; border-radius: 999px; font-weight: 800; font-size: .85rem; text-decoration: none;
+  color: var(--text-soft); background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.sub-tabs a:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+.sub-tabs a.active { color: #1e1440; background: var(--gold); box-shadow: none; }
+.sub-tabs a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.cta-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1.2rem; }
+.cta-panel h2 { margin: 0 0 .2rem; }
+.cta-panel p { margin: 0; max-width: 60ch; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin: 1.6rem 0 .8rem; }
+.section-head h2 { margin: 0; color: var(--text); }
+
+.tech-rivals { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+.tech-rival { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .7rem .3rem .35rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(90, 60, 30, .22); background: rgba(255, 250, 236, .55); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 700; }
+.tech-rival:hover { background: rgba(124, 58, 237, .08); }
+.tech-rival.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+.tech-rival .deck-icons { min-width: 0; }
+.tech-rival .deck-icons img, .tech-rival .deck-ico { width: 24px; height: 24px; }
+.tech-rival:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+.tech-intro { margin: 0 0 .7rem; color: var(--ink); }
+.tech-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: .8rem; }
+.tech-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: .8rem; padding: .7rem; border-radius: 14px; background: rgba(255, 250, 236, .6); border: 1px solid rgba(90, 60, 30, .16); }
+.tech-img { position: relative; align-self: start; aspect-ratio: 63 / 88; border-radius: 6px; overflow: hidden; background: rgba(90, 60, 30, .12); box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
+.tech-img img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.tech-rank { position: absolute; left: 4px; top: 4px; min-width: 1.4rem; padding: 0 .3rem; border-radius: 999px; background: rgba(20, 14, 10, .85); color: #fff; font-size: .75rem; font-weight: 800; text-align: center; line-height: 1.4rem; }
+.tech-body { min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.tech-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.tech-top b { font-family: var(--font-title); font-size: 1.02rem; color: var(--ink); line-height: 1.2; }
+.tech-lift { flex: none; padding: .1rem .5rem; border-radius: 999px; background: #d9f3e6; color: #11663f; font-weight: 800; font-size: .8rem; }
+.tech-why, .tech-stat { margin: 0; font-size: .86rem; color: var(--ink); }
+.tech-stat { color: var(--ink-soft); font-size: .8rem; }
+.tech-kind { display: inline-block; padding: 0 .4rem; border-radius: 6px; background: rgba(90, 60, 30, .12); font-size: .72rem; font-weight: 800; color: var(--ink); }
+.tech-loading { color: var(--ink-soft); font-style: italic; }
+.tech-text summary { cursor: pointer; font-size: .78rem; font-weight: 700; color: var(--ink-soft); }
+.tech-text p { margin: .35rem 0 0; font-size: .8rem; white-space: pre-line; color: var(--ink); }
+@media (max-width: 600px) {
+  .tech-grid { grid-template-columns: 1fr; }
+  .tech-card { grid-template-columns: 78px minmax(0, 1fr); }
+  .cta-panel .btn { width: 100%; text-align: center; }
+}
+@media (max-width: 760px) {
+  .tech-rivals { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .3rem; scrollbar-width: thin; }
+  .tech-rival { flex: none; }
+  .sub-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .sub-tabs a { flex: none; }
+}
+
+/* Gráfica de uso semanal: seguir un deck */
+.chart-follow { display: flex; align-items: center; gap: .5rem; font-size: .82rem; font-weight: 800; color: var(--ink-soft); }
+.chart-follow select { width: auto; max-width: 240px; padding: .35rem .6rem; font-size: .85rem; }
+.chart-note { margin: .1rem 0 .6rem; }
+.chart-svg .end-label.hl { font-size: 12.5px; font-weight: 900; }
+.chart-legend span.hl { color: var(--ink); font-weight: 900; }
+.chart-legend span.hl i { height: 5px; }
+@media (max-width: 600px) { .chart-follow { width: 100%; } .chart-follow select { flex: 1; max-width: none; } }

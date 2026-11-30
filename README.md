@@ -79,7 +79,12 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   la lista en texto (formato de Pokémon TCG Live: "4 Pikachu ex SVI 57"). Los decks son privados; si se marcan como
   públicos, cualquiera con el enlace los ve y aparecen en el perfil. Reglas en [public/deck-rules.js](public/deck-rules.js),
   compartidas por el navegador y el servidor.
-- **Competitivo** (`#/competitivo`), con submenú Metajuego · Oficiales · Online · Torneos locales · Mis partidas:
+- **Competitivo** (`#/competitivo`), con submenú en el orden de un jugador competitivo: Metajuego · Resultados (Oficiales / Online) ·
+  Enfrentamientos y techs · Cartas más usadas · Torneos (Próximos oficiales / Torneos en la app) · Mis partidas:
+  - **Techs contra un deck** (`#/competitivo/enfrentamientos`, `techMatrix` en [meta.js](meta.js)): eliges el deck rival y
+    muestra las cartas con las que el mismo deck gana más contra él (listas y emparejamientos de torneos online de Limitless,
+    comparando listas de un mismo arquetipo con y sin la carta), con la ventaja en puntos, partidas, quién la usa y por qué
+    ayuda (pistas del texto oficial de la carta, que se lee de TCGdex y se guarda). Junto con el comparador y la matriz.
   - **Metajuego de Pokémon TCG (Estándar)** con tres fuentes: torneos **oficiales** (Regionales, Internacionales y
     Special Events; resultados públicos de [limitlesstcg.com](https://limitlesstcg.com)), torneos **online** (API pública de
     [play.limitlesstcg.com](https://docs.limitlesstcg.com/developer/tournaments.html), sin clave) y los torneos de **Macai**
@@ -215,6 +220,8 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 | POST | /api/meta/refresh?part=pokemon (o yugioh) | Rehace esa foto del metajuego si tiene más de 5 h |
 | GET | /api/meta/decklist?src=official (u online)&event=&ref= | Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless una vez y se guarda) |
 | GET | /api/events/upcoming | Próximos League Challenges y Cups en México (pokedata.ovh, guardado 6 h) |
+| GET | /api/meta/techs | Techs contra cada deck de Pokémon (de la última actualización del metajuego) |
+| GET | /api/meta/card-text?names= | Texto de hasta 10 cartas (nombres separados por barra vertical) de Pokémon (para explicar los techs) |
 | GET/POST | /api/my-matches | Mis partidas / registrar (física o con log de TCG Live) |
 | GET/PUT/DELETE | /api/my-matches/:id | Ver (con log), editar y borrar una partida |
 | PUT | /api/tournaments/:id/deck | Mi deck en un torneo de la app (`deck_id` de un deck guardado) |

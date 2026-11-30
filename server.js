@@ -2,7 +2,7 @@ import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler } from './storage/index.js';
-import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo } from './cards.js';
+import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
 import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructure, firstTopRound, nextTopRound, finalPlacement, RULESET } from './tournaments.js';
 import { parseTdf, TdfError, shortName } from './tdf.js';
@@ -1147,6 +1147,8 @@ let metaBuilding = null;
 // POST /api/meta/refresh, que llama una tarea programada cada 6 h. Solo si todavía no existe ninguna foto se arma al vuelo.
 const META_MIN_REFRESH = 5 * 3600e3;
 const POKE_CARDS_KEY = 'pokemon-cards-v1';
+const TECHS_KEY = 'pokemon-techs-v1';            // techs contra cada deck (de la misma actualización del metajuego)
+const CARD_TEXT_KEY = 'pokemon-card-text-v1';     // texto de cartas (para explicar los techs)
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
 let ygoBuilding = null;
@@ -1157,9 +1159,15 @@ function rebuildMeta(cur) {
       if (!cur) cur = await repo.getKV(META_PREV_KEY).catch(() => null);
       return buildSnapshot({ ...(cur || {}), _cardImages: prevCards?.images, _setIndex: prevCards?._setIndex, _labsCache: labsCache || {} });
     })()
-      .then(async ({ _cards, _cardImages, _setIndex, _labsCache, ...snap }) => {
+      .then(async ({ _cards, _cardImages, _setIndex, _labsCache, _techs, ...snap }) => {
         await repo.putKV(META_KEY, snap);
-        if (_cards) await repo.putKV(POKE_CARDS_KEY, { ..._cards, updated_at: snap.updated_at });
+        if (_techs) await repo.putKV(TECHS_KEY, { ..._techs, updated_at: snap.updated_at });
+        if (_cards) {
+          // Un registro de DynamoDB admite 400 KB: si la foto de cartas se acerca, se quitan los arquetipos menos jugados
+          const cardsSnap = { ..._cards, updated_at: snap.updated_at };
+          while (JSON.stringify(cardsSnap).length > 340000 && cardsSnap.archetypes?.length > 14) cardsSnap.archetypes = cardsSnap.archetypes.slice(0, -1);
+          await repo.putKV(POKE_CARDS_KEY, cardsSnap);
+        }
         if (_labsCache) await repo.putKV(LABS_KEY, _labsCache);
         return snap;
       })
@@ -1212,6 +1220,29 @@ app.get('/api/events/upcoming', async (_req, res) => {
   const today = new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10);   // hora de México (aprox.)
   res.set('Cache-Control', 'public, max-age=600');
   res.json({ updated_at: data.updated_at, source: 'https://www.pokedata.ovh', events: data.events.filter(e => e.date >= today) });
+});
+
+// Techs contra cada deck de Pokémon (se calculan junto con el metajuego)
+app.get('/api/meta/techs', async (_req, res) => {
+  let t = await repo.getKV(TECHS_KEY).catch(() => null);
+  if (!t) { await getMetaSnapshot().catch(() => null); t = await repo.getKV(TECHS_KEY).catch(() => null); }
+  if (!t) throw new HttpError(503, 'Los techs se calculan en la próxima actualización del metajuego. Intenta más tarde.');
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(t);
+});
+
+// Texto de hasta 10 cartas (por nombre), para explicar por qué funciona un tech. Se guarda en la base de datos.
+let cardTextCache = null;
+app.get('/api/meta/card-text', async (req, res) => {
+  const names = [...new Set(String(req.query.names || '').split('|').map(n => str(n, 80)).filter(Boolean))].slice(0, 10);
+  cardTextCache ??= (await repo.getKV(CARD_TEXT_KEY).catch(() => null)) || {};
+  const missing = names.filter(n => !(n.toLowerCase() in cardTextCache));
+  if (missing.length) {
+    await Promise.all(missing.map(async n => { cardTextCache[n.toLowerCase()] = (await pokemonCardText(n).catch(() => null)) || {}; }));
+    await repo.putKV(CARD_TEXT_KEY, cardTextCache).catch(() => {});
+  }
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.json({ cards: Object.fromEntries(names.map(n => [n, cardTextCache[n.toLowerCase()] || {}])) });
 });
 
 // Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless la primera vez y se guarda).
