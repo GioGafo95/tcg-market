@@ -7,7 +7,7 @@ import { getUsdMxn, toMxn } from './fx.js';
 import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructure, firstTopRound, nextTopRound, finalPlacement, RULESET } from './tournaments.js';
 import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
-import { buildSnapshot } from './meta.js';
+import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot } from './ygo-meta.js';
 import { parseLog } from './public/ptcgl-log.js';
 
@@ -57,7 +57,8 @@ const INDEX_HTML = readFileSync('public/index.html', 'utf8')
   .replace('href="/styles.css"', `href="/v/${ASSET_V}/styles.css"`)
   .replace('<script type="module" src="/app.js"></script>',
     [...FRONT_MODULES.map(m => `<link rel="modulepreload" href="/v/${ASSET_V}/${m}">`),
-     `<script type="module" src="/v/${ASSET_V}/app.js"></script>`].join('\n  '));
+     // Si el archivo principal no carga (red o un 429 momentáneo), se reintenta una vez en lugar de dejar la página en blanco
+     `<script type="module" src="/v/${ASSET_V}/app.js" onerror="if(!sessionStorage.getItem('appRetry')){sessionStorage.setItem('appRetry','1');setTimeout(function(){location.reload()},1500)}"></script>`].join('\n  '));
 app.get(['/', '/index.html'], (_req, res) => { res.set('Cache-Control', 'no-cache'); res.type('html').send(INDEX_HTML); });
 // En local (SQLite) no se guarda nada: así los cambios a public/ se ven al recargar sin reiniciar
 const staticForever = STORAGE === 'aws' ? express.static('public', { index: false, maxAge: '365d', immutable: true })
@@ -1078,7 +1079,8 @@ app.delete('/api/decks/:id', requireAuth, async (req, res) => {
 
 // ---------- Competitivo: metajuego ----------
 
-const META_KEY = 'meta-snapshot-v3';   // v3: lista del campeón en los torneos recientes
+const META_KEY = 'meta-snapshot-v4';   // v4: referencia a la lista de cada jugador del top 8
+const META_PREV_KEY = 'meta-snapshot-v3';   // foto anterior: sirve de base (listas ya leídas) al armar la primera v4
 let metaBuilding = null;
 
 // Foto del metajuego. Las visitas siempre reciben la foto guardada (nunca esperan a Limitless); se rehace con
@@ -1092,6 +1094,7 @@ function rebuildMeta(cur) {
   if (!metaBuilding) {
     metaBuilding = (async () => {
       const [prevCards, labsCache] = await Promise.all([repo.getKV(POKE_CARDS_KEY).catch(() => null), repo.getKV(LABS_KEY).catch(() => null)]);
+      if (!cur) cur = await repo.getKV(META_PREV_KEY).catch(() => null);
       return buildSnapshot({ ...(cur || {}), _cardImages: prevCards?.images, _setIndex: prevCards?._setIndex, _labsCache: labsCache || {} });
     })()
       .then(async ({ _cards, _cardImages, _setIndex, _labsCache, ...snap }) => {
@@ -1128,6 +1131,39 @@ app.get('/api/meta', async (_req, res) => {
   if (!snap) throw new HttpError(502, 'No se pudieron obtener las estadísticas de Limitless ahora. Intenta en unos minutos.');
   res.set('Cache-Control', 'public, max-age=300');
   res.json(snap);
+});
+
+// Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless la primera vez y se guarda).
+// Solo se aceptan torneos y jugadores que estén en la foto actual, para no servir de puente a cualquier consulta.
+app.get('/api/meta/decklist', async (req, res) => {
+  const src = req.query.src === 'online' ? 'online' : 'official';
+  const eventId = str(String(req.query.event || ''), 60), ref = str(String(req.query.ref || ''), 60);
+  if (!eventId || !ref) throw new HttpError(400, 'Falta el torneo o el jugador.');
+  const snap = await getMetaSnapshot().catch(() => null);
+  const ev = snap?.[src]?.list?.find(e => String(e.id) === eventId);
+  const entry = ev?.top?.find(x => String(x.ref) === ref);
+  if (!entry) throw new HttpError(404, 'Esa lista no está en los torneos recientes.');
+  res.set('Cache-Control', 'public, max-age=86400');
+  if (src === 'official') {
+    if (!/^\d{1,12}$/.test(ref)) throw new HttpError(400, 'Lista no válida.');
+    const key = `decklist-off-${ref}`;
+    let list = (await repo.getKV(key).catch(() => null))?.list;
+    if (!list) {
+      list = await fetchOfficialList(ref).catch(() => null);
+      if (!list?.length) throw new HttpError(502, 'Limitless no respondió; intenta en un momento.');
+      await repo.putKV(key, { list, updated_at: new Date().toISOString() });
+    }
+    return res.json({ list });
+  }
+  const key = `decklist-on-${eventId}`;
+  let lists = (await repo.getKV(key).catch(() => null))?.lists;
+  if (!lists) {
+    lists = await fetchOnlineLists(eventId).catch(() => null);
+    if (!lists) throw new HttpError(502, 'Limitless no respondió; intenta en un momento.');
+    await repo.putKV(key, { lists, updated_at: new Date().toISOString() });
+  }
+  if (!lists[ref]?.length) throw new HttpError(404, 'Este jugador no publicó su lista.');
+  res.json({ list: lists[ref] });
 });
 
 // Rehace la foto si tiene más de 5 h (cualquiera puede llamarlo: como mucho provoca una actualización cada 5 h).

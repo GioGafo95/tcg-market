@@ -80,6 +80,8 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   - **Comparador de enfrentamientos** (encima de cada matriz, Pokémon y Yu-Gi-Oh!): eliges tu deck y el rival y muestra
     su % de victorias, partidas, % yendo primero/segundo (YGO) y los mejores y peores enfrentamientos de tu deck. Cubre
     los 25 decks más usados de Pokémon y los 8 arquetipos principales de Omega contra todos sus rivales.
+  - En **Torneos oficiales** y **Torneos online** se puede tocar a cualquier jugador del top 8 para ver su lista completa
+    (la del campeón viene en la foto; las demás se piden al tocarlas y se guardan).
     La "foto" del metajuego se guarda en la base de datos y se rehace con `POST /api/meta/refresh` (solo si tiene más de
     5 h); lo llama la tarea programada [meta-refresh.yml](.github/workflows/meta-refresh.yml) cada 6 h y el despliegue.
     Las visitas nunca esperan a Limitless.
@@ -196,6 +198,7 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 | GET | /api/meta/yugioh | Metajuego de Yu-Gi-Oh! (Omega ladder y diarios, YGOPRODeck) |
 | GET | /api/meta/cards?game=pokemon (o yugioh) | Cartas más usadas (general, por sección y por arquetipo) |
 | POST | /api/meta/refresh?part=pokemon (o yugioh) | Rehace esa foto del metajuego si tiene más de 5 h |
+| GET | /api/meta/decklist?src=official (u online)&event=&ref= | Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless una vez y se guarda) |
 | GET/POST | /api/my-matches | Mis partidas / registrar (física o con log de TCG Live) |
 | GET/PUT/DELETE | /api/my-matches/:id | Ver (con log), editar y borrar una partida |
 | PUT | /api/tournaments/:id/deck | Mi deck en un torneo de la app (`deck_id` de un deck guardado) |

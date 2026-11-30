@@ -2780,20 +2780,56 @@ async function viewCompEvents(kind) {
       <h1>${oficial ? '🏟️ Torneos oficiales recientes' : '🌐 Torneos online recientes'}</h1>
       <p class="muted">${oficial ? 'Regionales, Internacionales y Special Events de Play! Pokémon (formato Estándar), con la lista del campeón.'
         : 'Los 10 torneos con más jugadores de las últimas 4 semanas en Limitless, con la lista del campeón.'}</p></div></div>
-    <div class="ev-feed">${events.map((ev, i) => eventCard(ev, sprites, i >= VISIBLE)).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
+    <div class="ev-feed">${events.map((ev, i) => eventCard(ev, sprites, i >= VISIBLE, oficial ? 'official' : 'online')).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
     ${events.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${events.length - VISIBLE} torneos más</button>` : ''}
     <p class="card-meta source-note">Fuente: <a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a>.</p>`;
   document.getElementById('evMore')?.addEventListener('click', e => {
     $app.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; });
     e.currentTarget.remove();
   });
+  bindEventPicks();
+}
+
+// Tocar a cualquier jugador del top 8 muestra su lista en la misma tarjeta (se pide al servidor la primera vez)
+const deckListCache = new Map();
+function bindEventPicks() {
+  const choose = async (row) => {
+    const card = row.closest('.ev-card'), wrap = card.querySelector('.ev-list-wrap');
+    const { ev, src } = wrap.dataset, ref = row.dataset.pick;
+    card.querySelectorAll('.ev-pick').forEach(x => { x.classList.toggle('is-active', x === row); x.setAttribute('aria-pressed', x === row ? 'true' : 'false'); });
+    wrap.querySelector('.ev-list-head').innerHTML = `<span>Lista de</span> <b>${esc(row.dataset.who)}</b> · ${esc(row.dataset.deck)}`;
+    const body = wrap.querySelector('.ev-list-body');
+    const key = `${src}:${ev}:${ref}`;
+    // En el teléfono la lista queda arriba de la fila tocada: se lleva a la vista
+    // (al crecer la lista el navegador mantiene a la vista las filas: por eso se vuelve a llamar cuando termina de cargar)
+    const showList = () => { const r = wrap.getBoundingClientRect(); if (r.top < 70 || r.top > innerHeight - 120) wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    if (deckListCache.has(key)) { body.innerHTML = champListHTML(deckListCache.get(key), 'Este jugador no publicó su lista.'); showList(); return; }
+    body.innerHTML = '<div class="ev-list ev-loading" aria-busy="true"><span></span><span></span><span></span><p>Cargando la lista…</p></div>';
+    showList();
+    try {
+      const { list } = await api(`/api/meta/decklist?src=${src}&event=${encodeURIComponent(ev)}&ref=${encodeURIComponent(ref)}`);
+      deckListCache.set(key, list);
+      if (row.classList.contains('is-active')) { body.innerHTML = champListHTML(list, 'Este jugador no publicó su lista.'); showList(); }
+    } catch (err) {
+      if (row.classList.contains('is-active')) body.innerHTML = `<div class="ev-list empty small">${esc(err.message)}</div>`;
+    }
+  };
+  $app.querySelectorAll('.ev-pick').forEach(row => {
+    row.addEventListener('click', () => choose(row));
+    row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(row); } });
+  });
 }
 
 // Un torneo: encabezado, campeón con su lista completa y el resto del top 8
-function eventCard(ev, sprites, hidden) {
+function eventCard(ev, sprites, hidden, src) {
   const champ = ev.top.find(x => x.placing === 1);
   const rest = ev.top.filter(x => x.placing !== 1);
   const rec = r => (r ? ` · ${r.wins}-${r.losses}-${r.ties}` : '');
+  if (champ && ev.champion_list?.length) deckListCache.set(`${src}:${ev.id}:${champ.ref || ''}`, ev.champion_list);
+  // Atributos para que la fila se pueda tocar (solo si hay una lista que pedir)
+  const pick = (x, active) => (x.ref || (x === champ && ev.champion_list?.length)
+    ? `role="button" tabindex="0" aria-pressed="${active}" data-pick="${esc(x.ref || '')}" data-who="${esc(x.name)}" data-deck="${esc(x.deck.name)}" title="Ver la lista de ${esc(x.name)}"`
+    : 'title="Lista no publicada"');
   return `
     <article class="panel ev-card" ${hidden ? 'hidden' : ''}>
       <header class="ev-head">
@@ -2802,22 +2838,26 @@ function eventCard(ev, sprites, hidden) {
         ${ev.url ? `<a class="ev-ext" href="${esc(ev.url)}" target="_blank" rel="noopener">Resultados ↗</a>` : ''}
       </header>
       <div class="ev-body">
-          ${champ ? `<div class="ev-champ">
+          ${champ ? `<div class="ev-champ ${champ.ref || ev.champion_list?.length ? 'ev-pick is-active' : ''}" ${pick(champ, true)}>
             <span class="ev-crown">🏆 Campeón</span>
             <div class="ev-champ-deck">${deckIcons(champ.deck, sprites)}<div><b>${esc(champ.deck.name)}</b>
               <small>${esc(champ.name)}${rec(champ.record)}</small></div></div>
           </div>` : ''}
           ${rest.length ? `<ol class="ev-rest">${rest.map(x => `
-            <li><span class="place">${x.placing}</span>${deckIcons(x.deck, sprites)}
+            <li class="${x.ref ? 'ev-pick' : 'no-list'}" ${pick(x, false)}><span class="place">${x.placing}</span>${deckIcons(x.deck, sprites)}
               <span class="one-line"><b>${esc(x.deck.name)}</b><small>${esc(x.name)}${rec(x.record)}</small></span></li>`).join('')}</ol>` : ''}
-        ${champListHTML(ev.champion_list)}
+        <div class="ev-list-wrap" data-ev="${esc(String(ev.id))}" data-src="${src}">
+          ${champ ? `<div class="ev-list-head"><span>Lista de</span> <b>${esc(champ.name)}</b> · ${esc(champ.deck.name)}</div>` : '<div class="ev-list-head"></div>'}
+          <div class="ev-list-body">${champListHTML(ev.champion_list)}</div>
+          ${rest.some(x => x.ref) ? '<p class="ev-hint">Toca a cualquier jugador del top 8 para ver su lista.</p>' : ''}
+        </div>
       </div>
     </article>`;
 }
 
 // Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
-function champListHTML(list) {
-  if (!list?.length) return '<div class="ev-list empty small">La lista del campeón aún no está publicada.</div>';
+function champListHTML(list, emptyMsg = 'La lista del campeón aún no está publicada.') {
+  if (!list?.length) return `<div class="ev-list empty small">${emptyMsg}</div>`;
   const groups = [['p', 'Pokémon'], ['t', 'Entrenadores'], ['e', 'Energía']];
   return `<div class="ev-list">${groups.map(([c, label]) => {
     const cards = list.filter(x => x[2] === c);
@@ -3601,6 +3641,7 @@ async function route(parts, params) {
 }
 
 (async () => {
+  sessionStorage.removeItem('appRetry');   // la app cargó: se permite otro reintento si algún día falla
   ({ user: currentUser } = await api('/api/auth/me'));
   renderNav();
   window.addEventListener('hashchange', router);

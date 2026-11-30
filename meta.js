@@ -114,6 +114,20 @@ function onlineDecklist(list) {
     .map(c => [c.count, c.name, code, limitlessImage(c.set, c.number)]));
 }
 
+// Lista de cualquier jugador, bajo demanda (el servidor la guarda: las listas de un torneo ya jugado no cambian)
+export async function fetchOfficialList(listId) {
+  return parseOfficialDecklist(await get(`${OFFICIAL_BASE}/decks/list/${listId}`, 'html'));
+}
+// Torneo online: una sola llamada trae las listas de todo el top
+export async function fetchOnlineLists(tournamentId, top = 16) {
+  const standings = await get(`${PLAY_API}/tournaments/${tournamentId}/standings`);
+  const out = {};
+  for (const s of standings || []) {
+    if (s.placing && s.placing <= top && s.decklist && typeof s.decklist === 'object') out[s.player] = onlineDecklist(s.decklist);
+  }
+  return out;
+}
+
 const isMajor = name => /regional|international|special event|world|championship|naic|euic|laic|ocic|open/i.test(name);
 
 async function fetchOfficial() {
@@ -480,7 +494,9 @@ export async function buildSnapshot(previous = null) {
   const summarize = (evs, withRecord) => evs.map(e => ({
     id: e.id, name: e.name, date: e.date, players: e.players || e.standings.length, country: e.country || null, url: e.url,
     top: e.standings.filter(s => s.placing && s.placing <= 8).sort((a, b) => a.placing - b.placing)
-      .map(s => ({ placing: s.placing, name: s.name, country: s.country, deck: s.deck, ...(withRecord ? { record: s.record } : {}) })),
+      .map(s => ({ placing: s.placing, name: s.name, country: s.country, deck: s.deck, ...(withRecord ? { record: s.record } : {}),
+                   // Para pedir su lista al tocarlo: id de la lista (oficiales) o id del jugador (online)
+                   ref: (withRecord ? s.player : s.listId) || null })),
   }));
   // Si una fuente falla, se conserva su parte de la foto anterior
   const empty = { decks: [], list: [], weeks: [], total: 0, events: 0 };

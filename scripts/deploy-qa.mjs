@@ -82,7 +82,9 @@ aws(['lambda-web', 'deploy', '--name', FUNCTION, '--code', '.build', '--create',
   '--runtime', 'nodejs24.x', '--entry-point', 'server.js',
   '--endpoint-name', ENDPOINT, '--auth-type', 'ApplicationManaged',
   '--timeout-seconds', '30',
-  '--max-environments', '2', '--rate-limit', '100',   // topes de seguridad para que QA no se dispare en costo
+  // Topes de seguridad para que QA no se dispare en costo. Con 2 entornos, una actualización del metajuego (pesada)
+  // los ocupaba y las visitas recibían 429; con 4 sobra margen y solo se paga lo que se usa.
+  '--max-environments', '4', '--rate-limit', '100',
   '--env', 'STORAGE=aws', '--env', `TABLE_NAME=${out.TableName}`, '--env', `BUCKET_NAME=${out.BucketName}`,
   '--env', 'COOKIE_SECURE=true', '--env', 'NODE_ENV=production',
   '--revision-description', `deploy ${new Date().toISOString()}`,
