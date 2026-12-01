@@ -215,6 +215,7 @@ function mapYugioh(c, set) {
     // Para decks: fusión, sincronía, XYZ y link van al Extra Deck; el resto (monstruo, mágica, trampa) al principal
     category: /fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra'
       : c.frameType === 'spell' ? 'spell' : c.frameType === 'trap' ? 'trap' : 'monster',
+    frame: String(c.frameType || '').replace(/_pendulum$/, ''),
   };
 }
 
@@ -331,4 +332,31 @@ export async function cacheRefImage(game, url) {
     await putFile(key, buf, type);
   }
   return publicUrl(key);
+}
+
+// Yu-Gi-Oh!: datos de cartas por código (passcode de un .ydk / ydke://) o por nombre exacto (listas en texto),
+// para importar decks con su tipo, sección e imagen. De a 40 por consulta.
+const ygoCat = c => (/fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra' : c.frameType === 'spell' ? 'spell' : c.frameType === 'trap' ? 'trap' : 'monster');
+const ygoEntry = c => ({
+  ref_id: `${c.id}||`, card_name: c.name, category: ygoCat(c), frame: String(c.frameType || '').replace(/_pendulum$/, ''),
+  image_small: c.card_images?.[0]?.image_url_small || '', image_url: c.card_images?.[0]?.image_url || '',
+  market_price: round2(parseFloat(c.card_prices?.[0]?.tcgplayer_price)) || 0,
+});
+export async function ygoResolve({ ids = [], names = [] }) {
+  const byId = {}, byName = {};
+  const idList = [...new Set(ids.map(String).filter(id => /^\d{1,10}$/.test(id)))].slice(0, 120);
+  const nameList = [...new Set(names.map(n => String(n).trim()).filter(n => n && n.length <= 100 && !n.includes('|')))].slice(0, 120);
+  const jobs = [];
+  for (let i = 0; i < idList.length; i += 40) jobs.push(`id=${idList.slice(i, i + 40).join(',')}`);
+  for (let i = 0; i < nameList.length; i += 25) jobs.push(`name=${encodeURIComponent(nameList.slice(i, i + 25).join('|'))}`);
+  await Promise.all(jobs.map(async q => {
+    const { data = [] } = await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?${q}`).catch(() => ({ data: [] }));
+    for (const c of data) {
+      const e = ygoEntry(c);
+      byName[c.name.toLowerCase()] = e;
+      // Las artes alternativas tienen otro código pero son la misma carta (se conserva la imagen de ese arte)
+      for (const im of c.card_images || []) byId[String(im.id)] = { ...e, image_small: im.image_url_small || e.image_small, image_url: im.image_url || e.image_url };
+    }
+  }));
+  return { byId, byName };
 }

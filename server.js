@@ -2,13 +2,13 @@ import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler } from './storage/index.js';
-import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText } from './cards.js';
+import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
 import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructure, firstTopRound, nextTopRound, finalPlacement, RULESET } from './tournaments.js';
 import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
-import { buildYgoSnapshot } from './ygo-meta.js';
+import { buildYgoSnapshot, ensureImages } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
@@ -1019,7 +1019,8 @@ function validateDeck(body) {
       ref_id: str(c.ref_id, 80), name: cardName, set_name: str(c.set_name, 120), card_code: str(c.card_code, 40),
       set_code_short: str(c.set_code_short, 10), image: safeImageUrl(c.image), image_large: safeImageUrl(c.image_large),
       category: DECK_CATEGORIES.includes(c.category) ? c.category : '', basic_energy: game === 'pokemon' && !!c.basic_energy,
-      ...(game === 'pokemon' ? { stage: str(c.stage, 12), evolves_from: str(c.evolves_from, 60), trainer_type: str(c.trainer_type, 12), energy_type: str(c.energy_type, 12) } : {}),
+      ...(game === 'pokemon' ? { stage: str(c.stage, 12), evolves_from: str(c.evolves_from, 60), trainer_type: str(c.trainer_type, 12), energy_type: str(c.energy_type, 12) }
+        : { frame: ['fusion', 'synchro', 'xyz', 'link', 'effect', 'normal', 'ritual', 'spell', 'trap', 'token'].includes(c.frame) ? c.frame : '' }),
       section: SECTIONS[game].includes(c.section) ? c.section : 'main', qty,
       price_usd: Number.isFinite(price) && price > 0 && price < 100000 ? Math.round(price * 100) / 100 : 0,
     };
@@ -1123,6 +1124,13 @@ app.post('/api/decks/card-info', requireAuth, async (req, res) => {
   res.json({ info: await cardInfoFor(cards) });
 });
 
+// Yu-Gi-Oh!: datos de las cartas de un .ydk / ydke:// (por código) o de una lista en texto (por nombre)
+app.post('/api/decks/ygo-resolve', requireAuth, async (req, res) => {
+  const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).slice(0, 150);
+  const names = (Array.isArray(req.body.names) ? req.body.names : []).slice(0, 150).map(n => str(String(n || ''), 100));
+  res.json(await ygoResolve({ ids, names }));
+});
+
 app.get('/api/decks/:id', async (req, res) => {
   let { d, own } = await readableDeck(req);
   const fixed = await fillDeckCategories(d.game, d.cards.map(c => ({ ...c })));
@@ -1159,6 +1167,7 @@ const TECHS_OFFICIAL_KEY = 'pokemon-techs-official-v1';  // candidatos de los to
 const CARD_TEXT_KEY = 'pokemon-card-text-v2';     // texto de cartas (para explicar los techs)
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
+const YGO_TECHS_KEY = 'ygo-techs-v1';            // techs contra cada arquetipo de Yu-Gi-Oh! (YGO Omega)
 let ygoBuilding = null;
 function rebuildMeta(cur) {
   if (!metaBuilding) {
@@ -1191,7 +1200,19 @@ async function getMetaSnapshot() {
 function rebuildYgo(cur) {
   if (!ygoBuilding) {
     ygoBuilding = buildYgoSnapshot(cur)
-      .then(async snap => { await repo.putKV(YGO_KEY, snap); return snap; })
+      .then(async ({ _techs, _decklists, ...snap }) => {
+        // Las listas de los tops se guardan una vez cada una (para verlas al tocar al jugador)
+        const stored = new Set(cur?._stored || []);
+        const fresh = Object.entries(_decklists || {}).filter(([id]) => !stored.has(id));
+        let i = 0;
+        await Promise.all(Array.from({ length: 6 }, async () => {
+          while (i < fresh.length) { const [id, d] = fresh[i++]; if (await repo.putKV(`ygo-deck-${id}`, { ...d, updated_at: snap.updated_at }).then(() => true, () => false)) stored.add(id); }
+        }));
+        snap._stored = [...stored].slice(-800);
+        await repo.putKV(YGO_KEY, snap);
+        if (_techs) await repo.putKV(YGO_TECHS_KEY, { ..._techs, updated_at: snap.updated_at });
+        return snap;
+      })
       .catch(err => { console.error('ygo meta:', err.message); if (cur) return { ...cur, stale: true }; throw err; })
       .finally(() => { ygoBuilding = null; });
   }
@@ -1296,9 +1317,27 @@ app.get('/api/meta/card-text', async (req, res) => {
 // Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless la primera vez y se guarda).
 // Solo se aceptan torneos y jugadores que estén en la foto actual, para no servir de puente a cualquier consulta.
 app.get('/api/meta/decklist', async (req, res) => {
-  const src = req.query.src === 'online' ? 'online' : 'official';
   const eventId = str(String(req.query.event || ''), 60), ref = str(String(req.query.ref || ''), 60);
   if (!eventId || !ref) throw new HttpError(400, 'Falta el torneo o el jugador.');
+  if (req.query.src === 'ygo') {
+    // Yu-Gi-Oh!: lista guardada al actualizar el metajuego; las imágenes se guardan en nuestro almacenamiento la primera vez
+    if (!/^\d{1,12}$/.test(ref)) throw new HttpError(400, 'Lista no válida.');
+    const snap = await getYgoSnapshot().catch(() => null);
+    const ev = snap?.tournaments?.list?.find(e => e.id === eventId);
+    if (!ev?.top?.some(x => x.ref === ref)) throw new HttpError(404, 'Esa lista no está en los torneos recientes.');
+    const key = `ygo-deck-${ref}`;
+    const d = await repo.getKV(key).catch(() => null);
+    if (!d?.list?.length) throw new HttpError(404, 'Esta lista aún no está disponible; intenta después de la próxima actualización.');
+    if (!d.images_done) {
+      const imgs = await ensureImages(d.list.map(x => x[3]), snap.images || {}, 70).catch(() => ({}));
+      d.list = d.list.map(([n, name, cat, id, img]) => [n, name, cat, id, imgs[id] || img || '']);
+      d.images_done = d.list.every(x => x[4]);
+      await repo.putKV(key, d).catch(() => {});
+    }
+    res.set('Cache-Control', d.images_done ? 'public, max-age=86400' : 'no-store');
+    return res.json({ list: d.list.map(([n, name, cat, , img]) => [n, name, cat, img]), url: d.url || null });
+  }
+  const src = req.query.src === 'online' ? 'online' : 'official';
   const snap = await getMetaSnapshot().catch(() => null);
   const ev = snap?.[src]?.list?.find(e => String(e.id) === eventId);
   const entry = ev?.top?.find(x => String(x.ref) === ref);
@@ -1350,9 +1389,18 @@ app.post('/api/meta/refresh', async (req, res) => {
 app.get('/api/meta/yugioh', async (_req, res) => {
   const snap = await getYgoSnapshot().catch(() => null);
   if (!snap) throw new HttpError(502, 'No se pudieron obtener las estadísticas de Yu-Gi-Oh! ahora. Intenta en unos minutos.');
-  const { _info, cards, ...rest } = snap;
+  const { _info, _stored, cards, ...rest } = snap;
   res.set('Cache-Control', 'public, max-age=300');
   res.json(rest);
+});
+
+// Techs contra cada arquetipo de Yu-Gi-Oh! (cartas que le bajan el % de victorias, con razones y su lista de referencia)
+app.get('/api/meta/yugioh/techs', async (_req, res) => {
+  let techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null);
+  if (!techs) { await getYgoSnapshot().catch(() => null); techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null); }
+  if (!techs) throw new HttpError(502, 'Aún no hay techs de Yu-Gi-Oh!. Intenta en unos minutos.');
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(techs);
 });
 
 // Cartas más usadas (staples, side deck, techs por arquetipo)

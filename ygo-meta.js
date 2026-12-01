@@ -9,15 +9,15 @@
 //
 // Las imágenes de cartas se descargan una sola vez y se guardan en nuestro almacenamiento (YGOPRODeck pide no
 // enlazarlas directamente).
-import { putFile, publicUrl } from './storage/index.js';
+import { putFile, publicUrl, fileExists } from './storage/index.js';
 
 const OMEGA = 'https://omega.duelistsunite.org';
 const YGOPRO_DECKS = 'https://ygoprodeck.com/api/decks/getDecks.php?format=Tournament%20Meta%20Decks';
 const YGOPRO_API = 'https://db.ygoprodeck.com/api/v7';
 const UA = 'MacaiTCG/1.0 (estadisticas de metajuego)';
-const OMEGA_MATCHUP_DECKS = 8;    // arquetipos de los que se leen sus enfrentamientos (cada página ~600 KB)
+const OMEGA_MATCHUP_DECKS = 12;   // arquetipos de los que se leen enfrentamientos, techs y lista de referencia (cada página ~600 KB)
 const YGOPRO_PAGES = 6;           // 6 × 20 listas ≈ las últimas 2-3 semanas
-const IMAGE_BUDGET = 150;         // imágenes nuevas por actualización (pequeñas, ~15 KB)
+const IMAGE_BUDGET = 180;         // imágenes nuevas por actualización (pequeñas, ~15 KB)
 
 async function get(url, type = 'json') {
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
@@ -69,45 +69,84 @@ async function fetchOmegaLadder() {
     const prev = best.get(d.name);
     if (!prev || (String(d.key).endsWith('*') && !String(prev.key).endsWith('*')) || (d.share > prev.share && String(d.key).endsWith('*') === String(prev.key).endsWith('*'))) best.set(d.name, d);
   }
+  // Uso por semana de la temporada. Las semanas vienen por clave exacta ("482", "482>65>70"); una clave con "*"
+  // agrupa todas las que empiezan con ese arquetipo, así que se suman.
+  const weeks = jsonArrayAfter(payload, 'weeks') || [];
+  const days = [...new Set(weeks.map(w => w.firstDay).filter(Boolean))].sort();
+  const weeklyOf = rawKey => {
+    const star = String(rawKey).endsWith('*'), base = String(rawKey).replace(/\*$/, '');
+    const mine = weeks.filter(w => (star ? String(w.key).split('>')[0] === base : String(w.key) === base));
+    return days.map(day => r1(mine.filter(w => w.firstDay === day).reduce((n, w) => n + (w.share || 0), 0) * 100));
+  };
+  const avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   return {
     built_at: built,
-    decks: [...best.values()].sort((a, b) => b.share - a.share).slice(0, 40).map(d => ({
+    weeks: days,
+    decks: [...best.values()].sort((a, b) => b.share - a.share).slice(0, 40).map(d => {
+      const weekly = days.length ? weeklyOf(d.key) : [];
+      // Tendencia: últimas 2 semanas contra las 2 anteriores (la semana en curso cuenta aunque vaya a medias: es un %)
+      const trend = weekly.length >= 4 ? r1(avg(weekly.slice(-2)) - avg(weekly.slice(-4, -2))) : null;
+      return {
+      weekly, trend,
       key: String(d.key).replace(/\*$/, ''), name: d.name, face: d.face || null, tier: d.tier ?? null, share: r1(d.share * 100), players: d.players, games: d.games,
       winrate: d.wrExpected != null ? r1(d.wrExpected * 100) : null, wr_lo: d.wrLo != null ? r1(d.wrLo * 100) : null, wr_hi: d.wrHi != null ? r1(d.wrHi * 100) : null,
       first_wr: d.firstG1Wr != null ? r1(d.firstG1Wr * 100) : null, second_wr: d.secondG1Wr != null ? r1(d.secondG1Wr * 100) : null,
-    })),
+    }; }),
   };
 }
 
-// ---------- Omega: enfrentamientos entre los arquetipos principales ----------
+// ---------- Omega: enfrentamientos, techs y lista de referencia de los arquetipos principales ----------
+// Cada página de arquetipo trae:
+//  - matchups: % de victorias contra cada rival (yendo primero y segundo)
+//  - against: las cartas que más le juegan en contra, con su % de victorias cuando el rival la tiene y cuando no
+//    (si baja, la carta le funciona al rival: es un tech contra este arquetipo)
+//  - sampleDeck: la lista más representativa (main, extra y side)
 async function fetchOmegaMatchups(decks) {
   const top = decks.slice(0, OMEGA_MATCHUP_DECKS);
   const ladder = new Map(decks.map(d => [d.name, d]));
-  const pages = await pool(top, 2, d => get(`${OMEGA}/statistics/archetypes/${encodeURIComponent(d.key)}?ladder=tcg`, 'html'));
-  const cells = {};
+  const pages = await pool(top, 3, d => get(`${OMEGA}/statistics/archetypes/${encodeURIComponent(d.key)}?ladder=tcg`, 'html'));
+  const cells = {}, against = {}, samples = {};
+  const cardsOf = list => (Array.isArray(list) ? list : []).filter(c => c?.id).map(c => ({ id: String(c.id), name: decode(c.name || ''), count: Number(c.count) || 1 }));
   top.forEach((d, i) => {
     if (!pages[i]) return;
-    const list = jsonArrayAfter(nextPayload(pages[i]), 'matchups') || [];
+    const payload = nextPayload(pages[i]);
+    const list = jsonArrayAfter(payload, 'matchups') || [];
     for (const m of list) {
       if (!ladder.has(m.opponentName) || m.opponentName === d.name || !m.games) continue;
       (cells[d.name] ??= {})[m.opponentName] = { games: m.games, wr: r1((m.wrRaw ?? m.wins / m.games) * 100),
         first: m.firstWr != null ? r1(m.firstWr * 100) : null, second: m.secondWr != null ? r1(m.secondWr * 100) : null };
     }
+    const ag = (jsonArrayAfter(payload, 'against') || []).filter(c => c?.id && c.games >= 200 && c.winRate != null && c.winRateWithout != null);
+    if (ag.length) against[d.name] = ag.map(c => ({ id: String(c.id), name: decode(c.name || ''), games: c.games, rate: r1(c.rate * 100),
+      wr_with: r1(c.winRate * 100), wr_without: r1(c.winRateWithout * 100), lift: r1((c.winRateWithout - c.winRate) * 100) }));
+    const s = payload.indexOf('"sampleDeck":{');
+    if (s >= 0) {
+      const main = cardsOf(jsonArrayAfter(payload, 'main', s)), extra = cardsOf(jsonArrayAfter(payload, 'extra', s)), side = cardsOf(jsonArrayAfter(payload, 'side', s));
+      if (main.length) samples[d.name] = { main, extra, side };
+    }
   });
-  // Todos los arquetipos con algún dato (los 8 principales y sus rivales), en el orden de la ladder
+  // Todos los arquetipos con algún dato (los principales y sus rivales), en el orden de la ladder
   const seen = new Set([...Object.keys(cells), ...Object.values(cells).flatMap(c => Object.keys(c))]);
   const all = decks.filter(d => seen.has(d.name)).map(d => ({ name: d.name, face: d.face }));
-  return { decks: top.map(d => ({ name: d.name, face: d.face })), all, cells };
+  return { decks: top.map(d => ({ name: d.name, face: d.face })), all, cells, _against: against, _samples: samples };
 }
 
 // ---------- YGOPRODeck: listas de torneos ----------
+// YGOPRODeck da la fecha relativa ("2 days ago", "1 week ago", "a month ago"): se convierte a una fecha aproximada
+function approxDate(v) {
+  const m = /^(\d+|an?)\s+(minute|hour|day|week|month|year)s?\s+ago$/i.exec(String(v || '').trim());
+  if (!m) { const t = Date.parse(v); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : null; }
+  const n = /^an?$/i.test(m[1]) ? 1 : Number(m[1]);
+  const ms = { minute: 60e3, hour: 3600e3, day: 86400e3, week: 7 * 86400e3, month: 30 * 86400e3, year: 365 * 86400e3 }[m[2].toLowerCase()];
+  return new Date(Date.now() - n * ms).toISOString().slice(0, 10);
+}
 const parseIds = v => { try { return (Array.isArray(v) ? v : JSON.parse(v || '[]')).map(String); } catch { return []; } };
 
 async function fetchYgoproDecks() {
   const pages = await pool([...Array(YGOPRO_PAGES).keys()], 2, i => get(`${YGOPRO_DECKS}${i ? `&offset=${i * 20}` : ''}`));
   const seen = new Set();
   return pages.flat().filter(Boolean).filter(d => d.deckNum && !seen.has(d.deckNum) && seen.add(d.deckNum)).map((d, idx) => ({
-    id: d.deckNum, order: idx, archetype: decode(d.deck_name || '').trim() || 'Sin nombre',
+    id: d.deckNum, order: idx, archetype: decode(d.deck_name || '').trim() || 'Sin nombre', date: approxDate(d.submit_date),
     tournament: decode(d.tournamentName || ''), placement: decode(d.tournamentPlacement || ''),
     players: Number(d.tournamentPlayerCount) || null, player: decode(d.tournamentPlayerName || ''),
     cover: String(d.cover_card || ''), url: d.pretty_url ? `https://ygoprodeck.com/deck/${d.pretty_url}` : null,
@@ -176,11 +215,11 @@ async function cardInfo(ids, known = {}) {
   const todo = [...new Set(ids)].filter(id => id && !out[id]);
   const batches = [];
   for (let i = 0; i < todo.length; i += 40) batches.push(todo.slice(i, i + 40));
-  await pool(batches.slice(0, 14), 2, async b => {
+  await pool(batches.slice(0, 26), 3, async b => {
     const { data = [] } = await get(`${YGOPRO_API}/cardinfo.php?id=${b.join(',')}`);
     for (const c of data) {
       const kind = /spell/i.test(c.type) ? 'spell' : /trap/i.test(c.type) ? 'trap' : /fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra' : 'monster';
-      const base = { name: c.name, kind, archetype: c.archetype || '', canon: String(c.id) };
+      const base = { name: c.name, kind, frame: String(c.frameType || '').replace(/_pendulum$/, ''), archetype: c.archetype || '', canon: String(c.id) };
       out[String(c.id)] = base;
       // Las artes alternativas comparten datos y apuntan a la misma id canónica
       for (const img of c.card_images || []) out[String(img.id)] = base;
@@ -202,17 +241,177 @@ async function cacheImages(ids, known = {}) {
   return out;
 }
 
+// Imágenes de una lista (al pedirla): las que ya están guardadas se reconocen sin descargarlas otra vez
+export async function ensureImages(ids, known = {}, budget = 60) {
+  const out = {};
+  const todo = [...new Set(ids)].filter(Boolean);
+  let left = budget;
+  await pool(todo, 6, async id => {
+    if (known[id]) { out[id] = known[id]; return; }
+    const key = `ref/ygo-small-${id}.jpg`;
+    if (await fileExists(key)) { out[id] = publicUrl(key); return; }
+    if (left-- <= 0) return;
+    const buf = await get(`https://images.ygoprodeck.com/images/cards_small/${id}.jpg`, 'buffer');
+    await putFile(key, buf, 'image/jpeg');
+    out[id] = publicUrl(key);
+  });
+  return out;
+}
+
+// ---------- Techs contra cada arquetipo ----------
+// Datos de juego y texto de las cartas (para explicar por qué un tech funciona contra la lista del rival)
+async function cardDetails(ids) {
+  const out = {};
+  const todo = [...new Set(ids)].filter(id => /^\d+$/.test(id));
+  const batches = [];
+  for (let i = 0; i < todo.length; i += 40) batches.push(todo.slice(i, i + 40));
+  await pool(batches.slice(0, 12), 2, async b => {
+    const { data = [] } = await get(`${YGOPRO_API}/cardinfo.php?id=${b.join(',')}`);
+    for (const c of data) {
+      const d = { name: c.name, type: c.type || '', frame: String(c.frameType || '').replace(/_pendulum$/, ''), race: c.race || '', attribute: c.attribute || '', archetype: c.archetype || '', desc: String(c.desc || '').slice(0, 900) };
+      out[String(c.id)] = d;
+      for (const img of c.card_images || []) out[String(img.id)] = d;
+    }
+  });
+  return out;
+}
+
+const FRAME_ES = { fusion: 'Fusión', synchro: 'Sincronía', xyz: 'Xyz', link: 'Link' };
+const ATTR_ES = { LIGHT: 'LUZ', DARK: 'OSCURIDAD', FIRE: 'FUEGO', WATER: 'AGUA', EARTH: 'TIERRA', WIND: 'VIENTO', DIVINE: 'DIVINO' };
+const list2 = arr => (arr.length <= 1 ? (arr[0] || '') : `${arr.slice(0, -1).join(', ')} y ${arr.at(-1)}`);
+const few = (arr, n = 3) => list2([...new Set(arr)].slice(0, n));
+
+// Qué hace la lista del rival: busca, invoca desde el Deck, usa el Cementerio, juega Mágicas/Trampas que se quedan…
+function rivalProfile(sample, det) {
+  const withDet = list => list.map(c => ({ ...c, ...(det[c.id] || {}), name: c.name || det[c.id]?.name || '' }));
+  const main = withDet(sample.main), extra = withDet(sample.extra);
+  const isMon = c => /monster/i.test(c.type || '');
+  const byCount = list => [...list].sort((a, b) => b.count - a.count).map(c => c.name);
+  const frames = {};
+  for (const c of extra) if (FRAME_ES[c.frame]) frames[c.frame] = (frames[c.frame] || 0) + c.count;
+  const attrs = {};
+  for (const c of main.filter(isMon)) if (c.attribute) attrs[c.attribute] = (attrs[c.attribute] || 0) + c.count;
+  // Monstruos propios del deck (de su arquetipo y sin contar hand traps genéricas como Ash Blossom)
+  const archCount = {};
+  for (const c of [...main, ...extra]) if (c.archetype) archCount[c.archetype] = (archCount[c.archetype] || 0) + c.count;
+  const coreArch = Object.entries(archCount).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const handTrap = c => /(discard this card|send this card from your hand|from your hand to the GY)/i.test(c.desc || '') && !(coreArch && c.archetype === coreArch);
+  const own = main.filter(c => isMon(c) && !/normal monster/i.test(c.type || '') && !handTrap(c));
+  own.sort((a, b) => (b.archetype === coreArch) - (a.archetype === coreArch) || b.count - a.count);
+  return {
+    searchers: byCount(main.filter(c => /add (1|one|up to \w+|\d+|a)\b[^.]{0,90}from your (Deck|GY)[^.]{0,30}to your hand/i.test(c.desc || ''))),
+    deckSummons: byCount([...main, ...extra].filter(c => /Special Summon[^.]{0,90}from your (Deck|hand or Deck)/i.test(c.desc || ''))),
+    deckSends: byCount(main.filter(c => /send[^.]{0,60}from your Deck to the (GY|Graveyard)/i.test(c.desc || ''))),
+    graveyard: byCount([...main, ...extra].filter(c => isMon(c) && /((in|from) your (GY|Graveyard)|is sent to the (GY|Graveyard)|banish this card from your (GY|Graveyard))/i.test(c.desc || ''))),
+    spellsTraps: main.filter(c => /spell|trap/i.test(c.type || '')).reduce((n, c) => n + c.count, 0),
+    lingering: byCount(main.filter(c => /spell|trap/i.test(c.type || '') && /continuous|field|equip/i.test(c.race || ''))),
+    monsters: own.map(c => c.name),
+    extraTotal: extra.reduce((n, c) => n + c.count, 0), frames,
+    bosses: byCount(extra).slice(0, 3),
+    attrs,
+  };
+}
+const extraSummary = P => Object.entries(P.frames).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${n} ${FRAME_ES[f]}`).join(', ');
+
+// Razones concretas: lo que hace la carta (texto oficial) cruzado con lo que juega el rival
+function techReasons(d, P, R) {
+  const t = d?.desc || '', out = [];
+  const push = s => { if (s && !out.includes(s)) out.push(s); };
+  if (/(add a card from the Deck to the hand|Special Summon from the Deck|send a card from the Deck to the GY)/i.test(t)) {
+    if (P.searchers.length) push(`${R} busca cartas de su Deck todo el tiempo (${few(P.searchers)}), y esta carta niega esos efectos.`);
+    else if (P.deckSummons.length) push(`${R} invoca desde el Deck (${few(P.deckSummons)}), y esta carta niega ese efecto.`);
+  } else if (/added from (the|either player's) (Main )?Deck to (the|your opponent's) hand|added from the Main Deck/i.test(t) && P.searchers.length >= 2)
+    push(`${R} encadena varias búsquedas en el mismo turno (${few(P.searchers)}): después de la primera, ya no puede añadir más cartas a la mano.`);
+  const negatesMonsters = /negate/i.test(t) && /(monster effect|effects? of (that|the) (card|monster)|its effects)/i.test(t) && !/(Spell\/Trap|Spell or Trap)/i.test(t);
+  if (negatesMonsters && P.monsters.length) push(`Niega a los monstruos clave de ${R} (${few(P.monsters)}) justo cuando activan su efecto.`);
+  if (/destroy that card/i.test(t) && /activated|activates/i.test(t) && !negatesMonsters && !/that includes an effect that Special Summons/i.test(t)) {
+    if (P.lingering.length) push(`${R} deja cartas en el campo que activan su efecto (${few(P.lingering)}), y esta carta las destruye al activarse.`);
+    else if (P.monsters.length) push(`Destruye a los monstruos de ${R} que activan su efecto en el campo (${few(P.monsters)}).`);
+  }
+  if (/banish/i.test(t) && /(opponent's GY|either GY|in the GY|sent to the GY|leave the GY|from the GY|cards? in (the|your opponent's) Graveyard)/i.test(t) && P.graveyard.length >= 2)
+    push(`${R} saca ventaja de su Cementerio (${few(P.graveyard)}), y esta carta destierra o corta esos efectos.`);
+  if (/LIGHT or DARK/i.test(t)) {
+    const n = (P.attrs.LIGHT || 0) + (P.attrs.DARK || 0);
+    if (n >= 4) push(`${n} monstruos del main deck de ${R} son de LUZ u OSCURIDAD: casi siempre tendrás objetivo.`);
+  } else {
+    const a = /\b(LIGHT|DARK|FIRE|WATER|EARTH|WIND)\b/.exec(t)?.[1];
+    if (a && (P.attrs[a] || 0) >= 6) push(`${R} juega sobre todo monstruos de ${ATTR_ES[a]} (${P.attrs[a]} en su main deck), justo a los que afecta.`);
+  }
+  if (/(5 or more|fifth|5th)[^.]{0,40}Summon/i.test(t) || /(can only|cannot)[^.]{0,30}Special Summon[^.]{0,30}(once|more than)/i.test(t))
+    push(`${R} hace muchas invocaciones en un turno${P.deckSummons.length ? ` (desde el Deck con ${few(P.deckSummons, 2)})` : ''}${P.extraTotal ? ` y usa ${P.extraTotal} monstruos de Extra Deck (${extraSummary(P)})` : ''}.`);
+  if (/Special Summons?[\s\S]{0,120}draw/i.test(t) && !/5 or more/i.test(t) && (P.deckSummons.length || P.extraTotal >= 10))
+    push(`${R} invoca seguido desde el Deck y el Extra Deck${P.deckSummons.length ? ` (${few(P.deckSummons, 2)})` : ''}: cada invocación te da cartas.`);
+  if (/(that includes an effect that Special Summons|negate[^.]{0,60}Special Summon)/i.test(t) && (P.deckSummons.length || P.extraTotal >= 10))
+    push(`${R} arma su jugada con efectos que invocan${P.deckSummons.length ? ` (${few(P.deckSummons)})` : ''}, y esta carta niega uno de esos efectos.`);
+  if (/(Spell\/Trap|Spell or Trap|Spells?\/Traps?|Spell and Trap)/i.test(t) && /(destroy|banish|return|negate)/i.test(t) && (P.lingering.length || P.spellsTraps >= 10) && !out.some(r => r.includes('deja cartas en el campo')))
+    push(`${R} se apoya en Mágicas y Trampas (${P.spellsTraps} en su lista${P.lingering.length ? `; se quedan en el campo: ${few(P.lingering)}` : ''}).`);
+  if (/((destroy|banish|send|return) all[^.]{0,60}(your opponent controls|on the field|opponent's field))|Tribute 1 monster your opponent controls|to your opponent's field/i.test(t) && P.bosses.length)
+    push(`Sirve para romper el tablero de ${R}: sus jefes del Extra Deck (${few(P.bosses)}) salen del campo.`);
+  if (/(cannot|can't) Special Summon[^.]{0,50}from the Extra Deck/i.test(t) && P.extraTotal >= 10)
+    push(`${R} saca su fuerza del Extra Deck (${extraSummary(P)}), y esta carta le impide invocar de ahí.`);
+  // Quitar una carta del campo (MST, Fallen & Virtuous, Little Knight…): ¿qué le quitas al rival?
+  if (!out.length && /(target|destroy|banish|return)[^.;]{0,25}\b(1|one|2|two|up to \w+) (face-up )?(card|cards|monster|monsters)\b[^.;]{0,30}(on the field|from the field|your opponent controls|either GY)/i.test(t)) {
+    const targets = [...P.lingering, ...P.bosses];
+    if (targets.length) push(`Quita del campo las piezas clave de ${R}: ${few(targets)}.`);
+  }
+  return out.slice(0, 3);
+}
+
+// Tipo de carta en español (para la etiqueta del tech)
+function kindEs(d) {
+  if (!d) return '';
+  const ty = d.type || '';
+  if (/spell/i.test(ty)) return { 'Quick-Play': 'Mágica rápida', Continuous: 'Mágica continua', Field: 'Mágica de campo', Equip: 'Mágica de equipo', Ritual: 'Mágica de ritual' }[d.race] || 'Mágica';
+  if (/trap/i.test(ty)) return { Continuous: 'Trampa continua', Counter: 'Trampa de contraefecto' }[d.race] || 'Trampa';
+  if (/(discard this card|send this card from your hand|reveal this card in your hand|from your hand to the GY)/i.test(d.desc || '') && /monster/i.test(ty)) return 'Hand trap';
+  return FRAME_ES[d.frame] ? `Monstruo de ${FRAME_ES[d.frame]}` : 'Monstruo';
+}
+
+function buildYgoTechs(decks, against, samples, det) {
+  const techs = {}, avoid = {}, outSamples = {};
+  for (const d of decks) {
+    const ag = against[d.name];
+    if (!ag?.length) continue;
+    const P = samples[d.name] ? rivalProfile(samples[d.name], det) : rivalProfile({ main: [], extra: [] }, det);
+    const enrich = c => ({ ...c, kind: kindEs(det[c.id]), desc: det[c.id]?.desc || '', reasons: techReasons(det[c.id], P, d.name) });
+    techs[d.name] = ag.filter(c => c.lift >= 1).sort((a, b) => b.lift - a.lift).slice(0, 8).map(enrich);
+    avoid[d.name] = ag.filter(c => c.lift <= -1).sort((a, b) => a.lift - b.lift).slice(0, 4).map(c => ({ id: c.id, name: c.name, lift: c.lift, rate: c.rate, games: c.games }));
+    // Lista de referencia en el mismo formato que las listas de torneo: [copias, nombre, m|s|t|x|d, id]
+    if (samples[d.name]) {
+      const letter = c => (/spell/i.test(det[c.id]?.type || '') ? 's' : /trap/i.test(det[c.id]?.type || '') ? 't' : 'm');
+      const S = samples[d.name];
+      outSamples[d.name] = [...S.main.map(c => [c.count, c.name, letter(c), c.id]), ...S.extra.map(c => [c.count, c.name, 'x', c.id]), ...S.side.map(c => [c.count, c.name, 'd', c.id])];
+    }
+  }
+  return { decks: decks.filter(d => techs[d.name]), techs, avoid, samples: outSamples };
+}
+
+const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'torneo';
+const CAT_LETTER = { monster: 'm', spell: 's', trap: 't', extra: 'x' };
+
 export async function buildYgoSnapshot(previous = null) {
   const [ladder, decks] = await Promise.all([
     fetchOmegaLadder().catch(err => { console.error('ygo omega ladder:', err.message); return null; }),
     fetchYgoproDecks().catch(err => { console.error('ygo ygoprodeck:', err.message); return null; }),
   ]);
   if (!ladder && !decks && previous) return { ...previous, stale: true };
-  const matchups = ladder ? await fetchOmegaMatchups(ladder.decks).catch(err => { console.error('ygo matchups:', err.message); return null; }) : null;
+  const mu = ladder ? await fetchOmegaMatchups(ladder.decks).catch(err => { console.error('ygo matchups:', err.message); return null; }) : null;
+  const { _against, _samples, ...matchups } = mu || {};
+
+  // Techs contra cada arquetipo (cartas que le bajan el % de victorias cuando el rival las tiene) con sus razones
+  let techs = null;
+  if (_against && Object.keys(_against).length) {
+    const ids = new Set();
+    for (const l of Object.values(_against)) l.forEach(c => ids.add(c.id));
+    for (const s of Object.values(_samples || {})) [...s.main, ...s.extra].forEach(c => ids.add(c.id));
+    const det = await cardDetails([...ids]).catch(err => { console.error('ygo card details:', err.message); return {}; });
+    techs = buildYgoTechs(matchups.decks, _against, _samples || {}, det);
+  }
 
   let tournaments = previous?.tournaments || { lists: 0, decks: [], list: [] };
   let cards = previous?.cards || null;
   let info = previous?._info || {};
+  let decklists = null;
   if (decks) {
     // Primero los nombres de todas las cartas; luego se unifican las artes alternativas y se cuentan los usos
     const allIds = decks.flatMap(d => [...d.main, ...d.extra, ...d.side, d.cover]);
@@ -226,23 +425,37 @@ export async function buildYgoSnapshot(previous = null) {
     const named = list => list.map(c => ({ ...c, name: info[c.id]?.name || `Carta ${c.id}`, kind: info[c.id]?.kind || '' }));
     cards = { lists: usage.lists, main: named(usage.main), extra: named(usage.extra), side: named(usage.side),
               archetypes: usage.archetypes.map(a => ({ ...a, main: named(a.main), extra: named(a.extra), side: named(a.side) })) };
-    // Eventos (agrupados por torneo) con sus listas
+    // Eventos (agrupados por torneo) con el top y la referencia de la lista de cada jugador
     const byEvent = new Map();
     for (const d of decks) {
       const k = d.tournament || 'Torneo';
-      if (!byEvent.has(k)) byEvent.set(k, { name: k, players: d.players, top: [] });
-      byEvent.get(k).top.push({ placing: d.placement, place_n: placeNum(d.placement), name: d.player, archetype: d.archetype, cover: d.cover, url: d.url });
+      if (!byEvent.has(k)) byEvent.set(k, { id: slug(k), name: k, players: d.players, date: d.date, top: [] });
+      const ev = byEvent.get(k);
+      if (d.date && (!ev.date || d.date > ev.date)) ev.date = d.date;
+      ev.top.push({ ref: String(d.id), placing: d.placement, place_n: placeNum(d.placement), name: d.player, archetype: d.archetype, cover: d.cover, url: d.url });
     }
-    tournaments = { lists: decks.length, decks: ygoArchetypes(decks),
-      list: [...byEvent.values()].slice(0, 24).map(e => ({ ...e, top: e.top.sort((a, b) => a.place_n - b.place_n).slice(0, 8) })) };
+    const list = [...byEvent.values()].slice(0, 24).map(e => ({ ...e, top: e.top.sort((a, b) => a.place_n - b.place_n).slice(0, 8) }));
+    tournaments = { lists: decks.length, decks: ygoArchetypes(decks), list };
+    // Listas completas de los jugadores que aparecen en los tops: [copias, nombre, m|s|t|x|d, id]
+    const shown = new Set(list.flatMap(e => e.top.map(x => x.ref)));
+    const compact = (ids, side) => {
+      const counts = new Map(); ids.forEach(id => counts.set(id, (counts.get(id) || 0) + 1));
+      return [...counts].map(([id, n]) => [n, info[id]?.name || `Carta ${id}`, side ? 'd' : CAT_LETTER[info[id]?.kind] || 'm', id]);
+    };
+    decklists = Object.fromEntries(decks.filter(d => shown.has(String(d.id))).map(d => [String(d.id), {
+      list: [...compact(d.main), ...compact(d.extra).map(x => (x[2] === 'd' ? x : [x[0], x[1], 'x', x[3]])), ...compact(d.side, true)],
+      url: d.url, archetype: d.archetype, player: d.player,
+    }]));
   }
 
-  // Imágenes (caras de arquetipo de Omega, portadas y cartas más usadas)
+  // Imágenes: caras de arquetipo, techs y portadas primero; luego cartas más usadas y listas de referencia
   const imgIds = [
     ...(ladder?.decks || previous?.omega_ladder?.decks || []).map(d => String(d.face || '')),
     ...((matchups?.decks) || []).map(d => String(d.face || '')),
+    ...(techs ? Object.values(techs.techs).flat().map(c => c.id) : []),
     ...tournaments.decks.map(d => d.cover),
     ...(cards ? [...cards.main.slice(0, 40), ...cards.extra.slice(0, 20), ...cards.side.slice(0, 25)].map(c => c.id) : []),
+    ...(techs ? Object.values(techs.samples).flatMap(l => l.map(x => x[3])) : []),
     ...(cards ? cards.archetypes.flatMap(a => [...a.main, ...a.extra, ...a.side].map(c => c.id)) : []),
   ];
   const images = await cacheImages(imgIds, previous?.images || {}).catch(() => previous?.images || {});
@@ -253,8 +466,14 @@ export async function buildYgoSnapshot(previous = null) {
 
   return {
     updated_at: new Date().toISOString(),
-    omega_ladder: ladder ? { ...ladder, matchups: matchups || previous?.omega_ladder?.matchups || null } : previous?.omega_ladder || { decks: [] },
+    omega_ladder: ladder ? { ...ladder, matchups: mu ? matchups : previous?.omega_ladder?.matchups || null } : previous?.omega_ladder || { decks: [] },
     tournaments, cards, images, _info: infoSlim,
+    _techs: techs ? { ...techs, images: (() => {
+      const want = new Set([...techs.decks.map(d => String(d.face || '')), ...Object.values(techs.techs).flat().map(c => c.id),
+        ...Object.values(techs.samples).flatMap(l => l.map(x => x[3]))]);
+      return Object.fromEntries([...want].filter(id => images[id]).map(id => [id, images[id]]));
+    })() } : null,
+    _decklists: decklists,
     partial: !ladder || !decks,
   };
 }

@@ -101,13 +101,21 @@ export function parseDeckText(game, text) {
     main: ['main', ''], 'main deck': ['main', ''], principal: ['main', ''], extra: ['extra', 'extra'], 'extra deck': ['extra', 'extra'],
     side: ['side', ''], 'side deck': ['side', ''], 'pokémon trainer': ['main', 'trainer'], 'trainer cards': ['main', 'trainer'],
     'energies': ['main', 'energy'], 'energy cards': ['main', 'energy'],
+    monster: ['main', 'monster'], monsters: ['main', 'monster'], 'monster cards': ['main', 'monster'], monstruos: ['main', 'monster'],
+    spell: ['main', 'spell'], spells: ['main', 'spell'], 'spell cards': ['main', 'spell'], 'mágicas': ['main', 'spell'], magicas: ['main', 'spell'],
+    trap: ['main', 'trap'], traps: ['main', 'trap'], 'trap cards': ['main', 'trap'], trampas: ['main', 'trap'],
+    'extra deck cards': ['extra', 'extra'], 'side deck cards': ['side', ''],
   };
   for (const raw of String(text || '').split(/\r?\n/)) {
     const lineText = raw.trim();
     if (!lineText || lineText.startsWith('#') || lineText.startsWith('//')) continue;
     const header = HEADERS[lineText.replace(/[:\s]*\d*$/, '').trim().toLowerCase()];
     if (header) { [section, category] = header; if (game === 'pokemon') section = 'main'; continue; }
-    const m = /^(?:\*\s*)?(\d{1,2})x?\s+(.+?)(?:\s+([A-Z0-9-]{2,6})\s+([A-Za-z0-9-]{1,8}))?(?:\s+PH)?$/.exec(lineText);
+    // Yu-Gi-Oh!: "3 Nombre", "3x Nombre" o "Nombre x3" (sin código de expansión)
+    const suffix = game === 'yugioh' && /^(.+?)\s+x\s?(\d{1,2})$/i.exec(lineText);
+    const m = game === 'yugioh'
+      ? (/^(\d{1,2})\s*x?\s+(.+)$/i.exec(lineText) || (suffix ? [lineText, suffix[2], suffix[1]] : null))
+      : /^(?:\*\s*)?(\d{1,2})x?\s+(.+?)(?:\s+([A-Z0-9-]{2,6})\s+([A-Za-z0-9-]{1,8}))?(?:\s+PH)?$/.exec(lineText);
     if (!m) continue;
     let name = m[2].trim(), set = m[3] || '', number = m[4] || '';
     const isEnergy = category === 'energy' || /\benergy$/i.test(name);
@@ -164,4 +172,54 @@ export function sortPokemonDeck(cards) {
     .sort((a, b) => (a.basic_energy ? 1 : 0) - (b.basic_energy ? 1 : 0) || byCopies(a, b));
   const rest = cards.filter(c => !['pokemon', 'trainer', 'energy'].includes(c.category)).sort(byCopies);
   return [...sortedPokemon, ...trainers, ...energy, ...rest];
+}
+
+// ---------- Yu-Gi-Oh!: orden, .ydk y ydke:// ----------
+// Orden como YGOPRODeck: principal Monstruos → Mágicas → Trampas; Extra Fusión → Sincronía → Xyz → Link; Side igual que el principal.
+// Dentro de cada tipo, primero las cartas con más copias.
+export const YGO_FRAMES = ['fusion', 'synchro', 'xyz', 'link'];
+export const YGO_FRAME_LABEL = { fusion: 'Fusión', synchro: 'Sincronía', xyz: 'Xyz', link: 'Link' };
+const YGO_CAT_ORDER = ['monster', 'spell', 'trap', 'extra', ''];
+export function sortYgoDeck(cards) {
+  const sec = c => SECTIONS.yugioh.indexOf(c.section || 'main');
+  const frame = c => (YGO_FRAMES.includes(c.frame) ? YGO_FRAMES.indexOf(c.frame) : 9);
+  return [...cards].sort((a, b) => sec(a) - sec(b)
+    || YGO_CAT_ORDER.indexOf(a.category || '') - YGO_CAT_ORDER.indexOf(b.category || '')
+    || frame(a) - frame(b) || byCopies(a, b));
+}
+// Código (passcode) de una carta: es la primera parte de su ref_id ("14558127|SET-EN001|Ultra Rare")
+export const ygoPasscode = c => (/^\d{1,10}(\||$)/.test(c.ref_id || '') ? c.ref_id.split('|')[0] : '');
+
+// .ydk: "#main", "#extra", "!side" y un código por línea (una línea por copia)
+export function parseYdk(text) {
+  const out = { main: [], extra: [], side: [] };
+  let sec = null;
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const l = raw.trim();
+    if (/^#main/i.test(l)) sec = 'main'; else if (/^#extra/i.test(l)) sec = 'extra'; else if (/^!side/i.test(l)) sec = 'side';
+    else if (sec && /^\d{1,10}$/.test(l)) out[sec].push(l);
+  }
+  return out;
+}
+export const looksLikeYdk = text => /^\s*#(main|created)/im.test(text || '') && /^\s*\d{3,10}\s*$/m.test(text || '');
+
+// ydke://<main>!<extra>!<side>! — cada parte es base64 de códigos de 32 bits (little endian)
+export function parseYdke(url) {
+  const m = /ydke:\/\/([A-Za-z0-9+/=]*)!([A-Za-z0-9+/=]*)!([A-Za-z0-9+/=]*)!?/.exec(url || '');
+  if (!m) return null;
+  const dec = b64 => {
+    if (!b64) return [];
+    const bin = atob(b64), ids = [];
+    for (let i = 0; i + 3 < bin.length; i += 4) ids.push(String((bin.charCodeAt(i) | (bin.charCodeAt(i + 1) << 8) | (bin.charCodeAt(i + 2) << 16) | (bin.charCodeAt(i + 3) << 24)) >>> 0));
+    return ids;
+  };
+  try { return { main: dec(m[1]), extra: dec(m[2]), side: dec(m[3]) }; } catch { return null; }
+}
+const expand = (cards, s) => cards.filter(c => (c.section || 'main') === s && ygoPasscode(c)).flatMap(c => Array(c.qty).fill(ygoPasscode(c)));
+export function deckToYdk(cards) {
+  return ['#created by Macai TCG', '#main', ...expand(cards, 'main'), '#extra', ...expand(cards, 'extra'), '!side', ...expand(cards, 'side')].join('\n') + '\n';
+}
+export function deckToYdke(cards) {
+  const enc = ids => { let bin = ''; for (const id of ids) { const n = Number(id) >>> 0; bin += String.fromCharCode(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255); } return btoa(bin); };
+  return `ydke://${enc(expand(cards, 'main'))}!${enc(expand(cards, 'extra'))}!${enc(expand(cards, 'side'))}!`;
 }

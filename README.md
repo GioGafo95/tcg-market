@@ -72,6 +72,11 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
     teléfono, pestañas Deck / Buscar.
   - **Importar / exportar** en el formato de Pokémon TCG Live / Limitless: entiende "Basic {R} Energy" y trae la imagen de
     cada carta por su código de expansión (CDN de Limitless); al exportar escribe la energía como TCG Live.
+  - **Yu-Gi-Oh!:** importa enlaces **ydke://** (EDOPro, Omega, Duelingbook), archivos **.ydk** (pegados o subidos) y listas en
+    texto ("3 Ash Blossom…", "Droll & Lock Bird x2", encabezados Main/Extra/Side o Monster/Spell/Trap); los códigos y
+    nombres se resuelven con YGOPRODeck (`POST /api/decks/ygo-resolve`) para traer tipo, imagen y precio. Exporta ydke://,
+    .ydk y texto. «Ordenar» deja Monstruos → Mágicas → Trampas y el Extra por Fusión → Sincronía → Xyz → Link (como
+    YGOPRODeck) y muestra el desglose por tipo en cada sección.
   Se buscan cartas con el mismo buscador que al vender, se ajustan cantidades y, en Yu-Gi-Oh!, la sección (principal,
   Extra o Side; las de fusión, sincronía, XYZ y link van solas al Extra Deck). Avisa en vivo si el deck no es legal
   (Pokémon: 60 cartas y máximo 4 copias salvo energía básica; Yu-Gi-Oh!: principal 40-60, Extra y Side hasta 15,
@@ -98,7 +103,7 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
     Lógica en [meta.js](meta.js).
   - **Comparador de enfrentamientos** (encima de cada matriz, Pokémon y Yu-Gi-Oh!): eliges tu deck y el rival y muestra
     su % de victorias, partidas, % yendo primero/segundo (YGO) y los mejores y peores enfrentamientos de tu deck. Cubre
-    los 25 decks más usados de Pokémon y los 8 arquetipos principales de Omega contra todos sus rivales.
+    los 25 decks más usados de Pokémon y los 12 arquetipos principales de Omega contra todos sus rivales.
   - **Próximos torneos** (`#/competitivo/proximos`, [upcoming.js](upcoming.js)): League Challenges y League Cups de México
     del calendario de [pokedata.ovh](https://www.pokedata.ovh/events/apiv2/help) (se guarda 6 h). Filtros por estado,
     tipo, texto y "cerca de mí" (la ubicación solo se usa en el navegador); enlace a pokemon.com, mapa y archivo .ics. No
@@ -110,10 +115,20 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
     Las visitas nunca esperan a Limitless.
   - **Yu-Gi-Oh! competitivo** (`#/competitivo/yugioh`, lógica en [ygo-meta.js](ygo-meta.js)): estadísticas de la ladder TCG
     de [YGO Omega](https://omega.duelistsunite.org/statistics?ladder=tcg) (uso, tier list, win rate esperado con intervalo,
-    win rate yendo primero y segundo, y % de victorias entre los 8 arquetipos principales) y las listas de
+    win rate yendo primero y segundo, tendencia y gráfica de uso semanal de la temporada con el top 5 + un deck a elegir,
+    y % de victorias entre los 12 arquetipos principales) y las listas de
     torneos oficiales (WCQ, YCS) de [YGOPRODeck](https://ygoprodeck.com) "Tournament Meta Decks". Omega no tiene API: se
     leen sus páginas públicas pocas veces al día. Las imágenes de cartas se descargan una vez y se guardan en nuestro
     almacenamiento (YGOPRODeck pide no enlazarlas).
+    - **Resultados** (`#/competitivo/yugioh/torneos`): tops de torneos recientes; se toca a cualquier jugador para ver su
+      lista (main, Extra y Side). Las listas se guardan una vez al actualizar (`ygo-deck-<id>`) y sus imágenes se guardan la
+      primera vez que alguien las abre.
+    - **Enfrentamientos y techs** (`#/competitivo/yugioh/enfrentamientos`): para cada uno de los arquetipos principales,
+      las cartas que más le juegan en contra con su % de victorias cuando el rival las tiene y cuando no (dato de Omega).
+      Las que lo bajan son los techs (con razones que cruzan el texto de la carta con la lista más jugada del rival: qué
+      busca, qué invoca del Deck, qué usa del Cementerio, qué Mágicas/Trampas deja en el campo, su Extra Deck); las que lo
+      suben salen como «populares, pero no le hacen nada». También muestra la lista de referencia del arquetipo. Se
+      guarda aparte (`ygo-techs-v1`).
   - **Cartas más usadas** (`#/competitivo/cartas?juego=pokemon|yugioh`): staples generales, por sección (Pokémon /
     Entrenador / Energía; Main / Extra / Side) y por arquetipo con su rol: **núcleo** (85 %+ de las listas), **flexible**
     (30-85 %) y **tech** (menos de 30 %). Pokémon: listas de los torneos online de Limitless (miles de listas), con
@@ -218,10 +233,12 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 | GET/POST | /api/decks | Mis decks / crear deck |
 | GET/PUT/DELETE | /api/decks/:id | Ver (dueño, admin o público), editar y borrar un deck |
 | GET | /api/meta | Metajuego (oficiales, online, Macai, predicción) |
-| GET | /api/meta/yugioh | Metajuego de Yu-Gi-Oh! (Omega ladder y diarios, YGOPRODeck) |
+| GET | /api/meta/yugioh | Metajuego de Yu-Gi-Oh! (Omega ladder con uso semanal, YGOPRODeck) |
+| GET | /api/meta/yugioh/techs | Techs contra cada arquetipo de Yu-Gi-Oh!, cartas que no le funcionan y lista de referencia |
+| POST | /api/decks/ygo-resolve | Datos de cartas de Yu-Gi-Oh! por código (.ydk / ydke://) o por nombre, para importar decks |
 | GET | /api/meta/cards?game=pokemon (o yugioh) | Cartas más usadas (general, por sección y por arquetipo) |
 | POST | /api/meta/refresh?part=pokemon (o yugioh) | Rehace esa foto del metajuego si tiene más de 5 h |
-| GET | /api/meta/decklist?src=official (u online)&event=&ref= | Lista de un jugador del top 8 de un torneo reciente (se pide a Limitless una vez y se guarda) |
+| GET | /api/meta/decklist?src=official (u online, o ygo)&event=&ref= | Lista de un jugador del top de un torneo reciente (Pokémon: se pide a Limitless una vez y se guarda; Yu-Gi-Oh!: guardada al actualizar) |
 | GET | /api/events/upcoming | Próximos League Challenges y Cups en México (pokedata.ovh, guardado 6 h) |
 | GET | /api/meta/techs | Techs contra cada deck de Pokémon (de la última actualización del metajuego) |
 | GET | /api/meta/card-text?names= | Texto de hasta 10 cartas (nombres separados por barra vertical) de Pokémon (para explicar los techs) |

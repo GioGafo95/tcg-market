@@ -2253,3 +2253,25 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
 .tech-does { display: block; color: var(--ink-soft); font-size: .78rem; }
 .tech-ex { margin: 0; padding-left: 1.1rem; font-size: .8rem; color: var(--ink); display: grid; gap: .1rem; }
 .tech-ex small { color: var(--ink-soft); }
+
+/* Yu-Gi-Oh!: techs, cartas que no funcionan, lista de referencia y listas de torneo */
+.tech-rival .ygo-face { width: 24px; height: 24px; border-radius: 6px; }
+.ev-rest .ygo-face { width: 24px; height: 24px; border-radius: 6px; }
+.ev-champ-deck .ygo-face { width: 40px; height: 40px; }
+.ev-rest li { grid-template-columns: 1.8rem auto minmax(0, 1fr); }
+.ev-list-ext { display: inline-block; margin-top: .6rem; }
+.tech-avoid { margin-top: 1.1rem; padding: .8rem; border-radius: 14px; background: rgba(255, 236, 214, .55); border: 1px solid rgba(160, 80, 20, .2); }
+.tech-avoid h3 { margin: 0 0 .2rem; font-family: var(--font-title); font-size: 1rem; color: var(--ink); }
+.tech-avoid p { margin: 0 0 .5rem; }
+.tech-avoid ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .4rem; }
+.tech-avoid li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .3rem .45rem; border-radius: 10px; background: rgba(255, 250, 236, .7); }
+.tech-avoid li b { color: var(--ink); font-size: .88rem; }
+.tech-avoid li small { display: block; color: var(--ink-soft); font-size: .75rem; }
+.tech-avoid .ygo-face { width: 30px; height: 30px; }
+.tech-avoid .wr { font-size: .78rem; white-space: nowrap; }
+.tech-sample { margin-top: 1rem; padding: .6rem .8rem; border-radius: 14px; background: rgba(255, 250, 236, .55); border: 1px solid rgba(90, 60, 30, .16); }
+.tech-sample > summary { cursor: pointer; font-weight: 800; color: var(--ink); }
+.tech-sample > summary small { font-weight: 600; color: var(--ink-soft); }
+.tech-sample .ev-list { margin-top: .6rem; }
+.tech-sample img { cursor: zoom-in; }
+.db-file { cursor: pointer; margin: .2rem 0 .3rem; }
