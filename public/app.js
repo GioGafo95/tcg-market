@@ -6,6 +6,7 @@ import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
 import { mountCardBackground } from './bg-cards.js';
 import { installIconReplacer, iconSVG } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
+import { viewLeague } from './league.js';
 
 mountCardBackground();
 installIconReplacer(document.body); // emojis de la interfaz → íconos grabados del tema
@@ -269,7 +270,7 @@ function renderNav() {
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const first = location.hash.slice(2).split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas'].includes(first) ? 'competitivo' : first;
+  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'liga'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -2806,7 +2807,7 @@ function compNav(active, game) {
        ['torneos', '#/torneos', '📅 Torneos'], ['partidas', '#/partidas', '📝 Mis partidas']]
     : [['meta', '#/competitivo', '📊 Metajuego'], ['resultados', '#/competitivo/oficiales', '🏟️ Resultados'],
        ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Enfrentamientos y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas'],
-       ['torneos', '#/competitivo/proximos', '📅 Torneos'], ['partidas', '#/partidas', '📝 Mis partidas']];
+       ['torneos', '#/competitivo/proximos', '📅 Torneos'], ['liga', '#/liga', '🏴‍☠️ Liga El Lobby'], ['partidas', '#/partidas', '📝 Mis partidas']];
   return `<div class="comp-top">
     <div class="game-switch" role="tablist" aria-label="Juego">
       <a role="tab" class="${game === 'pokemon' ? 'active pk' : ''}" href="#/competitivo">Pokémon</a>
@@ -4434,6 +4435,7 @@ async function route(parts, params) {
       case 'torneos': return parts[1] === 'nuevo' ? viewTournamentForm() : parts[1] === 'importar' ? viewTdfImport() : await viewTournaments();
       case 'torneo': return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
       case 'admin': return await viewAdmin(params);
+      case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
       case 'competitivo':
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);
         if (parts[1] === 'yugioh') return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : await viewYgoMeta(params);

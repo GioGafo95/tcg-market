@@ -312,6 +312,13 @@ export const repo = {
     db.prepare("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .run(key, JSON.stringify(value));
   },
+  // Escribe solo si la versión guardada (value.rev) sigue siendo `rev` (0 = aún no existe). Devuelve si se guardó.
+  async casKV(key, rev, value) {
+    const cur = db.prepare('SELECT value FROM kv WHERE key = ?').get(key);
+    if ((cur ? JSON.parse(cur.value).rev || 0 : 0) !== rev) return false;
+    await this.putKV(key, value);
+    return true;
+  },
 
   // ---------- Decks ----------
   async listDecks(userId, { onlyPublic = false } = {}) {

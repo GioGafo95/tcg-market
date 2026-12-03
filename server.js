@@ -1,7 +1,8 @@
 import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler } from './storage/index.js';
+import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile } from './storage/index.js';
+import { mountLeague } from './league-routes.js';
 import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
 import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructure, firstTopRound, nextTopRound, finalPlacement, RULESET } from './tournaments.js';
@@ -1569,6 +1570,9 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
   await repo.deleteUser(user.id);
   res.json({ ok: true, deleted_listings: listings.length });
 });
+
+// ---------- Liga El Lobby ----------
+mountLeague(app, { repo, requireAuth, requireAdmin, HttpError, str, sameId, isAdmin, putPrivateFile, getPrivateFile, deletePrivateFile });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Ruta no encontrada.' }));
 

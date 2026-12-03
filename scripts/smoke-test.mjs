@@ -43,6 +43,12 @@ const run = async () => {
     await call('/api/my-matches', { expect: 401 }); ok('registro de partidas protegido');
     const tl = await call('/api/tournaments', { expect: 200 }); ok(`torneos: ${tl.data.tournaments.length}`);
     await call('/api/tournaments/me', { expect: 401 }); ok('panel de torneos protegido');
+    const lg = await call('/api/league', { expect: 200 });
+    if (!lg.data.league?.status || lg.data.entries) throw new Error('la liga no debe exponer las inscripciones al público');
+    ok(`liga: ${lg.data.league.status}, ${lg.data.league.spots_taken}/${lg.data.league.capacity} lugares`);
+    await call('/api/league/entry', { method: 'POST', expect: 401, body: {} });
+    await call('/api/league/settings', { method: 'PUT', expect: 401, body: {} });
+    await call('/api/league/proof/1', { expect: 401 }); ok('inscripción, comprobantes y panel de la liga protegidos');
     console.log('\nTodo OK (solo lectura).');
     return;
   }
@@ -285,6 +291,17 @@ const run = async () => {
   await call(`/api/my-matches/${mOn.id}`, { method: 'DELETE', expect: 200 });
   await call(`/api/my-matches/${mPh.id}`, { method: 'DELETE', expect: 200 });
   ok('partida online desde log (derrota, fue 1.º, 2 turnos) y física Bo3 2-0 registradas y borradas');
+  // Liga: un usuario normal no administra ni ve comprobantes ajenos; sin datos de pago aún no hay inscripción
+  await call('/api/league/settings', { method: 'PUT', expect: 403, body: { fee: 1 } });
+  await call('/api/league/status', { method: 'POST', expect: 403, body: { status: 'closed' } });
+  await call('/api/league/proof/999999', { expect: 403 });
+  const lgu = await call('/api/league', { expect: 200 });
+  if (lgu.data.entries || lgu.data.admin) throw new Error('un usuario normal no debe ver el panel de la liga');
+  if (lgu.data.league.status === 'registration' && !lgu.data.league.payment_info) {
+    await call('/api/league/entry', { method: 'POST', expect: 400, body: { decks: [{ name: 'Uno' }, { name: 'Dos' }, { name: 'Tres' }], proof: JPEG } });
+  }
+  await call('/api/league/entry', { method: 'POST', expect: 400, body: { decks: [{ name: 'Uno' }, { name: 'uno' }, { name: 'Tres' }], proof: JPEG } });
+  ok('liga: panel cerrado para usuarios normales y decks repetidos rechazados');
   await call('/api/auth/logout', { method: 'POST', expect: 200 });
   const me = await call('/api/auth/me', { expect: 200 });
   if (me.data.user) throw new Error('la sesión sigue activa tras cerrar sesión');

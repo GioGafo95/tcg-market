@@ -2,7 +2,7 @@
 //  - local: carpeta ./uploads, servida como estático en /uploads/...
 //  - aws:   bucket S3 privado; /uploads/<key> redirige a una URL firmada temporal.
 // En ambos casos la URL pública de un archivo es "/uploads/<key>".
-import { mkdirSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, unlinkSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const MODE = process.env.STORAGE === 'aws' ? 'aws' : 'local';
@@ -46,6 +46,39 @@ export async function deleteFile(key) {
     if (MODE === 'local') return unlinkSync(join('uploads', key));
     const { s3, DeleteObjectCommand } = await aws();
     await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+  } catch { /* ya no existe */ }
+}
+
+// ---------- Archivos privados (p. ej. comprobantes de pago) ----------
+// Nunca se sirven por /uploads: solo el servidor los lee y los entrega a quien tenga permiso.
+//  - local: carpeta ./data/private (fuera de lo público)
+//  - aws:   prefijo private/ del bucket (el manejador de /uploads no lo acepta)
+const privatePath = key => join('data', 'private', key);
+
+export async function putPrivateFile(key, buffer, contentType) {
+  if (MODE === 'local') {
+    mkdirSync(dirname(privatePath(key)), { recursive: true });
+    writeFileSync(privatePath(key), buffer);
+    return;
+  }
+  const { s3, PutObjectCommand } = await aws();
+  await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: `private/${key}`, Body: buffer, ContentType: contentType }));
+}
+
+export async function getPrivateFile(key) {
+  if (MODE === 'local') return existsSync(privatePath(key)) ? readFileSync(privatePath(key)) : null;
+  const { s3, GetObjectCommand } = await aws();
+  try {
+    const out = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: `private/${key}` }));
+    return Buffer.from(await out.Body.transformToByteArray());
+  } catch { return null; }
+}
+
+export async function deletePrivateFile(key) {
+  try {
+    if (MODE === 'local') return unlinkSync(privatePath(key));
+    const { s3, DeleteObjectCommand } = await aws();
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: `private/${key}` }));
   } catch { /* ya no existe */ }
 }
 

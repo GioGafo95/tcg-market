@@ -173,6 +173,21 @@ export const repo = {
   async putKV(key, value) {
     await ddb.send(new PutCommand({ TableName: TABLE, Item: { PK: `KV#${key}`, SK: 'KV', type: 'kv', value: JSON.stringify(value), updated_at: now() } }));
   },
+  // Escribe solo si la versión guardada sigue siendo `rev` (0 = aún no existe). Devuelve si se guardó.
+  async casKV(key, rev, value) {
+    try {
+      await ddb.send(new PutCommand({
+        TableName: TABLE,
+        Item: { PK: `KV#${key}`, SK: 'KV', type: 'kv', value: JSON.stringify(value), rev: value.rev, updated_at: now() },
+        ConditionExpression: rev === 0 ? 'attribute_not_exists(PK)' : 'rev = :r',
+        ...(rev === 0 ? {} : { ExpressionAttributeValues: { ':r': rev } }),
+      }));
+      return true;
+    } catch (err) {
+      if (err.name === 'ConditionalCheckFailedException') return false;
+      throw err;
+    }
+  },
 
   // ---------- Decks ----------
   // DECK#<id> / DECK, con GSI1 = DECKS#<userId> / fecha de actualización (no se mezcla con las cartas en venta)
