@@ -2497,3 +2497,18 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
   padding: .3rem .8rem; border-radius: 999px; border: 1px solid rgba(201, 162, 90, .5); color: var(--cream, #f1e6cc); background: rgba(0, 0, 0, .25); transition: background .15s, transform .15s; }
 .hero-games .hg:hover { background: rgba(201, 162, 90, .2); transform: translateY(-1px); }
 .hero-games .hg.magic { border-color: rgba(233, 140, 100, .6); }
+
+/* Portada: los 5 accesos rápidos en una sola fila (computadora y celular) */
+.quick-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 660px; gap: .55rem; }
+.qa { letter-spacing: .04em; line-height: 1.15; justify-content: flex-start; min-height: 100%; }
+@media (max-width: 760px) {
+  .quick-actions { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; }
+  .qa { font-size: .62rem; letter-spacing: .02em; padding: .5rem .1rem .55rem; gap: .35rem; }
+  .qa span { width: 2.15rem; height: 2.15rem; }
+  .qa span .ic { width: 1.15rem; height: 1.15rem; }
+}
+@media (max-width: 760px) {
+  .hero-games { gap: .35rem; flex-wrap: nowrap; }
+  .hero-games > span { display: none; }
+  .hero-games .hg { font-size: .74rem; padding: .25rem .6rem; letter-spacing: .03em; white-space: nowrap; }
+}
