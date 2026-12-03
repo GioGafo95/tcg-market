@@ -7,6 +7,7 @@ import { mountCardBackground } from './bg-cards.js';
 import { installIconReplacer, iconSVG } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
 import { viewLeague } from './league.js';
+import { viewWanted } from './wanted.js';
 
 mountCardBackground();
 installIconReplacer(document.body); // emojis de la interfaz → íconos grabados del tema
@@ -98,7 +99,7 @@ function crispImages(root = $app) {
   });
 }
 
-const GAME_LABEL = { pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!', any: 'Universal' };
+const GAME_LABEL = { pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!', magic: 'Magic', any: 'Universal' };
 // Accesorios (mismas claves que el servidor)
 const ACC_CATEGORIES = {
   sleeves: { label: 'Micas y protectores', icon: '🛡️' },
@@ -111,7 +112,13 @@ const ACC_CATEGORIES = {
   other: { label: 'Otros', icon: '✨' },
 };
 const ACC_CONDITIONS = { NEW: 'Nuevo (sellado)', LIKE_NEW: 'Como nuevo', USED: 'Usado' };
-const ACC_GAMES = { any: 'Cualquier juego', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
+// Ayudas del buscador de cartas según el juego
+const SEARCH_HINT = {
+  pokemon: { ph: 'ej. Charizard ex 199 · Pikachu 25', tip: 'Tip: agrega el número ("Pikachu 25") para encontrarla más rápido.', none: 'Prueba con el nombre en inglés o agrega el número (ej. "Pikachu 25").' },
+  yugioh: { ph: 'ej. Dark Magician · LOB-EN001', tip: 'Tip: escribe el código de edición (ej. "LOB-EN001") para ir directo a tu carta.', none: 'Prueba con el nombre en inglés o el código de edición (ej. "LOB-EN001").' },
+  magic: { ph: 'ej. Lightning Bolt · Relámpago · LEA 161', tip: 'Tip: busca en inglés o en español, o escribe el código de edición y el número (ej. "LEA 161").', none: 'Prueba con el nombre en inglés o el código de edición y número (ej. "LEA 161").' },
+};
+const ACC_GAMES = { any: 'Cualquier juego', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!', magic: 'Magic' };
 const isAcc = (l) => l.kind === 'accessory';
 const condLabel = (l) => (isAcc(l) ? ACC_CONDITIONS[l.condition] || l.condition : l.condition);
 const CONDITIONS = {
@@ -208,6 +215,7 @@ const SECTIONS_NAV = [
   { key: 'accesorios', href: '#/accesorios', icon: '🎒', label: 'Accesorios' },
   { key: 'decks', href: '#/decks', icon: '📚', label: 'Decks' },
   { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Competitivo' },
+  { key: 'busco', href: '#/busco', icon: '🔎', label: 'Busco' },   // en celular va en el botón ＋ (la barra inferior tiene 4 lugares)
 ];
 const initials = (u) => {
   const [a = '', b = ''] = (u.first_name ? [u.first_name, u.last_name || ''] : String(u.display_name || u.username || '?').split(' '));
@@ -217,8 +225,9 @@ const sellMenu = (cls = '') => `
   <div class="menu ${cls}">
     <button type="button" class="btn primary small" data-menu aria-haspopup="true" aria-expanded="false">＋ Vender</button>
     <div class="menu-pop" role="menu">
-      <a role="menuitem" href="#/vender"><span>🃏</span><div><b>Una carta</b><small>Pokémon o Yu-Gi-Oh!</small></div></a>
+      <a role="menuitem" href="#/vender"><span>🃏</span><div><b>Una carta</b><small>Pokémon, Yu-Gi-Oh! o Magic</small></div></a>
       <a role="menuitem" href="#/vender-accesorio"><span>🎒</span><div><b>Un accesorio</b><small>Micas, deck box, tapetes…</small></div></a>
+      <a role="menuitem" href="#/busco/nueva"><span>🔎</span><div><b>Una carta que busco</b><small>Que la comunidad sepa qué necesitas</small></div></a>
     </div>
   </div>`;
 
@@ -236,6 +245,7 @@ function renderNav() {
           <div class="menu-pop right" role="menu">
             <div class="menu-head"><b>${esc(u.display_name)}</b><small>@${esc(u.username)}</small></div>
             <a role="menuitem" href="#/mis-cartas"><span>🏷️</span><div><b>Mis publicaciones</b></div></a>
+            <a role="menuitem" href="#/busco?ver=mias"><span>🔎</span><div><b>Mis búsquedas</b></div></a>
             <a role="menuitem" href="#/decks"><span>📚</span><div><b>Mis decks</b></div></a>
             <a role="menuitem" href="#/partidas"><span>📝</span><div><b>Mis partidas</b></div></a>
             <a role="menuitem" href="#/torneos"><span>⚔️</span><div><b>Torneos locales</b></div></a>
@@ -256,6 +266,8 @@ function renderNav() {
       <div class="menu-pop" role="menu">
         <a role="menuitem" href="#/vender"><span>🃏</span><div><b>Vender una carta</b></div></a>
         <a role="menuitem" href="#/vender-accesorio"><span>🎒</span><div><b>Vender un accesorio</b></div></a>
+        <a role="menuitem" href="#/busco"><span>🔎</span><div><b>Cartas que buscan</b></div></a>
+        <a role="menuitem" href="#/busco/nueva"><span>📝</span><div><b>Publicar una carta que busco</b></div></a>
       </div>
     </div>
     ${tab(SECTIONS_NAV[2])}${tab(SECTIONS_NAV[3])}`;
@@ -383,7 +395,7 @@ function setupFilterPanel(f, facets, update) {
       <div class="fp-head"><h3>Filtros</h3><button type="button" class="fp-close" aria-label="Cerrar filtros">✕</button></div>
       <div class="fp-grid">
         <div class="fp-field fp-wide"><label>Juego</label><div class="chips">
-          ${[['', 'Todos'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!']].map(([v, t]) => chip('fp-game', v, t, st.game === v)).join('')}
+          ${[['', 'Todos'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic']].map(([v, t]) => chip('fp-game', v, t, st.game === v)).join('')}
         </div></div>
         <div class="fp-field"><label for="fpSet">Expansión</label>
           <select id="fpSet"><option value="">Todas las expansiones</option>
@@ -452,7 +464,7 @@ async function viewCatalog(params) {
     api(`/api/listings/facets?${new URLSearchParams({ game })}`).catch(() => ({ sets: [], sellers: [], conditions: [] })),
   ]);
   const g = Object.fromEntries((stats?.byGame || []).map(r => [r.game, r]));
-  const pk = g.pokemon?.cards ?? 0, yg = g.yugioh?.cards ?? 0;
+  const pk = g.pokemon?.cards ?? 0, yg = g.yugioh?.cards ?? 0, mg = g.magic?.cards ?? 0;
 
   // Hasta tres cartas reales flotando en la portada (o dorsos decorativos si aún no hay)
   const showcase = listings.filter(coverImg).slice(0, 3);
@@ -470,14 +482,17 @@ async function viewCatalog(params) {
           ${u ? `
           <span class="kicker">✦ Hola, ${esc(u.first_name || u.username)} ✦</span>
           <h1>¿Qué carta buscas <span class="grad">hoy?</span></h1>
+          <div class="hero-games">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic']].map(([g, t]) => `<a class="hg ${g}" href="#/?game=${g}">${t}</a>`).join('<span>✦</span>')}</div>
           <div class="quick-actions">
             <a class="qa" href="#/vender"><span>🃏</span>Vender carta</a>
             <a class="qa" href="#/decks/nuevo"><span>📚</span>Armar deck</a>
+            <a class="qa" href="#/busco"><span>🔎</span>Busco cartas</a>
             <a class="qa" href="#/mis-cartas"><span>🏷️</span>Mis ventas</a>
             <a class="qa" href="#/torneos/nuevo"><span>⚔️</span>Crear torneo</a>
           </div>` : `
-          <span class="kicker">✦ Pokémon · Yu-Gi-Oh! ✦</span>
+          <span class="kicker">✦ Pokémon · Yu-Gi-Oh! · Magic ✦</span>
           <h1>Cada carta tiene una historia.<br><span class="grad">Encuentra la tuya.</span></h1>
+          <div class="hero-games">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic']].map(([g, t]) => `<a class="hg ${g}" href="#/?game=${g}">${t}</a>`).join('<span>✦</span>')}</div>
           <p>El mercado donde los coleccionistas del reino intercambian sus tesoros. Fotos reales, precios de referencia y vendedores de tu zona.</p>
           <div class="hero-cta">
             <a class="btn primary big" href="#catalogo" id="exploreBtn">Explorar cartas</a>
@@ -487,6 +502,7 @@ async function viewCatalog(params) {
           <div class="stats admin-only" title="Solo los administradores ven estas cifras">
             <div class="stat"><b>${pk}</b><span>cartas Pokémon</span></div>
             <div class="stat"><b>${yg}</b><span>cartas Yu-Gi-Oh!</span></div>
+            <div class="stat"><b>${mg}</b><span>cartas Magic</span></div>
             <div class="stat"><b>${stats.sellers}</b><span>vendedores</span></div>
           </div>` : ''}
         </div>
@@ -561,7 +577,7 @@ async function viewAccessories(params) {
     </div>
     <div class="section-head">
       <div class="tabs">
-        ${[['', 'Todos'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['any', 'Universal']].map(([v, t]) =>
+        ${[['', 'Todos'], ['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic'], ['any', 'Universal']].map(([v, t]) =>
           `<button class="tab ${game === v ? 'active' : ''}" data-game="${v}">${t}</button>`).join('')}
       </div>
       <span class="muted">${listings.length} ${listings.length === 1 ? 'accesorio' : 'accesorios'}</span>
@@ -1119,14 +1135,14 @@ function renderCardForm(l, id, fxInfo) {
           <div class="step-title"><span class="step-num">1</span><div><h2>¿Qué carta vendes?</h2>
             <p class="card-meta">Busca y elige tu edición exacta: llenamos los datos, la imagen oficial y el precio de mercado.</p></div></div>
           <div class="tabs" id="gameTabs">
-            ${['pokemon', 'yugioh'].map(g => `<button type="button" class="tab ${l.game === g ? 'active' : ''}" data-game="${g}">${GAME_LABEL[g]}</button>`).join('')}
+            ${['pokemon', 'yugioh', 'magic'].map(g => `<button type="button" class="tab ${l.game === g ? 'active' : ''}" data-game="${g}">${GAME_LABEL[g]}</button>`).join('')}
           </div>
           <input type="hidden" name="game" value="${esc(l.game)}">
           <div class="search-row">
-            <input name="card_name" required maxlength="120" value="${esc(l.card_name)}" placeholder="ej. Charizard ex 199 · Dark Magician · LOB-EN001" autocomplete="off" aria-label="Nombre de la carta">
+            <input name="card_name" required maxlength="120" value="${esc(l.card_name)}" placeholder="${esc(SEARCH_HINT[l.game]?.ph || SEARCH_HINT.pokemon.ph)}" autocomplete="off" aria-label="Nombre de la carta">
             <button type="button" class="btn primary" id="lookup">Buscar</button>
           </div>
-          <p class="card-meta hint">Tip: agrega el número ("Pikachu 25") o el código de edición de Yu-Gi-Oh! para encontrarla más rápido.</p>
+          <p class="card-meta hint" id="searchTip">${esc(SEARCH_HINT[l.game]?.tip || SEARCH_HINT.pokemon.tip)}</p>
           <div class="lookup-results" id="results"></div>
           <div id="refBox"></div>
           <details class="manual" id="manual" ${!l.ref_id && (l.set_name || l.card_code) ? 'open' : ''}>
@@ -1269,8 +1285,7 @@ function renderCardForm(l, id, fxInfo) {
       found.push(...results.filter(r => !seen.has(r.ref_id)));
       foundFx = fx;
       if (!found.length) {
-        box.innerHTML = `<span class="muted">Sin resultados. Prueba con el nombre en inglés, agrega el número (ej. "Pikachu 25")
-          o el código de edición (ej. "LOB-EN001"), o rellena los datos a mano.</span>`;
+        box.innerHTML = `<span class="muted">Sin resultados. ${esc(SEARCH_HINT[game]?.none || SEARCH_HINT.pokemon.none)} También puedes rellenar los datos a mano.</span>`;
         return;
       }
       box.innerHTML = `
@@ -1303,6 +1318,8 @@ function renderCardForm(l, id, fxInfo) {
     if (f.game.value === b.dataset.game) return;
     f.game.value = b.dataset.game;
     document.querySelectorAll('#gameTabs .tab').forEach(x => x.classList.toggle('active', x === b));
+    const hint = SEARCH_HINT[b.dataset.game] || SEARCH_HINT.pokemon;
+    f.card_name.placeholder = hint.ph; document.getElementById('searchTip').textContent = hint.tip;
     ref = null; renderRef(); box.innerHTML = '';
     if (f.card_name.value.trim().length >= 2) search();
   }));
@@ -4435,6 +4452,7 @@ async function route(parts, params) {
       case 'torneos': return parts[1] === 'nuevo' ? viewTournamentForm() : parts[1] === 'importar' ? viewTdfImport() : await viewTournaments();
       case 'torneo': return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
       case 'admin': return await viewAdmin(params);
+      case 'busco': return await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT }, params, parts[1]);
       case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
       case 'competitivo':
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);

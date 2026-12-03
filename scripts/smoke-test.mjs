@@ -49,6 +49,11 @@ const run = async () => {
     await call('/api/league/entry', { method: 'POST', expect: 401, body: {} });
     await call('/api/league/settings', { method: 'PUT', expect: 401, body: {} });
     await call('/api/league/proof/1', { expect: 401 }); ok('inscripción, comprobantes y panel de la liga protegidos');
+    const wl = await call('/api/wants', { expect: 200 });
+    if (wl.data.wants.some(w => 'contact' in w)) throw new Error('Busco no debe mostrar teléfonos sin sesión');
+    await call('/api/wants?mine=1', { expect: 401 });
+    await call('/api/wants', { method: 'POST', expect: 401, body: {} }); ok(`busco: ${wl.data.wants.length} cartas buscadas, contactos y publicación protegidos`);
+    await call('/api/listings?game=magic', { expect: 200 }); ok('catálogo de Magic responde');
     console.log('\nTodo OK (solo lectura).');
     return;
   }
@@ -291,6 +296,17 @@ const run = async () => {
   await call(`/api/my-matches/${mOn.id}`, { method: 'DELETE', expect: 200 });
   await call(`/api/my-matches/${mPh.id}`, { method: 'DELETE', expect: 200 });
   ok('partida online desde log (derrota, fue 1.º, 2 turnos) y física Bo3 2-0 registradas y borradas');
+  // Busco: publicar una carta buscada, verla en la lista con contacto, marcarla conseguida y borrarla
+  const wNew = (await call('/api/wants', { method: 'POST', expect: 201, body: { game: 'magic', card_name: 'Sol Ring', any_print: true, quantity: 2, max_price: 80 } })).data.want;
+  if (wNew.status !== 'open' || !wNew.any_print || wNew.quantity !== 2) throw new Error('búsqueda mal guardada');
+  await call('/api/wants', { method: 'POST', expect: 400, body: { game: 'tazos', card_name: 'Sol Ring' } });
+  const wMine = (await call('/api/wants?mine=1', { expect: 200 })).data.wants;
+  if (!wMine.some(w => w.id === wNew.id && 'contact' in w)) throw new Error('mi búsqueda no aparece');
+  const wDone = (await call(`/api/wants/${wNew.id}`, { method: 'PUT', expect: 200, body: { status: 'found' } })).data.want;
+  if (wDone.status !== 'found' || wDone.card_name !== 'Sol Ring') throw new Error('no se marcó como conseguida');
+  await call(`/api/wants/${wNew.id}`, { method: 'DELETE', expect: 200 });
+  ok('busco: carta buscada publicada, conseguida y borrada');
+
   // Liga: un usuario normal no administra ni ve comprobantes ajenos; sin datos de pago aún no hay inscripción
   await call('/api/league/settings', { method: 'PUT', expect: 403, body: { fee: 1 } });
   await call('/api/league/status', { method: 'POST', expect: 403, body: { status: 'closed' } });

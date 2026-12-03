@@ -21,7 +21,7 @@ const PORT = process.env.PORT || 3000;
 const SESSION_DAYS = 30;
 const SECURE_COOKIES = process.env.COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production';
 
-const GAMES = ['pokemon', 'yugioh'];
+const GAMES = ['pokemon', 'yugioh', 'magic'];   // juegos del mercado (decks y torneos usan los suyos)
 const CONDITIONS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
 // Accesorios: categoría, estado propio y juego (o 'any' si sirve para cualquiera)
 const ACC_CATEGORIES = ['sleeves', 'deckbox', 'playmat', 'binder', 'toploader', 'dice', 'storage', 'other'];
@@ -298,7 +298,7 @@ function validateListing(body) {
   }
 
   const condition = CONDITIONS.includes(body.condition) ? body.condition : 'NM';
-  if (!GAMES.includes(game)) throw new HttpError(400, 'Elige un juego válido (Pokémon o Yu-Gi-Oh!).');
+  if (!GAMES.includes(game)) throw new HttpError(400, 'Elige un juego válido (Pokémon, Yu-Gi-Oh! o Magic).');
   if (!card_name) throw new HttpError(400, 'El nombre de la carta es obligatorio.');
 
   return {
@@ -1566,9 +1566,126 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
     await Promise.all((l.photos || []).map(p => deleteFile(photoKey(p.filename)).catch(() => {})));
   }
   for (const d of await repo.listDecks(user.id)) await repo.deleteDeck(d.id);
+  for (const w of await repo.listWants({ userId: user.id })) await repo.deleteWant(w.id);
   for (const m of await repo.listMatchLogs(user.id)) await repo.deleteMatchLog(m.id);
   await repo.deleteUser(user.id);
   res.json({ ok: true, deleted_listings: listings.length });
+});
+
+// ---------- Busco: cartas que la gente necesita ----------
+// Cualquiera ve la lista; para ver el WhatsApp de quien busca hay que iniciar sesión. Cada búsqueda dice si esa carta
+// ya está en venta en el catálogo, y un vendedor puede filtrar las que coinciden con sus propias publicaciones.
+const WANT_MAX_OPEN = 30;
+const WANT_DAYS = 90;   // una búsqueda abierta se oculta sola después de 90 días (el dueño la puede renovar)
+const normName = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+function validateWant(body) {
+  const game = str(body.game, 10);
+  if (!GAMES.includes(game)) throw new HttpError(400, 'Elige un juego válido (Pokémon, Yu-Gi-Oh! o Magic).');
+  const card_name = str(body.card_name, 120);
+  if (card_name.length < 2) throw new HttpError(400, 'Escribe el nombre de la carta que buscas.');
+  const quantity = Number(body.quantity ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) throw new HttpError(400, 'La cantidad debe ser de 1 a 99.');
+  const max = body.max_price === '' || body.max_price == null ? null : Number(body.max_price);
+  if (max !== null && (!Number.isFinite(max) || max < 0 || max > 1_000_000)) throw new HttpError(400, 'El precio máximo no es válido.');
+  const any_print = !!body.any_print || !str(body.ref_id, 80);
+  return {
+    game, card_name, quantity, max_price: max === null ? null : Math.round(max),
+    any_print, ref_id: any_print ? '' : str(body.ref_id, 80),
+    set_name: any_print ? '' : str(body.set_name, 120), card_code: any_print ? '' : str(body.card_code, 40),
+    rarity: any_print ? '' : str(body.rarity, 60),
+    condition: CONDITIONS.includes(body.condition) ? body.condition : '',
+    notes: str(body.notes, 400),
+  };
+}
+
+// Imagen oficial de la carta buscada (de la edición elegida o, si es "cualquier edición", la que mande el navegador)
+async function wantImage(data, fallback = '') {
+  if (data.ref_id) {
+    const card = await getCardByRef(data.game, data.ref_id).catch(() => null);
+    if (card?.image_url) return (await cacheRefImage(data.game, card.image_url).catch(() => '')) || '';
+  }
+  return /^https:\/\//.test(fallback) ? ((await cacheRefImage(data.game, fallback).catch(() => '')) || '') : '';
+}
+
+const wantOut = (w, { withContact, stock }) => {
+  const s = stock?.get(`${w.game}|${normName(w.card_name)}`);
+  return {
+    id: w.id, user_id: w.user_id, game: w.game, card_name: w.card_name, set_name: w.set_name, card_code: w.card_code, rarity: w.rarity,
+    any_print: w.any_print, image_url: w.image_url || '', quantity: w.quantity, max_price: w.max_price, condition: w.condition, notes: w.notes,
+    status: w.status, created_at: w.created_at, updated_at: w.updated_at,
+    username: w.username, display_name: w.display_name, location: w.location || '',
+    ...(withContact ? { contact: w.contact || '' } : {}),
+    in_stock: s ? { listings: s.n, min_price: s.min } : null,
+  };
+};
+const fresh = w => Date.now() - Date.parse(w.updated_at || w.created_at) < WANT_DAYS * 864e5;
+
+app.get('/api/wants', async (req, res) => {
+  const mine = req.query.mine === '1', match = req.query.match === '1';
+  if ((mine || match) && !req.user) throw new HttpError(401, 'Debes iniciar sesión.');
+  const game = GAMES.includes(req.query.game) ? req.query.game : '';
+  const q = normName(str(req.query.q, 100));
+  let wants = mine ? await repo.listWants({ userId: req.user.id }) : (await repo.listWants({ status: 'open' })).filter(fresh);
+  // Inventario del catálogo por juego y nombre (para "ya está en venta" y para "coincide con mis cartas")
+  const available = (await repo.listListings({ onlyAvailable: true, kind: 'card' })).filter(l => !l.seller_blocked);
+  const stock = new Map();
+  for (const l of available) {
+    const k = `${l.game}|${normName(l.card_name)}`;
+    const s = stock.get(k) || { n: 0, min: Infinity };
+    s.n++; s.min = Math.min(s.min, Number(l.price) || 0);
+    stock.set(k, s);
+  }
+  if (match) {
+    const myNames = new Set(available.filter(l => sameId(l.user_id, req.user.id)).map(l => `${l.game}|${normName(l.card_name)}`));
+    wants = wants.filter(w => myNames.has(`${w.game}|${normName(w.card_name)}`) && !sameId(w.user_id, req.user.id));
+  }
+  if (game) wants = wants.filter(w => w.game === game);
+  if (q) wants = wants.filter(w => normName(`${w.card_name} ${w.set_name} ${w.card_code}`).includes(q));
+  res.set('Cache-Control', 'no-store');
+  res.json({ wants: wants.map(w => wantOut(w, { withContact: !!req.user, stock })), max_open: WANT_MAX_OPEN, days: WANT_DAYS });
+});
+
+app.post('/api/wants', requireAuth, async (req, res) => {
+  const data = validateWant(req.body);
+  const open = (await repo.listWants({ userId: req.user.id })).filter(w => w.status === 'open');
+  if (open.length >= WANT_MAX_OPEN) throw new HttpError(400, `Puedes tener hasta ${WANT_MAX_OPEN} cartas buscadas a la vez. Marca como conseguidas o borra algunas.`);
+  data.image_url = await wantImage(data, str(req.body.image_url, 300));
+  const w = await repo.createWant(req.user.id, { ...data, status: 'open' });
+  res.status(201).json({ want: wantOut(w, { withContact: true }) });
+});
+
+async function ownWant(req) {
+  const w = await repo.getWant(str(req.params.id, 40));
+  if (!w) throw new HttpError(404, 'Búsqueda no encontrada.');
+  if (!sameId(w.user_id, req.user.id) && !isAdmin(req.user)) throw new HttpError(403, 'Esta búsqueda no es tuya.');
+  return w;
+}
+
+app.put('/api/wants/:id', requireAuth, async (req, res) => {
+  const w = await ownWant(req);
+  const status = ['open', 'found'].includes(req.body.status) ? req.body.status : w.status;
+  // Solo cambiar el estado (conseguida / reabrir; reabrir la renueva otros 90 días)
+  let data;
+  if (req.body.card_name === undefined) {
+    const { id, user_id, username, display_name, contact, location, created_at, updated_at, ...rest } = w;
+    data = { ...rest };
+  } else {
+    data = validateWant(req.body);
+    data.image_url = data.ref_id === w.ref_id && data.game === w.game ? w.image_url : await wantImage(data, str(req.body.image_url, 300));
+  }
+  if (status === 'open' && w.status !== 'open') {
+    const open = (await repo.listWants({ userId: w.user_id })).filter(x => x.status === 'open');
+    if (open.length >= WANT_MAX_OPEN) throw new HttpError(400, `Puedes tener hasta ${WANT_MAX_OPEN} cartas buscadas a la vez.`);
+  }
+  const out = await repo.updateWant(w.id, { ...data, status });
+  res.json({ want: wantOut(out, { withContact: true }) });
+});
+
+app.delete('/api/wants/:id', requireAuth, async (req, res) => {
+  const w = await ownWant(req);
+  await repo.deleteWant(w.id);
+  res.json({ ok: true });
 });
 
 // ---------- Liga El Lobby ----------

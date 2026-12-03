@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Macai TCG",
   "short_name": "Macai TCG",
-  "description": "Mercado de cartas Pokémon y Yu-Gi-Oh!, decks, metajuego competitivo y torneos locales.",
+  "description": "Mercado de cartas Pokémon, Yu-Gi-Oh! y Magic, decks, metajuego competitivo y torneos locales.",
   "lang": "es-MX",
   "dir": "ltr",
   "start_url": "/?app=1",

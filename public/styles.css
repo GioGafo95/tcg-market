@@ -1771,6 +1771,7 @@ label { font-weight: 700; font-size: .74rem; letter-spacing: .08em; text-transfo
 .badge { border-radius: 2px; text-transform: uppercase; letter-spacing: .07em; font-size: .62rem; font-weight: 700; padding: .16rem .5rem; }
 .badge.pokemon { background: #ead48a; color: #4d3800; }
 .badge.yugioh { background: #d7cdea; color: #3a2a66; }
+.badge.magic { background: #e9c9b8; color: #5a1f12; }
 .badge.cond, .badge.acc-cat, .badge.any { background: #e0d1ad; color: #4b3b24; }
 .badge.sold { background: #e6bdb2; color: #6e1d16; }
 .kicker { border-radius: 2px; text-transform: uppercase; letter-spacing: .16em; font-size: .7rem; color: var(--brass);
@@ -2452,3 +2453,47 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
   .lg-proof { width: 80px; height: 100px; }
   .lg-table { font-size: .8rem; }
 }
+
+/* ---------- Busco: cartas que la comunidad necesita ---------- */
+.want-bar { display: flex; flex-wrap: wrap; gap: .8rem; justify-content: space-between; align-items: center; margin-bottom: .7rem; }
+.want-search { display: flex; gap: .4rem; flex: 1 1 260px; max-width: 420px; }
+.want-search input { flex: 1; min-width: 0; }
+.want-games { margin-bottom: 1rem; }
+.want-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.want-card { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: .9rem; padding: .9rem; border-radius: 16px;
+  background: var(--cream, #f4ead5); color: var(--ink, #2b1d14); box-shadow: 0 8px 22px rgba(0,0,0,.25); }
+.want-card.found { opacity: .6; }
+.want-img { width: 110px; aspect-ratio: 63 / 88; border-radius: 8px; overflow: hidden; background: rgba(0,0,0,.08); display: grid; place-items: center; font-size: 2rem; color: rgba(0,0,0,.3); }
+.want-img img { width: 100%; height: 100%; object-fit: cover; }
+.want-info { display: grid; gap: .3rem; align-content: start; min-width: 0; }
+.want-top { display: flex; gap: .35rem; flex-wrap: wrap; }
+.want-info h3 { margin: 0; font-size: 1.1rem; line-height: 1.15; overflow-wrap: anywhere; }
+.want-info .small, .want-who { font-size: .82rem; margin: 0; }
+.want-facts { list-style: none; margin: .1rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem; }
+.want-facts li { font-size: .8rem; padding: .12rem .5rem; border-radius: 999px; background: rgba(0,0,0,.07); }
+.want-notes { margin: 0; font-size: .85rem; font-style: italic; overflow-wrap: anywhere; }
+.want-stock { justify-self: start; font-size: .82rem; font-weight: 700; padding: .2rem .55rem; border-radius: 8px; background: #e3f3e6; color: #1d5e30 !important; text-decoration: none; }
+.want-who { opacity: .8; }
+.want-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
+.want-form { display: grid; gap: .8rem; max-width: 900px; }
+.want-any { display: flex; align-items: center; gap: .5rem; font-weight: 700; }
+.want-any input { width: auto; }
+.want-picked { display: flex; gap: .8rem; align-items: center; padding: .6rem; border-radius: 12px; background: rgba(0,0,0,.06); }
+.want-picked img { width: 60px; border-radius: 6px; }
+.want-picked > div { flex: 1; min-width: 0; }
+@media (max-width: 560px) {
+  .want-grid { grid-template-columns: 1fr; }
+  .want-card { grid-template-columns: 84px minmax(0, 1fr); }
+  .want-img { width: 84px; }
+}
+.want-card .muted { color: rgba(42, 31, 20, .7); }
+.want-card .btn.whatsapp { background: #1f8f4e; border-color: #1f8f4e; color: #fff; }
+.want-card .btn.whatsapp:hover { background: #18733f; }
+.want-card .btn.ghost { color: var(--ink, #2a1f14); border-color: rgba(42, 31, 20, .35); }
+/* Portada: accesos a cada juego */
+.hero-games { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem 0 .8rem; }
+.hero-games > span { color: var(--brass, #c9a25a); opacity: .7; font-size: .8rem; }
+.hero-games .hg { font-family: var(--font-title, 'Cinzel', serif); font-weight: 700; letter-spacing: .06em; font-size: .9rem; text-decoration: none;
+  padding: .3rem .8rem; border-radius: 999px; border: 1px solid rgba(201, 162, 90, .5); color: var(--cream, #f1e6cc); background: rgba(0, 0, 0, .25); transition: background .15s, transform .15s; }
+.hero-games .hg:hover { background: rgba(201, 162, 90, .2); transform: translateY(-1px); }
+.hero-games .hg.magic { border-color: rgba(233, 140, 100, .6); }

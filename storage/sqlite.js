@@ -28,7 +28,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS listings (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    game        TEXT NOT NULL CHECK (game IN ('pokemon', 'yugioh', 'any')),
+    game        TEXT NOT NULL CHECK (game IN ('pokemon', 'yugioh', 'magic', 'any')),
     card_name   TEXT NOT NULL,
     set_name    TEXT DEFAULT '',
     card_code   TEXT DEFAULT '',
@@ -120,6 +120,18 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_match_logs_user ON match_logs(user_id, played_at);
 
+  -- Cartas que la gente busca ("Busco"): datos de la carta en JSON
+  CREATE TABLE IF NOT EXISTS wants (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    data        TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_wants_user ON wants(user_id);
+  CREATE INDEX IF NOT EXISTS idx_wants_status ON wants(status, created_at);
+
   -- Valores sueltos (p. ej. la foto del metajuego en caché)
   CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));
 `);
@@ -186,16 +198,16 @@ for (const [name, def] of Object.entries({
   if (!cols.includes(name)) db.exec(`ALTER TABLE listings ADD COLUMN ${name} ${def}`);
 }
 
-// Los accesorios pueden ser para cualquier juego (game = 'any'). Las bases creadas antes tienen una restricción
-// que solo acepta pokemon/yugioh: se reconstruye la tabla conservando todos los datos y sus fotos.
+// Los accesorios pueden ser para cualquier juego (game = 'any') y también se venden cartas de Magic. Las bases
+// creadas antes tienen una restricción más corta: se reconstruye la tabla conservando todos los datos y sus fotos.
 const listingsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'listings'").get().sql;
-if (!listingsSql.includes("'any'")) {
+if (!listingsSql.includes("'magic'")) {
   const colList = db.prepare('PRAGMA table_info(listings)').all().map(c => c.name).join(', ');
   db.exec('PRAGMA foreign_keys = OFF');
   try {
     db.exec('BEGIN');
     db.exec(listingsSql.replace(/CREATE TABLE "?listings"?/, 'CREATE TABLE listings_new')
-      .replace(/CHECK \(game IN \('pokemon', 'yugioh'\)\)/, "CHECK (game IN ('pokemon', 'yugioh', 'any'))"));
+      .replace(/CHECK \(game IN \([^)]*\)\)/, "CHECK (game IN ('pokemon', 'yugioh', 'magic', 'any'))"));
     db.exec(`INSERT INTO listings_new (${colList}) SELECT ${colList} FROM listings`);
     db.exec('DROP TABLE listings');
     db.exec('ALTER TABLE listings_new RENAME TO listings');
@@ -226,6 +238,13 @@ function listingOut(row) {
   return { ...row, seller_blocked: !!row.seller_blocked, created_at: iso(row.created_at), updated_at: iso(row.updated_at), photos };
 }
 
+const WANT_SELECT = `
+  SELECT w.*, u.username, u.display_name, u.contact, u.location FROM wants w JOIN users u ON u.id = w.user_id`;
+const wantOut = w => w && {
+  ...JSON.parse(w.data || '{}'), id: w.id, user_id: w.user_id, status: w.status,
+  username: w.username, display_name: w.display_name, contact: w.contact, location: w.location,
+  created_at: iso(w.created_at), updated_at: iso(w.updated_at),
+};
 const DECK_SELECT = `
   SELECT d.*, u.username, u.display_name FROM decks d JOIN users u ON u.id = d.user_id`;
 const deckOut = d => d && {
@@ -337,6 +356,27 @@ export const repo = {
     return this.getDeck(id);
   },
   async deleteDeck(id) { db.prepare('DELETE FROM decks WHERE id = ?').run(Number(id)); },
+
+  // ---------- Cartas buscadas (Busco) ----------
+  async listWants({ userId, status } = {}) {
+    const where = [], args = [];
+    if (userId) { where.push('w.user_id = ?'); args.push(Number(userId)); }
+    if (status) { where.push('w.status = ?'); args.push(status); }
+    return db.prepare(`${WANT_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY w.created_at DESC, w.id DESC`)
+      .all(...args).map(wantOut);
+  },
+  async getWant(id) { return wantOut(db.prepare(`${WANT_SELECT} WHERE w.id = ?`).get(Number(id))); },
+  async createWant(userId, d) {
+    const { status = 'open', ...data } = d;
+    const { lastInsertRowid } = db.prepare('INSERT INTO wants (user_id, data, status) VALUES (?, ?, ?)').run(userId, JSON.stringify(data), status);
+    return this.getWant(lastInsertRowid);
+  },
+  async updateWant(id, d) {
+    const { status = 'open', ...data } = d;
+    db.prepare("UPDATE wants SET data = ?, status = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(data), status, Number(id));
+    return this.getWant(id);
+  },
+  async deleteWant(id) { db.prepare('DELETE FROM wants WHERE id = ?').run(Number(id)); },
 
   // ---------- Administración de usuarios ----------
   async listUsers() {

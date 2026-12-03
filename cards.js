@@ -1,6 +1,7 @@
 // Consulta de bases de datos públicas de cartas y precios de mercado.
 //  - Pokémon:   api.tcgdex.net (precio "market" de TCGplayer, USD; nombres en español); si falla, api.pokemontcg.io
 //  - Yu-Gi-Oh!: db.ygoprodeck.com  (precio de TCGplayer por edición/set, USD)
+//  - Magic:     api.scryfall.com    (precio de TCGplayer por impresión, USD)
 // Collectr no ofrece una API pública, por eso se usa TCGplayer como referencia de mercado.
 import { createHash } from 'node:crypto';
 import { putFile, fileExists, publicUrl } from './storage/files.js';
@@ -13,7 +14,8 @@ async function getJSON(url, { retries = 1, timeout = 10000 } = {}) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.t < CACHE_MS) return hit.data;
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: { Accept: 'application/json' } });
+    // Scryfall pide identificar al cliente (User-Agent y Accept)
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeout), headers: { Accept: 'application/json', 'User-Agent': 'MacaiTCG/1.0' } });
     if (res.status === 400 || res.status === 404) return { data: [] }; // ygoprodeck responde 400 cuando no hay resultados
     if (res.status >= 500 && attempt < retries) { await new Promise(r => setTimeout(r, 400)); continue; }
     if (!res.ok) throw new Error(`Error ${res.status} al consultar ${new URL(url).host}`);
@@ -251,7 +253,7 @@ async function searchYugioh(query, page) {
 export async function searchCards(game, query, page = 1, source = '') {
   query = query.trim().replace(/\s+/g, ' ');
   if (query.length < 2) return { results: [], has_more: false };
-  return game === 'pokemon' ? searchPokemon(query, page, source) : searchYugioh(query, page);
+  return game === 'pokemon' ? searchPokemon(query, page, source) : game === 'magic' ? searchMagic(query, page) : searchYugioh(query, page);
 }
 
 // Vuelve a consultar una carta concreta por su ref_id (al guardar, para no confiar en el precio que mande el navegador)
@@ -295,8 +297,79 @@ export async function pokemonCardText(name) {
     attacks: (c.attacks || []).map(a => ({ name: a.name, damage: parseInt(a.damage, 10) || 0 })) };
 }
 
+// ---------- Magic: The Gathering (api.scryfall.com) ----------
+// Cada impresión es un resultado con su precio de TCGplayer (USD). Las impresiones en español no traen precio,
+// así que una búsqueda en español se traduce primero a los nombres en inglés y luego se listan sus ediciones.
+const SCRY = 'https://api.scryfall.com';
+const SCRY_PAGE = 175;   // resultados por página de Scryfall
+const MTG_RARITY = { common: 'Común', uncommon: 'Infrecuente', rare: 'Rara', mythic: 'Mítica rara', special: 'Especial', bonus: 'Bonus' };
+const scryImg = (c, size) => c.image_uris?.[size] || c.card_faces?.[0]?.image_uris?.[size] || '';
+const scryPrice = c => round2(parseFloat(c.prices?.usd ?? c.prices?.usd_foil ?? c.prices?.usd_etched));
+
+function mapMagic(c) {
+  return {
+    ref_id: `scry:${c.id}`,
+    card_name: c.name,
+    set_name: c.set_name || '',
+    card_code: `${String(c.set || '').toUpperCase()} ${c.collector_number || ''}`.trim(),
+    rarity: MTG_RARITY[c.rarity] || c.rarity || '',
+    image_url: scryImg(c, 'normal'),
+    image_small: scryImg(c, 'small'),
+    market_price: scryPrice(c),
+    market_source: 'TCGplayer',
+  };
+}
+
+const scrySearch = (q, page = 1) =>
+  getJSON(`${SCRY}/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=released&dir=desc&page=${page}`);
+
+async function searchMagic(query, page) {
+  // Código de edición y número: "LEA 161", "2XM-129"
+  const code = /^([a-z0-9]{2,6})[\s-]+(\d+[a-z★]?)$/i.exec(query);
+  if (code) {
+    const c = await getJSON(`${SCRY}/cards/${code[1].toLowerCase()}/${encodeURIComponent(code[2])}`);
+    if (c?.id) return { results: [mapMagic(c)], has_more: false };
+  }
+  // Se busca en inglés y, al mismo tiempo, entre los nombres impresos en español
+  const plain = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const exactName = names => `(${names.map(n => `!"${n.replace(/"/g, '')}"`).join(' or ')}) game:paper`;
+  let q = `${query} game:paper`;
+  const [en, es] = await Promise.all([
+    scrySearch(q, 1),
+    getJSON(`${SCRY}/cards/search?q=${encodeURIComponent(`${query} lang:es`)}&unique=cards&include_multilingual=true`).catch(() => ({ data: [] })),
+  ]);
+  let first = en;
+  // Traducción exacta ("Rayo" → Lightning Bolt): solo esa carta, aunque en inglés haya coincidencias parciales
+  const exact = [...new Set((es.data || []).filter(c => plain(c.printed_name) === plain(query)).map(c => c.name))];
+  const esNames = [...new Set((es.data || []).map(c => c.name))].slice(0, 6);
+  if (exact.length) { q = exactName(exact); first = await scrySearch(q, 1); }
+  else if ((en.total_cards || 0) < 10 && esNames.length) {
+    // Pocas coincidencias en inglés: se suman las ediciones de las cartas con ese nombre en español
+    q = `(${en.data?.length ? `(${query}) or ` : ''}${exactName(esNames).replace(/ game:paper$/, '')}) game:paper`;
+    first = await scrySearch(q, 1);
+  }
+  // Nuestras páginas son de 24; se recortan de las páginas de 175 de Scryfall
+  const offset = (page - 1) * PAGE, sp = Math.floor(offset / SCRY_PAGE) + 1, start = offset % SCRY_PAGE;
+  const cur = sp === 1 ? first : await scrySearch(q, sp);
+  let list = (cur.data || []).slice(start, start + PAGE);
+  let more = start + PAGE < (cur.data || []).length || !!cur.has_more;
+  if (list.length < PAGE && cur.has_more) {
+    const next = await scrySearch(q, sp + 1);
+    const need = PAGE - list.length;
+    list = list.concat((next.data || []).slice(0, need));
+    more = need < (next.data || []).length || !!next.has_more;
+  }
+  return { results: list.filter(c => c.id).map(mapMagic), has_more: more };
+}
+
 export async function getCardByRef(game, refId) {
   if (!refId) return null;
+  if (game === 'magic') {
+    const id = refId.startsWith('scry:') ? refId.slice(5) : '';
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const c = await getJSON(`${SCRY}/cards/${id}`);
+    return c?.id ? mapMagic(c) : null;
+  }
   if (game === 'pokemon' && refId.startsWith('tcgdex:')) {
     const id = refId.slice(7);
     if (!/^[\w.-]+$/.test(id)) return null;
@@ -320,7 +393,7 @@ export async function getCardByRef(game, refId) {
 
 // Guarda una copia local de la imagen oficial (YGOPRODeck pide no enlazar sus imágenes directamente)
 export async function cacheRefImage(game, url) {
-  if (!/^https:\/\/(images\.pokemontcg\.io|images\.ygoprodeck\.com|assets\.tcgdex\.net)\//.test(url || '')) return '';
+  if (!/^https:\/\/(images\.pokemontcg\.io|images\.ygoprodeck\.com|assets\.tcgdex\.net|cards\.scryfall\.io)\//.test(url || '')) return '';
   const ext = url.endsWith('.png') ? '.png' : url.endsWith('.webp') ? '.webp' : '.jpg';
   const key = `ref/${game}-${createHash('sha1').update(url).digest('hex').slice(0, 20)}${ext}`;
   if (!(await fileExists(key))) {

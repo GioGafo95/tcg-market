@@ -226,6 +226,42 @@ export const repo = {
     await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: `DECK#${id}`, SK: 'DECK' } }));
   },
 
+  // ---------- Cartas buscadas (Busco) ----------
+  // WANT#<id> / WANT, con GSI1 = WANTS#<userId> / fecha (las de un usuario) y GSI2 = WANT / fecha (todas)
+  async listWants({ userId, status } = {}) {
+    const items = (await queryAll(userId
+      ? { TableName: TABLE, IndexName: 'GSI1', KeyConditionExpression: 'GSI1PK = :p', ExpressionAttributeValues: { ':p': `WANTS#${userId}` }, ScanIndexForward: false }
+      : { TableName: TABLE, IndexName: 'GSI2', KeyConditionExpression: 'GSI2PK = :p', ExpressionAttributeValues: { ':p': 'WANT' }, ScanIndexForward: false }))
+      .map(strip).filter(w => !status || w.status === status);
+    const users = new Map();
+    for (const id of new Set(items.map(w => w.user_id))) users.set(id, await this.getUser(id));
+    return items.map(w => { const u = users.get(w.user_id); return { ...w, username: u?.username, display_name: u?.display_name, contact: u?.contact, location: u?.location }; });
+  },
+  async getWant(id) {
+    const out = await ddb.send(new GetCommand({ TableName: TABLE, Key: { PK: `WANT#${id}`, SK: 'WANT' } }));
+    if (!out.Item) return null;
+    const w = strip(out.Item);
+    const u = await this.getUser(w.user_id);
+    return { ...w, username: u?.username, display_name: u?.display_name, contact: u?.contact, location: u?.location };
+  },
+  async createWant(userId, d) {
+    const id = newId(), t = now();
+    await ddb.send(new PutCommand({ TableName: TABLE, Item: {
+      PK: `WANT#${id}`, SK: 'WANT', type: 'want', GSI1PK: `WANTS#${userId}`, GSI1SK: t, GSI2PK: 'WANT', GSI2SK: t,
+      status: 'open', ...d, id, user_id: userId, created_at: t, updated_at: t,
+    } }));
+    return this.getWant(id);
+  },
+  async updateWant(id, d) {
+    const current = await ddb.send(new GetCommand({ TableName: TABLE, Key: { PK: `WANT#${id}`, SK: 'WANT' } }));
+    if (!current.Item) return null;
+    await ddb.send(new PutCommand({ TableName: TABLE, Item: { ...current.Item, ...d, updated_at: now() } }));
+    return this.getWant(id);
+  },
+  async deleteWant(id) {
+    await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: `WANT#${id}`, SK: 'WANT' } }));
+  },
+
   // ---------- Administración de usuarios ----------
   // Lista completa con Scan (solo la usa el panel de administración; volumen pequeño)
   async listUsers() {
