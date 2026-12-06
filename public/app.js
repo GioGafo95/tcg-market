@@ -279,6 +279,7 @@ function renderNav() {
             <a role="menuitem" href="#/mis-cartas"><span>🏷️</span><div><b>Mis publicaciones</b></div></a>
             <a role="menuitem" href="#/busco?ver=mias"><span>🔎</span><div><b>Mis búsquedas</b></div></a>
             <a role="menuitem" href="#/decks"><span>📚</span><div><b>Mis decks</b></div></a>
+            <a role="menuitem" href="#/coleccion"><span>📒</span><div><b>Mi colección</b></div></a>
             <a role="menuitem" href="#/partidas"><span>📝</span><div><b>Mis partidas</b></div></a>
             <a role="menuitem" href="#/torneos"><span>⚔️</span><div><b>Torneos locales</b></div></a>
             <a role="menuitem" href="#/perfil"><span>👤</span><div><b>Mi perfil</b></div></a>
@@ -4544,6 +4545,8 @@ async function route(parts, params) {
       case 'busco': { const r = await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT }, params, parts[1]);
         if (parts[1] === 'nueva') prefillLookup(params);
         return r; }
+      case 'coleccion': return await (await import('./feat/collection.js')).viewCollection(featCtx(), params);
+      case 'herramientas': return (await import('./feat/collection.js')).viewProbCalc(featCtx());
       case 'yugioh': {
         const m = await import('./feat/ygo.js');
         if (parts[1] === 'carta') return await m.viewYgoCard(featCtx(), parts[2]);
