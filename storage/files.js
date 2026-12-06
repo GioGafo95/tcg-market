@@ -34,6 +34,16 @@ export async function putFile(key, buffer, contentType) {
   }));
 }
 
+// Lee un archivo público (o null si no existe)
+export async function getFile(key) {
+  if (MODE === 'local') { const p = join('uploads', key); return existsSync(p) ? readFileSync(p) : null; }
+  const { s3, GetObjectCommand } = await aws();
+  try {
+    const out = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+    return Buffer.from(await out.Body.transformToByteArray());
+  } catch { return null; }
+}
+
 export async function fileExists(key) {
   if (MODE === 'local') return existsSync(join('uploads', key));
   const { s3, HeadObjectCommand } = await aws();

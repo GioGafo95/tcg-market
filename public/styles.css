@@ -2865,3 +2865,36 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .tier-label.t1 { color: #3d2a00; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); }
 .tier-label.t2 { color: #2b3138; background: linear-gradient(135deg, #f4f6f8, #b9c1c9); }
 .tier-label.t3 { color: #fff; background: linear-gradient(135deg, #d29a6a, #9a5f34); }
+
+/* Base de datos de cartas */
+.db-filters { display: grid; gap: .7rem; }
+.dbf-search { display: flex; gap: .5rem; }
+.dbf-search input { flex: 1; min-width: 0; font-size: 1.05rem; }
+.dbf-search select { flex: none; max-width: 45%; }
+.db-filters .chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.db-filters .chip.active.k-monster { box-shadow: inset 0 0 0 2px var(--fr-effect); }
+.db-filters .chip.active.k-extra { box-shadow: inset 0 0 0 2px var(--fr-fusion); }
+.db-filters .chip.active.k-spell { box-shadow: inset 0 0 0 2px var(--fr-spell); }
+.db-filters .chip.active.k-trap { box-shadow: inset 0 0 0 2px var(--fr-trap); }
+.dbf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .6rem .9rem; margin-bottom: .6rem; }
+.dbf-grid label { display: grid; gap: .2rem; font-size: .82rem; font-weight: 700; color: var(--ink-soft); }
+.dbf-grid label.chk { display: flex; align-items: center; gap: .4rem; }
+.dbf-grid .range { display: flex; gap: .3rem; } .dbf-grid .range input { width: 50%; min-width: 0; }
+.db-info { margin: .2rem 0 .6rem; }
+.db-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .8rem; }
+.dbcard { display: flex; flex-direction: column; padding: 0; border: 0; text-align: left; cursor: pointer; border-radius: 12px; overflow: hidden; color: var(--text, #f3ead7);
+  background: rgba(10,14,22,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), inset 0 -3px 0 var(--fc, transparent); transition: transform .15s, box-shadow .15s; font: inherit; }
+.dbcard:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.15), inset 0 -3px 0 var(--fc, transparent); }
+.dbc-img { position: relative; display: block; aspect-ratio: 59 / 86; background: #1d1830; }
+.dbc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dbc-img .ban-badge { position: absolute; top: 5px; left: 5px; }
+.dbc-body { display: grid; gap: .1rem; padding: .45rem .55rem .6rem; min-width: 0; }
+.dbc-body b { font-size: .86rem; }
+.dbc-body small { font-size: .72rem; color: var(--text-soft); }
+.dbc-body small.es { font-style: italic; }
+.dbc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.dbc-meta .frame-chip { font-size: .66rem; padding: 0 .4rem; margin: 0; }
+.db-more-row { display: flex; justify-content: center; margin: 1.2rem 0; }
+@media (max-width: 700px) { .db-grid { grid-template-columns: repeat(3, 1fr); gap: .45rem; } .dbc-body small.es, .dbc-meta { display: none; } .dbc-body { padding: .3rem .35rem .4rem; } .dbc-body b { font-size: .74rem; } .dbf-search { flex-direction: column; } .dbf-search select { max-width: none; } }
+.dbf-grid label.chk input[type=checkbox] { appearance: auto; -webkit-appearance: checkbox; width: 1.1rem; height: 1.1rem; margin: 0; flex: none; accent-color: var(--yg-violet); }
+.dbf-grid label.chk { align-self: end; padding-bottom: .6rem; }

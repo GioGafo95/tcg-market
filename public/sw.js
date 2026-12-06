@@ -84,6 +84,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // Imágenes de cartas (/img/ygo): nunca cambian; las guarda el navegador con su caché normal
+  if (url.pathname.startsWith('/img/ygo/')) return;
   // Imágenes del sitio: la guardada al instante y se refresca en segundo plano
   if (url.pathname.startsWith('/img/')) {
     e.respondWith((async () => {

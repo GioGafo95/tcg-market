@@ -20,6 +20,15 @@ jobs:
       - name: Actualizar Yu-Gi-Oh! (Omega y YGOPRODeck)
         if: always()
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=yugioh"
+      - name: Base completa de cartas de Yu-Gi-Oh! (YGOPRODeck, solo si cambió su versión)
+        if: always()
+        # Se arma por partes: cada llamada avanza ~18 s hasta que responde "done":true
+        run: |
+          for i in 1 2 3 4 5 6 7 8; do
+            out=$(curl -sS --max-time 40 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ygodb" || true)
+            echo "$out"
+            case "$out" in *'"done":true'*) break;; esac
+          done
       - name: Techs con torneos oficiales (Limitless Labs)
         if: always()
         # Cada llamada descarga ~400 listas del día 2 y las guarda; tres llamadas completan los eventos nuevos

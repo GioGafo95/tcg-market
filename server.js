@@ -1,7 +1,8 @@
 import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile } from './storage/index.js';
+import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile, getFile } from './storage/index.js';
+import { createYgoDb } from './ygo-db.js';
 import { mountLeague } from './league-routes.js';
 import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
@@ -78,6 +79,16 @@ app.use(express.static('public', { index: false, setHeaders: (res, path) => {
   res.setHeader('Cache-Control', /\.(png|webp|jpe?g|svg|ico|woff2?)$/.test(path) ? 'public, max-age=86400' : 'no-cache');
 } }));
 app.use('/uploads', uploadsHandler(express));
+// Las imágenes de cartas de Yu-Gi-Oh! se sirven desde /img/ygo (copia propia), nunca directo de YGOPRODeck
+const YGO_IMG_RE = /^https:\/\/images\.ygoprodeck\.com\/images\/(cards_small|cards_cropped|cards)\/(\d{1,10})\.jpg$/;
+const YGO_IMG_KIND = { cards_small: 'small', cards_cropped: 'art', cards: 'full' };
+const YGO_REF_RE = /^\/uploads\/ref\/ygo-small-(\d{1,10})\.jpg$/;   // copias que ya guardaba el metajuego
+app.set('json replacer', (_k, v) => {
+  if (typeof v !== 'string' || v.length > 80) return v;
+  if (v.startsWith('https://images.ygoprodeck.com/')) { const m = YGO_IMG_RE.exec(v); return m ? `/img/ygo/${YGO_IMG_KIND[m[1]]}/${m[2]}.jpg` : v; }
+  if (v.startsWith('/uploads/ref/ygo-small-')) { const m = YGO_REF_RE.exec(v); return m ? `/img/ygo/small/${m[1]}.jpg` : v; }
+  return v;
+});
 
 app.get('/healthz', (_req, res) => res.json({ ok: true, storage: STORAGE }));
 
@@ -1432,6 +1443,8 @@ app.get('/api/meta/decklist', async (req, res) => {
 // Un administrador puede forzarla con ?force=1.
 // ?part=pokemon (por defecto) o ?part=yugioh: cada parte se actualiza por separado (la función tiene 30 s)
 app.post('/api/meta/refresh', async (req, res) => {
+  // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
+  if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
   if (req.query.part === 'techs') {
     // Si ya está todo descargado, como mucho una vez por hora (cualquiera puede llamarlo)
     if (!techsBuilding && techsLastFull && Date.now() - techsLastFull < 3600e3 && !(req.query.force === '1' && isAdmin(req.user)))
@@ -1831,8 +1844,18 @@ app.get('/api/ranking/player/:username', async (req, res) => {
 });
 
 // ---------- Yu-Gi-Oh!: banlist, fichas de carta, sets ----------
-const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot });
+const ygoDb = createYgoDb({ files: { getFile, putFile, getPrivateFile, putPrivateFile }, HttpError });
+const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot, ygoDb });
 ygo.mount(app);
+// Límite de cada carta en la banlist por código: { id: 0 | 1 | 2 }
+let banIdMemo = null;
+const banById = async () => {
+  if (banIdMemo && Date.now() - banIdMemo.at < 10 * 60e3) return banIdMemo.map;
+  const bl = await ygo.getBanlist();
+  banIdMemo = { at: Date.now(), map: Object.fromEntries(Object.entries(bl?.cards || {}).map(([id, v]) => [id, v[1]])) };
+  return banIdMemo.map;
+};
+ygoDb.mount(app, { banMap: banById });
 
 // ---------- Liga El Lobby ----------
 mountLeague(app, { repo, requireAuth, requireAdmin, HttpError, str, sameId, isAdmin, putPrivateFile, getPrivateFile, deletePrivateFile });

@@ -8,7 +8,7 @@ const KIND_LABEL = { monster: 'Monstruo', spell: 'Mágica', trap: 'Trampa', extr
 const ROLE = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
 const SEC = { main: 'Main', extra: 'Extra', side: 'Side' };
 // Arte de la carta sin marco (YGOPRODeck)
-export const artUrl = id => (/^\d+$/.test(String(id || '')) ? `https://images.ygoprodeck.com/images/cards_cropped/${id}.jpg` : '');
+export const artUrl = id => (/^\d+$/.test(String(id || '')) ? `/img/ygo/art/${id}.jpg` : '');
 export const archHref = name => `#/competitivo/yugioh/deck/${encodeURIComponent(name)}`;
 const pctf = (n, d = 0) => (n == null ? '—' : `${Number(n).toFixed(d)}%`);
 const changeBadge = v => (v == null ? '<small>sin historial aún</small>'

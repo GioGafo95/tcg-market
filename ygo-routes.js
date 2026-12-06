@@ -146,7 +146,10 @@ export function createYgo(ctx) {
     app.get('/api/ygo/search', async (req, res) => {
       const q = String(req.query.q || '').trim().slice(0, 60);
       if (q.length < 2) return res.json({ results: [] });
-      const results = await searchLite(q, 8).catch(() => null);
+      // Con la base completa guardada se busca local (inglés y español, sin llamar a YGOPRODeck)
+      const local = await ctx.ygoDb?.searchNames(q, 8).catch(() => null);
+      const results = local ? local.map(c => ({ id: String(c.id), name: c.n, name_es: c.es || null, kind: c.k, type: c.t, archetype: c.ar || '' }))
+        : await searchLite(q, 8).catch(() => null);
       if (!results) throw new HttpError(502, 'No se pudo consultar YGOPRODeck ahora.');
       res.set('Cache-Control', 'public, max-age=3600');
       res.json({ results });

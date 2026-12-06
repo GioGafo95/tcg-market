@@ -2966,7 +2966,7 @@ const YGO_NAV = [
   ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh?fuente=tier'], ['ladder', 'Ladder Omega', '#/competitivo/yugioh?fuente=ladder'],
     ['torneosof', 'Uso en torneos', '#/competitivo/yugioh?fuente=torneos'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos'], ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=yugioh']]],
-  ['cartasg', '🃏 Cartas', [['banlist', 'Banlist', '#/yugioh/banlist'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion'],
+  ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['banlist', 'Banlist', '#/yugioh/banlist'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion'],
     ['probabilidad', 'Probabilidades', '#/herramientas/probabilidad']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
     ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
@@ -4681,6 +4681,7 @@ async function route(parts, params) {
       case 'yugioh': {
         const m = await import('./feat/ygo.js');
         if (parts[1] === 'carta') return await m.viewYgoCard(featCtx(), parts[2]);
+        if (parts[1] === 'cartas') return await (await import('./feat/ygo-db.js')).viewCardDb(featCtx(), params);
         if (parts[1] === 'banlist') return await m.viewBanlist(featCtx(), params);
         if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
         break;
