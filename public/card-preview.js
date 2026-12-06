@@ -13,7 +13,7 @@ export function installCardPreview({ api, esc, go, money }) {
   const pop = document.createElement('div');
   pop.className = 'card-pop'; pop.hidden = true; pop.setAttribute('role', 'tooltip');
   document.body.appendChild(pop);
-  let timer = null, current = null, pressTimer = null, suppressClick = false;
+  let timer = null, hideTimer = null, current = null, pressTimer = null, suppressClick = false;
 
   const load = id => {
     if (!cache.has(id)) cache.set(id, api(`/api/ygo/card/${id}?lite=1`).then(r => r.card).catch(err => { cache.delete(id); throw err; }));
@@ -28,8 +28,9 @@ export function installCardPreview({ api, esc, go, money }) {
       <div class="cp-name"><b>${esc(c.name)}</b>${banBadge(c.limit)}</div>
       <div class="cp-type">${esc(c.type)}${c.archetype ? ` · ${esc(c.archetype)}` : ''}</div>
       ${stats(c)}
-      <p class="cp-desc">${esc(c.desc.length > 650 ? `${c.desc.slice(0, 650)}…` : c.desc)}</p>
+      <p class="cp-desc" tabindex="0">${esc(c.desc)}</p>
       ${c.price_mxn ? `<div class="cp-price">Desde ${money(c.cheapest_mxn || c.price_mxn)} <small>(TCGplayer)</small></div>` : ''}
+      ${sheet ? '' : `<a class="cp-more" href="#/yugioh/carta/${esc(c.id)}">Ver ficha completa →</a>`}
       ${sheet ? `<div class="cp-actions"><a class="btn small primary" href="#/yugioh/carta/${esc(c.id)}">Ver ficha</a><button type="button" class="btn small ghost" data-cp-close>Cerrar</button></div>` : ''}
     </div>`;
 
@@ -56,21 +57,29 @@ export function installCardPreview({ api, esc, go, money }) {
       if (!sheet) { place(el); pop.querySelector('img')?.addEventListener('load', () => current === el && place(el), { once: true }); }
     } catch { if (current === el) pop.hidden = true; }
   };
-  const hide = () => { clearTimeout(timer); current = null; pop.hidden = true; pop.classList.remove('sheet'); };
+  const hide = () => { clearTimeout(timer); clearTimeout(hideTimer); current = null; pop.hidden = true; pop.classList.remove('sheet'); };
+  // Se oculta con un pequeño margen para poder pasar el cursor de la carta a la vista previa (y bajar en el texto)
+  const hideSoon = () => { clearTimeout(timer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 280); };
 
-  // Ratón: al pasar el cursor
+  // Ratón: al pasar el cursor. Cualquier movimiento fuera de la carta y de la vista previa la cierra, aunque la
+  // carta se haya vuelto a dibujar o quitado de la página (antes se quedaba pegada).
   document.addEventListener('pointerover', e => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || pop.classList.contains('sheet')) return;
+    if (pop.contains(e.target)) { clearTimeout(hideTimer); return; }
     const el = e.target.closest?.('[data-ygo]');
-    if (!el || el === current) return;
+    if (!el) { if (current || timer) hideSoon(); return; }
+    clearTimeout(hideTimer);
+    if (el === current && !pop.hidden) return;
     clearTimeout(timer);
-    timer = setTimeout(() => show(el), 220);
+    timer = setTimeout(() => { timer = null; show(el); }, 220);
   });
   document.addEventListener('pointerout', e => {
-    if (e.pointerType !== 'mouse') return;
-    const el = e.target.closest?.('[data-ygo]');
-    if (el && !el.contains(e.relatedTarget)) hide();
+    if (e.pointerType !== 'mouse' || pop.classList.contains('sheet')) return;
+    if (!e.relatedTarget) hideSoon();   // el cursor salió de la ventana
   });
+  document.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !pop.contains(e.target) && !pop.classList.contains('sheet')) hide(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+  window.addEventListener('blur', hide);
   // Toque largo (celular): hoja inferior con el botón para abrir la ficha
   document.addEventListener('touchstart', e => {
     const el = e.target.closest?.('[data-ygo]');
@@ -88,5 +97,6 @@ export function installCardPreview({ api, esc, go, money }) {
     if (link && /^\d+$/.test(link.dataset.ygo || '')) { e.preventDefault(); hide(); go(`#/yugioh/carta/${link.dataset.ygo}`); }
   }, true);
   window.addEventListener('hashchange', hide);
+  // El scroll de la página la cierra; el del texto dentro de la vista previa no
   window.addEventListener('scroll', () => { if (!pop.classList.contains('sheet')) hide(); }, { passive: true });
 }

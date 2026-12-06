@@ -2516,16 +2516,17 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
 /* ================= Yu-Gi-Oh!: vista previa, ficha de carta, banlist, sets ================= */
 .card-pop {
   position: fixed; z-index: 90; width: min(400px, calc(100vw - 16px)); display: flex; gap: .8rem; padding: .8rem;
-  border-radius: var(--r-lg); background: var(--cream); color: var(--ink); box-shadow: var(--frame), var(--shadow-lg); pointer-events: none;
-  font-size: .9rem;
+  border-radius: var(--r-lg); background: var(--cream); color: var(--ink); box-shadow: var(--frame), var(--shadow-lg);
+  font-size: .9rem; max-height: calc(100vh - 16px);
 }
 .card-pop img { width: 120px; height: auto; align-self: flex-start; border-radius: 6px; flex: none; }
-.card-pop .cp-body { min-width: 0; }
+.card-pop .cp-body { min-width: 0; display: flex; flex-direction: column; }
 .card-pop .cp-name { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-family: var(--font-title); font-size: 1rem; }
 .card-pop .cp-type { color: var(--ink-soft); font-size: .8rem; margin: .1rem 0 .25rem; }
 .card-pop .cp-stats { font-size: .8rem; margin-bottom: .3rem; }
 .card-pop .cp-stats b { display: block; }
-.card-pop .cp-desc { margin: 0; font-size: .8rem; line-height: 1.35; max-height: 11.5em; overflow: hidden; }
+.card-pop .cp-desc { margin: 0; font-size: .8rem; line-height: 1.35; max-height: 16em; overflow-y: auto; overscroll-behavior: contain; padding-right: .3rem; white-space: pre-line; }
+.card-pop .cp-more { margin-top: .4rem; font-size: .8rem; font-weight: 700; }
 .card-pop .cp-price { margin-top: .35rem; font-weight: 800; font-size: .85rem; }
 .card-pop .cp-price small { font-weight: 600; color: var(--ink-soft); }
 .card-pop .cp-loading { padding: .4rem; color: var(--ink-soft); }
