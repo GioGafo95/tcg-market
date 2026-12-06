@@ -15,6 +15,8 @@ import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
 import { createYgo } from './ygo-routes.js';
 import { createUserData } from './user-routes.js';
+import { computeElo } from './ranking.js';
+import { createCommunity } from './community-routes.js';
 
 const fxInfo = fx => (fx ? { rate: Math.round(fx.rate * 10000) / 10000, date: fx.date, source: fx.source } : null);
 
@@ -1076,6 +1078,7 @@ app.post('/api/decks', requireAuth, async (req, res) => {
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
   const d = await repo.createDeck(req.user.id, body);
+  if (d.is_public) community.syncDeck(d, req.user).catch(() => {});
   res.status(201).json({ deck: deckOut(d, req.fx, { banlist: await ygo.banMap() }) });
 });
 
@@ -1154,12 +1157,15 @@ app.put('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req);
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
-  res.json({ deck: deckOut(await repo.updateDeck(d.id, body), req.fx, { banlist: body.game === 'yugioh' ? await ygo.banMap() : null }) });
+  const saved = await repo.updateDeck(d.id, body);
+  if (saved.is_public || d.is_public) community.syncDeck(saved, req.user).catch(() => {});
+  res.json({ deck: deckOut(saved, req.fx, { banlist: body.game === 'yugioh' ? await ygo.banMap() : null }) });
 });
 
 app.delete('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req, { allowAdmin: true });
   await repo.deleteDeck(d.id);
+  community.syncDeck(d, null, { deleted: true }).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -1436,18 +1442,20 @@ app.get('/api/meta/cards', async (req, res) => {
 
 const RESULTS = ['W', 'L', 'T'];
 function validateMatchLog(body) {
+  // Juego: el log online es de Pokémon TCG Live; las físicas pueden ser de Pokémon o Yu-Gi-Oh!
+  const game = body.game === 'yugioh' && body.source !== 'online' ? 'yugioh' : 'pokemon';
   const source = body.source === 'online' ? 'online' : 'physical';
   const date = str(body.played_at, 10);
   const played_at = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : new Date().toISOString().slice(0, 10);
   const prizes = v => (v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 6 ? Number(v) : null);
   const games = (Array.isArray(body.games) ? body.games : []).slice(0, 3)
-    .map(g => ({ result: RESULTS.includes(g?.result) ? g.result : null, first: g?.first === true ? true : g?.first === false ? false : null,
-                 prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) }))
+    .map(g => ({ result: RESULTS.includes(g?.result) && !(game === 'yugioh' && g.result === 'T') ? g.result : null, first: g?.first === true ? true : g?.first === false ? false : null,
+                 ...(game === 'pokemon' ? { prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) } : { handtraps: Number.isInteger(Number(g?.handtraps)) && g?.handtraps !== '' && g?.handtraps != null ? Math.max(0, Math.min(10, Number(g.handtraps))) : null }) }))
     .filter(g => g.result);
   const m = {
     source, played_at, format: body.format === 'bo3' ? 'bo3' : 'bo1',
     event: str(body.event, 80), my_deck: str(body.my_deck, 60), opp_deck: str(body.opp_deck, 60), opp_name: str(body.opp_name, 40),
-    notes: str(body.notes, 2000), games,
+    notes: str(body.notes, 2000), games, game, side_notes: game === 'yugioh' ? str(body.side_notes, 1000) : '',
   };
   // Partida online: se lee el log en el servidor (perspectiva: el jugador elegido o el dueño de la mano inicial)
   const log = typeof body.log === 'string' ? body.log.slice(0, 200000) : '';
@@ -1733,6 +1741,51 @@ async function notifyWanters(listing, seller, oldPrice = null) {
       href: `#/carta/${listing.id}` });
   }
 }
+
+// ---------- Comunidad: eventos de Yu-Gi-Oh! y decks públicos ----------
+const community = createCommunity({ repo, HttpError, str, sameId, isAdmin, deckSummary });
+community.mount(app, { requireAuth });
+
+// ---------- Ranking de jugadores (Elo de los torneos de la app) ----------
+// Se recalcula como mucho cada 10 minutos por juego y temporada (año o "all")
+const rankingMem = new Map();
+async function ranking(game, season) {
+  const key = `${game}|${season}`;
+  const hit = rankingMem.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
+  const all = (await repo.listTournaments()).filter(t => gameOf(t) === game && t.source !== 'tdf' && (season === 'all' || String(t.starts_at || t.created_at || '').startsWith(season)))
+    .sort((a, b) => String(a.starts_at || a.created_at).localeCompare(String(b.starts_at || b.created_at)));
+  const full = [];
+  for (const t of all) {
+    const [matches, players] = await Promise.all([repo.getMatches(t.id), repo.getTournamentPlayers(t.id)]);
+    if (matches.some(m => m.result)) full.push({ id: t.id, name: t.name, starts_at: t.starts_at || t.created_at, matches, players });
+  }
+  const data = { players: computeElo(full), tournaments: full.length, seasons: [...new Set((await repo.listTournaments()).filter(t => gameOf(t) === game).map(t => String(t.starts_at || t.created_at || '').slice(0, 4)).filter(Boolean))].sort().reverse() };
+  rankingMem.set(key, { at: Date.now(), data });
+  return data;
+}
+const seasonOf = q => (/^\d{4}$/.test(String(q || '')) ? String(q) : q === 'all' ? 'all' : String(new Date().getFullYear()));
+app.get('/api/ranking', async (req, res) => {
+  const game = req.query.game === 'pokemon' ? 'pokemon' : 'yugioh', season = seasonOf(req.query.season);
+  const r = await ranking(game, season);
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  res.set('Cache-Control', 'public, max-age=120');
+  res.json({ game, season, tournaments: r.tournaments, seasons: r.seasons,
+    players: r.players.filter(p => p.games >= 3).map(({ history, h2h, decks, user_id, ...p }) => {
+      const before = [...history].reverse().find(h => h[0] < since);
+      return { ...p, trend: before ? p.rating - before[1] : null, deck: decks[0]?.name || '' };
+    }) });
+});
+app.get('/api/ranking/player/:username', async (req, res) => {
+  const game = req.query.game === 'pokemon' ? 'pokemon' : 'yugioh', season = seasonOf(req.query.season || 'all');
+  const r = await ranking(game, season);
+  const i = r.players.findIndex(p => p.username === String(req.params.username));
+  if (i < 0) return res.json({ player: null });
+  const { user_id, h2h, ...p } = r.players[i];
+  const ranked = r.players.filter(x => x.games >= 3);
+  res.json({ game, season, player: { ...p, rank: ranked.findIndex(x => x.username === p.username) + 1 || null, of: ranked.length,
+    h2h: h2h.slice(0, 12).map(({ user_id: _u, ...h }) => h) } });
+});
 
 // ---------- Yu-Gi-Oh!: banlist, fichas de carta, sets ----------
 const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot });

@@ -2665,3 +2665,41 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .calc-g { border: 1px solid rgba(122, 88, 40, .35); border-radius: var(--r); padding: .6rem .8rem; display: grid; gap: .5rem; }
 .calc-g legend input { font-weight: 800; width: 12rem; }
 .calc-out { margin-top: 1rem; }
+.match-game { margin-bottom: 1rem; }
+.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin-bottom: 1.2rem; }
+.pod { display: flex; flex-direction: column; align-items: center; padding: 1rem; border-radius: var(--r-lg); background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(210,166,92,.35); color: var(--text); text-align: center; }
+.pod .medal { font-size: 1.8rem; }
+.pod small { color: var(--text-soft); }
+.pod strong { font-family: var(--font-title); font-size: 1.6rem; color: var(--gold); }
+.pod1 { order: 2; transform: translateY(-6px); } .pod2 { order: 1; } .pod3 { order: 3; }
+.player-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+.player-card h3 { margin: 0 0 .4rem; }
+.review-form { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.stars-in button { border: 0; background: none; font-size: 1.6rem; cursor: pointer; color: rgba(42,31,20,.25); padding: 0 .1rem; }
+.stars-in button.on { color: #c99a2e; }
+.reviews { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.reviews li { padding: .6rem .8rem; border-radius: var(--r); background: rgba(42, 31, 20, .05); }
+.reviews p { margin: .3rem 0 0; }
+.reviews .reply { color: var(--ink-soft); font-size: .9rem; }
+
+/* ---------- Eventos de Yu-Gi-Oh! y decks de la comunidad ---------- */
+.ev-month { margin: 22px 0 10px; text-transform: capitalize; font-size: 1.05rem; }
+.ygo-events { display: grid; gap: 12px; }
+.ygo-ev { display: flex; gap: 16px; align-items: flex-start; }
+.ygo-ev-date { flex: 0 0 64px; text-align: center; border-radius: 12px; padding: 8px 4px; background: var(--surface-2, rgba(127,127,127,.12)); display: flex; flex-direction: column; }
+.ygo-ev-date b { font-size: 1.6rem; line-height: 1; }
+.ygo-ev-date span { text-transform: capitalize; font-size: .8rem; }
+.ygo-ev-date small { font-size: .75rem; opacity: .8; }
+.ygo-ev-main { flex: 1; min-width: 0; }
+.ygo-ev-main h3 { margin: 0 0 4px; }
+.ygo-ev-main p { margin: 4px 0; }
+.ev-form { margin-bottom: 16px; }
+.cdeck { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.cd-cover { aspect-ratio: 4/3; overflow: hidden; display: grid; place-items: center; background: var(--surface-2, rgba(127,127,127,.12)); font-size: 2rem; }
+.cd-cover img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.cd-body { padding: 10px; display: flex; flex-direction: column; gap: 4px; position: relative; }
+.cd-likes { position: absolute; right: 10px; top: 10px; font-weight: 600; opacity: .75; }
+.cd-likes.on { color: #e0245e; opacity: 1; }
+.weekly-deck { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.weekly-deck h2 { margin: 4px 0; }
+@media (max-width: 600px) { .ygo-ev { flex-direction: column; } .ygo-ev-date { flex-direction: row; gap: 8px; align-items: baseline; padding: 6px 10px; } }
