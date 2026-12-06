@@ -1,6 +1,5 @@
-// Vista previa de cartas de Yu-Gi-Oh!: cualquier elemento con data-ygo="<código>" muestra la carta (imagen, tipo,
-// ATK/DEF, texto, estado en la banlist y precio) al pasar el cursor; en el celular, con un toque largo.
-// Los elementos con data-ygo-link además abren la ficha de la carta al tocarlos.
+// Detalle de cartas de Yu-Gi-Oh!: al hacer clic en cualquier elemento con data-ygo="<código>" se abre un recuadro con
+// la carta (imagen, tipo, ATK/DEF, texto completo, banlist y precio), con una ✕ para cerrarlo y el enlace a su ficha.
 const cache = new Map();
 const BAN = { 0: ['ban0', 'Prohibida'], 1: ['ban1', 'Limitada'], 2: ['ban2', 'Semilimitada'] };
 
@@ -11,9 +10,10 @@ export function banBadge(limit, short = false) {
 
 export function installCardPreview({ api, esc, go, money }) {
   const pop = document.createElement('div');
-  pop.className = 'card-pop'; pop.hidden = true; pop.setAttribute('role', 'tooltip');
+  pop.className = 'card-pop'; pop.hidden = true;
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Detalle de la carta');
   document.body.appendChild(pop);
-  let timer = null, hideTimer = null, current = null, pressTimer = null, suppressClick = false;
+  let current = null;
 
   const load = id => {
     if (!cache.has(id)) cache.set(id, api(`/api/ygo/card/${id}?lite=1`).then(r => r.card).catch(err => { cache.delete(id); throw err; }));
@@ -22,7 +22,8 @@ export function installCardPreview({ api, esc, go, money }) {
   const stats = c => (c.kind === 'spell' || c.kind === 'trap') ? ''
     : `<div class="cp-stats">${c.linkval ? `LINK-${c.linkval}` : c.level != null ? `${c.frame === 'xyz' ? 'Rango' : 'Nivel'} ${c.level}` : ''}${c.attribute ? ` · ${esc(c.attribute)}` : ''}${c.race ? ` · ${esc(c.race)}` : ''}
        ${c.atk != null ? `<b>ATK ${c.atk}${c.def != null && !c.linkval ? ` / DEF ${c.def}` : ''}</b>` : ''}</div>`;
-  const html = (c, sheet) => `
+  const closeBtn = '<button type="button" class="cp-close" data-cp-close aria-label="Cerrar">✕</button>';
+  const html = c => `${closeBtn}
     ${c.image_small || c.image ? `<img src="${esc(c.image_small || c.image)}" alt="">` : ''}
     <div class="cp-body">
       <div class="cp-name"><b>${esc(c.name)}</b>${banBadge(c.limit)}</div>
@@ -30,73 +31,55 @@ export function installCardPreview({ api, esc, go, money }) {
       ${stats(c)}
       <p class="cp-desc" tabindex="0">${esc(c.desc)}</p>
       ${c.price_mxn ? `<div class="cp-price">Desde ${money(c.cheapest_mxn || c.price_mxn)} <small>(TCGplayer)</small></div>` : ''}
-      ${sheet ? '' : `<a class="cp-more" href="#/yugioh/carta/${esc(c.id)}">Ver ficha completa →</a>`}
-      ${sheet ? `<div class="cp-actions"><a class="btn small primary" href="#/yugioh/carta/${esc(c.id)}">Ver ficha</a><button type="button" class="btn small ghost" data-cp-close>Cerrar</button></div>` : ''}
+      <a class="cp-more" href="#/yugioh/carta/${esc(c.id)}">Ver ficha completa →</a>
     </div>`;
 
+  // En computadora se abre junto a la carta (y se mueve con la página); en celular, como hoja abajo
+  const mobile = () => matchMedia('(max-width: 700px)').matches;
   const place = el => {
+    pop.classList.toggle('sheet', mobile());
+    if (mobile()) { pop.style.left = pop.style.top = ''; return; }
     const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     let x = r.right + 12, y = r.top + r.height / 2 - h / 2;
     if (x + w > innerWidth - 8) x = r.left - w - 12;
     if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, r.left));
     y = Math.max(8, Math.min(innerHeight - h - 8, y));
-    pop.style.left = `${x}px`; pop.style.top = `${y}px`;
+    pop.style.left = `${x + scrollX}px`; pop.style.top = `${y + scrollY}px`;
   };
-  const show = async (el, sheet = false) => {
+  const show = async el => {
     const id = el.dataset.ygo;
-    if (!/^\d+$/.test(id || '')) return;
     current = el;
-    pop.classList.toggle('sheet', sheet);
-    pop.innerHTML = '<div class="cp-loading">Cargando…</div>';
+    pop.innerHTML = `${closeBtn}<div class="cp-loading">Cargando…</div>`;
     pop.hidden = false;
-    if (!sheet) place(el);
+    place(el);
     try {
       const c = await load(id);
       if (current !== el) return;
-      pop.innerHTML = html(c, sheet);
-      if (!sheet) { place(el); pop.querySelector('img')?.addEventListener('load', () => current === el && place(el), { once: true }); }
-    } catch { if (current === el) pop.hidden = true; }
+      pop.innerHTML = html(c);
+      place(el);
+      pop.querySelector('img')?.addEventListener('load', () => current === el && !pop.hidden && place(el), { once: true });
+      pop.querySelector('.cp-close')?.focus({ preventScroll: true });
+    } catch { if (current === el) { pop.innerHTML = `${closeBtn}<div class="cp-loading">No se pudo cargar la carta.</div>`; } }
   };
-  const hide = () => { clearTimeout(timer); clearTimeout(hideTimer); current = null; pop.hidden = true; pop.classList.remove('sheet'); };
-  // Se oculta con un pequeño margen para poder pasar el cursor de la carta a la vista previa (y bajar en el texto)
-  const hideSoon = () => { clearTimeout(timer); clearTimeout(hideTimer); hideTimer = setTimeout(hide, 280); };
+  const hide = () => { current = null; pop.hidden = true; pop.classList.remove('sheet'); };
 
-  // Ratón: al pasar el cursor. Cualquier movimiento fuera de la carta y de la vista previa la cierra, aunque la
-  // carta se haya vuelto a dibujar o quitado de la página (antes se quedaba pegada).
-  document.addEventListener('pointerover', e => {
-    if (e.pointerType !== 'mouse' || pop.classList.contains('sheet')) return;
-    if (pop.contains(e.target)) { clearTimeout(hideTimer); return; }
-    const el = e.target.closest?.('[data-ygo]');
-    if (!el) { if (current || timer) hideSoon(); return; }
-    clearTimeout(hideTimer);
-    if (el === current && !pop.hidden) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; show(el); }, 220);
-  });
-  document.addEventListener('pointerout', e => {
-    if (e.pointerType !== 'mouse' || pop.classList.contains('sheet')) return;
-    if (!e.relatedTarget) hideSoon();   // el cursor salió de la ventana
-  });
-  document.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && !pop.contains(e.target) && !pop.classList.contains('sheet')) hide(); }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
-  window.addEventListener('blur', hide);
-  // Toque largo (celular): hoja inferior con el botón para abrir la ficha
-  document.addEventListener('touchstart', e => {
-    const el = e.target.closest?.('[data-ygo]');
-    if (!el) return;
-    clearTimeout(pressTimer);
-    pressTimer = setTimeout(() => { suppressClick = true; navigator.vibrate?.(10); show(el, true); }, 450);
-  }, { passive: true });
-  ['touchend', 'touchmove', 'touchcancel'].forEach(t => document.addEventListener(t, () => clearTimeout(pressTimer), { passive: true }));
-  document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-ygo]') && pop.classList.contains('sheet')) e.preventDefault(); });
+  // Clic (o toque) en una carta: abre el detalle; la ✕, Esc, un clic fuera o cambiar de página lo cierran
   document.addEventListener('click', e => {
-    if (suppressClick) { suppressClick = false; if (e.target.closest('[data-ygo]')) { e.preventDefault(); e.stopPropagation(); return; } }
-    if (e.target.closest('[data-cp-close]') || (pop.classList.contains('sheet') && !pop.contains(e.target))) { hide(); return; }
-    if (e.target.closest('.card-pop a')) { hide(); return; }
-    const link = e.target.closest('[data-ygo-link]');
-    if (link && /^\d+$/.test(link.dataset.ygo || '')) { e.preventDefault(); hide(); go(`#/yugioh/carta/${link.dataset.ygo}`); }
+    if (pop.contains(e.target)) {
+      if (e.target.closest('[data-cp-close]')) { e.preventDefault(); hide(); }
+      else if (e.target.closest('a')) hide();
+      return;
+    }
+    const el = e.target.closest?.('[data-ygo]');
+    // Botones y enlaces dentro de la carta (−, +, lupa…) y los resultados del buscador siguen funcionando igual
+    const inner = e.target.closest('button, a, input, select, textarea, label');
+    if (el && /^\d+$/.test(el.dataset.ygo || '') && !el.closest('.gsearch') && (!inner || inner === el)) {
+      e.preventDefault(); e.stopPropagation();
+      if (current === el && !pop.hidden) hide(); else show(el);
+      return;
+    }
+    if (!pop.hidden) hide();
   }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) hide(); });
   window.addEventListener('hashchange', hide);
-  // El scroll de la página la cierra; el del texto dentro de la vista previa no
-  window.addEventListener('scroll', () => { if (!pop.classList.contains('sheet')) hide(); }, { passive: true });
 }
