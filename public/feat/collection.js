@@ -24,6 +24,7 @@ export async function viewCollection(c, params) {
   const total = ids.reduce((n, id) => n + cards[id].n, 0);
   const value = ids.reduce((n, id) => n + cards[id].n * (prices[id]?.market_price || 0), 0) * rate;
   ctx.$app.innerHTML = `
+    ${ctx.compNav('coleccion', 'yugioh')}
     <div class="page-head"><div><h1>📒 Mi colección de Yu-Gi-Oh!</h1>
       <p class="muted">Registra las cartas que tienes: en cada deck y en cada arquetipo verás solo lo que te falta y dónde comprarlo.</p></div></div>
     <div class="stat-tiles">
@@ -93,6 +94,7 @@ export function viewProbCalc(c) {
   ctx = c;
   const saved = JSON.parse(localStorage.getItem('probCalc') || 'null') || { N: 40, groups: [['Starters', 9, 1], ['Hand traps', 9, 1], ['Bricks', 3, 0]] };
   ctx.$app.innerHTML = `
+    ${ctx.compNav('probabilidad', 'yugioh')}
     <div class="page-head"><div><h1>🎲 Calculadora de probabilidades</h1>
       <p class="muted">Probabilidad exacta (hipergeométrica) de abrir lo que necesitas. Si tienes el deck guardado, en el deck encontrarás esta herramienta con tus cartas.</p></div></div>
     <section class="panel"><div class="calc-grid">

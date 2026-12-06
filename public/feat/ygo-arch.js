@@ -1,14 +1,27 @@
 // Yu-Gi-Oh!: tier list combinada (Omega + torneos oficiales) y ficha de cada arquetipo con su lista promedio,
 // proporciones de copias, costo en pesos, qué te falta según tu colección y dónde comprarlo en el mercado.
-import { archHref } from './ygo.js';
+import { archHref, artUrl } from './ygo.js';
 
 let ctx;
 const e = v => ctx.esc(v);
 const pctf = (n, d = 1) => (n == null ? '—' : `${Number(n).toFixed(d)}%`);
 const face = (id, img, name) => (id && img[id] ? `<img class="ygo-face" src="${e(img[id])}" alt="" loading="lazy" data-ygo="${e(id)}">`
   : `<span class="deck-ico fallback">${e(String(name || '?')[0])}</span>`);
+const TIER_DESC = { 0: 'Domina el formato', 1: 'Para ganar torneos', 2: 'Competitivo', 3: 'Rogue · puede sorprender' };
 const TIER_TXT = { 0: 'Tier 0', 1: 'Tier 1', 2: 'Tier 2', 3: 'Tier 3' };
 const ROLE = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
+
+// Tarjeta de un arquetipo con el arte de su carta principal de fondo
+const archTile = (a, img, big) => {
+  const art = artUrl(a.face);
+  const trend = a.omega?.trend;
+  return `<a class="arch-tile ${big ? 'big' : ''}" href="${archHref(a.name)}" title="${e(a.name)}">
+    <span class="at-art"${art ? ` style="background-image:url('${e(art)}')"` : ''}></span><span class="at-shade"></span>
+    <span class="at-power" title="Puntaje de poder">${a.power}</span>
+    ${trend != null && Math.abs(trend) >= 0.5 ? `<span class="at-trend ${trend > 0 ? 'up' : 'down'}" title="Cambio de uso en la ladder en 2 semanas">${trend > 0 ? '▲' : '▼'} ${Math.abs(trend).toFixed(1)}</span>` : ''}
+    <span class="at-info"><b>${e(a.name)}</b>
+      <small>${[a.omega ? `${pctf(a.omega.share)} ladder` : '', a.omega?.winrate != null ? `${pctf(a.omega.winrate)} WR` : '', a.events ? `${a.events.lists} tops` : ''].filter(Boolean).join(' · ')}</small></span></a>`;
+};
 
 export async function viewTierList(c) {
   ctx = c;
@@ -16,26 +29,24 @@ export async function viewTierList(c) {
   const tiers = [0, 1, 2, 3].map(t => ({ t, list: list.filter(a => a.tier === t) })).filter(g => g.list.length);
   const rest = list.filter(a => a.tier == null);
   ctx.$app.innerHTML = `
-    ${ctx.compNav('meta', 'yugioh')}
+    ${ctx.compNav('tier', 'yugioh')}
     <div class="page-head"><div><h1>⚡ Tier list de Yu-Gi-Oh!</h1>
-      <p class="muted">Combina la ladder TCG de YGO Omega (uso y win rate) con los resultados de torneos oficiales recientes (YGOPRODeck) · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div>
-      ${ctx.ygoSrcSwitch('tier')}</div>
-    <section class="panel">
-      ${tiers.map(g => `<div class="tier-row"><div class="tier-label t${g.t}">${g.t === 0 ? 'T0' : `T${g.t}`}</div><div class="tier-decks">${g.list.map(a => `
-        <a class="tier-deck" href="${archHref(a.name)}" title="${e(a.name)}">${face(a.face, img, a.name)}<b class="one-line">${e(a.name)}</b><small>Poder ${a.power}</small></a>`).join('')}</div></div>`).join('')}
-      ${rest.length ? `<p class="card-meta">Otros con resultados: ${rest.map(a => `<a href="${archHref(a.name)}">${e(a.name)}</a>`).join(', ')}.</p>` : ''}
-    </section>
+      <p class="muted">Formato TCG · combina la ladder de YGO Omega (uso y win rate) con los torneos oficiales recientes (YGOPRODeck) · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div></div>
+    <div class="tierboard">${tiers.map(g => `<section class="tier-band t${g.t}">
+      <header class="tb-head"><b>Tier ${g.t}</b><span>${TIER_DESC[g.t]}</span></header>
+      <div class="tb-decks ${g.t <= 1 ? 'big' : ''}">${g.list.map(a => archTile(a, img, g.t <= 1)).join('')}</div></section>`).join('')}
+      ${rest.length ? `<p class="tb-rest">También con resultados: ${rest.map(a => `<a href="${archHref(a.name)}">${e(a.name)}</a>`).join(' · ')}</p>` : ''}
+    </div>
     <section class="panel"><div class="panel-title"><h2>📊 Puntaje de poder</h2><span class="card-meta">De 0 a 100, contra el arquetipo más fuerte</span></div>
-      <div class="table-wrap"><table class="meta-table"><thead><tr><th>#</th><th>Arquetipo</th><th>Poder</th><th>Tier</th><th title="Puntos por resultados en torneos (lugar, tamaño y qué tan reciente)">Torneos</th><th title="Uso en la ladder de Omega">Ladder</th><th>Win rate</th><th>Tops</th></tr></thead>
-      <tbody>${list.map((a, i) => `<tr><td class="rank">${i + 1}</td><td><a class="deck-cell" href="${archHref(a.name)}">${face(a.face, img, a.name)}<b>${e(a.name)}</b></a></td>
-        <td class="share-cell"><span class="share-bar"><i style="width:${a.power}%"></i></span>${a.power}</td>
-        <td>${a.tier != null ? `<span class="tier t${a.tier || 1}">${TIER_TXT[a.tier]}</span>` : '—'}</td>
-        <td>${a.events ? `${a.events.lists} listas` : '—'}</td><td>${a.omega ? pctf(a.omega.share) : '—'}</td>
-        <td>${a.omega?.winrate != null ? pctf(a.omega.winrate) : '—'}</td><td>${a.events ? `${a.events.top4} top 4 · ${a.events.wins} 🏆` : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <div class="table-wrap"><table class="meta-table rtable"><thead><tr><th>#</th><th>Arquetipo</th><th>Poder</th><th>Tier</th><th title="Listas en el top de torneos oficiales recientes">Torneos</th><th title="Uso en la ladder de Omega">Ladder</th><th>Win rate</th><th>Tops</th></tr></thead>
+      <tbody>${list.map((a, i) => `<tr><td class="rank" data-label="#">${i + 1}</td><td class="rt-main"><a class="deck-cell" href="${archHref(a.name)}">${face(a.face, img, a.name)}<b>${e(a.name)}</b></a></td>
+        <td class="share-cell" data-label="Poder"><span class="share-bar"><i style="width:${a.power}%"></i></span>${a.power}</td>
+        <td data-label="Tier">${a.tier != null ? `<span class="tier t${a.tier}">${TIER_TXT[a.tier]}</span>` : '—'}</td>
+        <td data-label="Torneos">${a.events ? `${a.events.lists} listas` : '—'}</td><td data-label="Ladder">${a.omega ? pctf(a.omega.share) : '—'}</td>
+        <td data-label="Win rate">${a.omega?.winrate != null ? pctf(a.omega.winrate) : '—'}</td><td data-label="Tops">${a.events ? `${a.events.top4} top 4 · ${a.events.wins} 🏆` : '—'}</td></tr>`).join('')}</tbody></table></div>
       <details class="card-meta"><summary>¿Cómo se calcula?</summary><p>50 % resultados en torneos oficiales (1.º = 4 puntos, 2.º = 3, top 4 = 2.5, top 8 = 2, otro lugar = 1; los torneos grandes y recientes pesan más),
         30 % uso en la ladder TCG de YGO Omega y 20 % su win rate (46 % = 0, 54 % o más = 100). Tier 0: el primero si le saca 35 % al segundo y pasa de 85; Tier 1: 55 o más; Tier 2: 30; Tier 3: 15.</p></details>
     </section>`;
-  ctx.$app.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => ctx.go(`#/competitivo/yugioh?fuente=${b.dataset.src}`)));
 }
 
 const distTxt = c => {
@@ -56,10 +67,17 @@ export async function viewArchetype(c, name) {
   const section = (title, list, sec) => (list?.length ? `<div class="arch-sec"><h3>${title}</h3><ul class="arch-cards">${list.map(x => usageRow(x, sec)).join('')}</ul></div>` : '');
   const best = a.matchups.slice(0, 4), worst = a.matchups.slice(-4).reverse();
   ctx.$app.innerHTML = `
-    ${ctx.compNav('meta', 'yugioh')}
-    <p><a href="#/competitivo/yugioh?fuente=tier">← Tier list</a></p>
-    <div class="arch-head">${face(a.face, img, a.name)}<div><h1>${e(a.name)}</h1>
-      <p class="muted">#${a.rank} de ${a.total} · ${a.tier != null ? `<span class="tier t${a.tier || 1}">${TIER_TXT[a.tier]}</span>` : 'sin tier'} · poder <b>${a.power}</b> · datos del ${new Date(updated_at).toLocaleDateString('es-MX')}</p></div></div>
+    ${ctx.compNav('tier', 'yugioh')}
+    <header class="arch-hero">
+      <span class="ah-art"${artUrl(a.face) ? ` style="background-image:url('${e(artUrl(a.face))}')"` : ''}></span><span class="ah-shade"></span>
+      <div class="ah-content">
+        <a class="ah-back" href="#/competitivo/yugioh?fuente=tier">← Tier list</a>
+        <div class="ah-badges">${a.tier != null ? `<span class="tier t${a.tier}">${TIER_TXT[a.tier]}</span>` : '<span class="tier">Sin tier</span>'}<span class="ah-rank">#${a.rank} de ${a.total}</span></div>
+        <h1>${e(a.name)}</h1>
+        <p>Datos del ${new Date(updated_at).toLocaleDateString('es-MX', { dateStyle: 'long' })}</p>
+      </div>
+      <div class="ah-power" style="--p:${a.power}"><b>${a.power}</b><small>poder</small></div>
+    </header>
     <div class="stat-tiles">
       <div class="stat-tile"><span>Uso en la ladder (Omega)</span><b>${a.omega ? pctf(a.omega.share) : '—'}</b><small>${a.omega?.trend != null ? `${a.omega.trend > 0 ? '▲ +' : '▼ '}${a.omega.trend.toFixed(1)} en 2 semanas` : ''}</small></div>
       <div class="stat-tile"><span>Win rate esperado</span><b>${a.omega?.winrate != null ? pctf(a.omega.winrate) : '—'}</b><small>${a.omega?.first_wr != null ? `1.º ${pctf(a.omega.first_wr, 0)} · 2.º ${pctf(a.omega.second_wr, 0)}` : ''}</small></div>
@@ -76,7 +94,9 @@ export async function viewArchetype(c, name) {
         <button type="button" class="btn small" id="copyTxt">📋 Copiar en texto</button>
       </div>
       <div class="sug-list">${[['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']].map(([k, t]) => sug[k].length ? `<div><h3>${t} <small>${sug[k].reduce((n, x) => n + x.qty, 0)}</small></h3>
-        <ul>${sug[k].map(x => `<li data-ygo="${e(x.id)}" data-ygo-link><b>${x.qty}×</b> ${e(x.name)} ${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</li>`).join('')}</ul></div>` : '').join('')}</div>
+        <div class="vdeck">${sug[k].map(x => `<button type="button" class="vcard k-${e(x.kind || '')}" data-ygo="${e(x.id)}" title="${e(x.name)}">
+          ${img[x.id] ? `<img src="${e(img[x.id])}" alt="${e(x.name)}" loading="lazy">` : `<span class="vc-name">${e(x.name)}</span>`}
+          <span class="vc-qty">×${x.qty}</span>${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</button>`).join('')}</div></div>` : '').join('')}</div>
       <div id="needBox"></div>
     </section>
     <section class="panel"><div class="panel-title"><h2>🃏 Proporciones</h2><span class="card-meta">% de listas que juegan la carta y con cuántas copias</span></div>

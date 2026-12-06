@@ -27,8 +27,7 @@ export async function viewYgoEventsCalendar(c, params) {
   const byMonth = new Map();
   for (const ev of list) { const k = ev.date.slice(0, 7); if (!byMonth.has(k)) byMonth.set(k, []); byMonth.get(k).push(ev); }
   ctx.$app.innerHTML = `
-    ${ctx.compNav('torneos', 'yugioh')}
-    <nav class="sub-tabs" aria-label="Ver"><a class="active" href="#/competitivo/yugioh/eventos" aria-current="page">📅 Eventos en México</a><a href="#/torneos">⚔️ Torneos en la app</a></nav>
+    ${ctx.compNav('eventos', 'yugioh')}
     <div class="page-head"><div><h1>📅 Eventos de Yu-Gi-Oh!</h1>
       <p class="muted">OTS, torneos locales y regionales publicados por tiendas y organizadores. ¿Organizas uno? Publícalo para que lo vea la comunidad.</p></div>
       <div class="t-actions">${user ? '<button type="button" class="btn primary" id="newEv">＋ Publicar evento</button>' : '<a class="btn primary" href="#/login">Entra para publicar un evento</a>'}</div></div>
@@ -105,6 +104,7 @@ export async function viewCommunityDecks(c, params) {
   const q = params.get('q') || '';
   const { decks, weekly } = await ctx.api(`/api/community/decks?${new URLSearchParams({ game, sort, q })}`);
   ctx.$app.innerHTML = `
+    ${game === 'yugioh' ? ctx.compNav('comunidad', 'yugioh') : ''}
     <div class="page-head"><div><h1>🌐 Decks de la comunidad</h1><p class="muted">Decks públicos de los jugadores de Macai. Dale ♥ a los que te gusten y cópialos a tus decks para probarlos.</p></div>
       <div class="t-actions"><a class="btn" href="#/decks">📚 Mis decks</a></div></div>
     <form class="filters mini" id="cdF">

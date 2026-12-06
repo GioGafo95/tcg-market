@@ -7,6 +7,8 @@ const e = v => ctx.esc(v);
 const KIND_LABEL = { monster: 'Monstruo', spell: 'Mágica', trap: 'Trampa', extra: 'Extra Deck' };
 const ROLE = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
 const SEC = { main: 'Main', extra: 'Extra', side: 'Side' };
+// Arte de la carta sin marco (YGOPRODeck)
+export const artUrl = id => (/^\d+$/.test(String(id || '')) ? `https://images.ygoprodeck.com/images/cards_cropped/${id}.jpg` : '');
 export const archHref = name => `#/competitivo/yugioh/deck/${encodeURIComponent(name)}`;
 const pctf = (n, d = 0) => (n == null ? '—' : `${Number(n).toFixed(d)}%`);
 const changeBadge = v => (v == null ? '<small>sin historial aún</small>'
@@ -28,13 +30,13 @@ export async function viewYgoCard(c, id) {
   const owned = user ? await ctx.collection.qty(k.id) : 0;
 
   ctx.$app.innerHTML = `
-    ${ctx.compNav('', 'yugioh')}
+    ${ctx.compNav('carta', 'yugioh')}
     <p><a href="javascript:history.back()">← Volver</a></p>
-    <div class="ygo-card-page">
+    <div class="ygo-card-page fr-${e(k.frame || '')}${k.pendulum ? ' fr-pendulum' : ''}">
       <div class="ycp-img">${k.image ? `<img src="${e(k.image)}" alt="${e(k.name)}">` : `<div class="no-img">${e(k.name)}</div>`}</div>
       <div class="ycp-info">
         <h1>${e(k.name)} ${banBadge(k.limit)}</h1>
-        <p class="ycp-type">${e(k.type)}${k.archetype ? ` · Arquetipo <b>${e(k.archetype)}</b>` : ''}</p>
+        <p class="ycp-type"><span class="frame-chip fr-${e(k.frame || '')}">${e(k.frame_es || k.type)}</span> ${e(k.type)}${k.archetype ? ` · Arquetipo <b>${e(k.archetype)}</b>` : ''}</p>
         ${statLine ? `<p class="ycp-stats">${e(statLine)}</p>` : ''}
         <div class="ycp-desc">${e(k.desc).replace(/\n/g, '<br>')}</div>
         <p class="card-meta">${k.tcg_date ? `Salió en el TCG el ${new Date(k.tcg_date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}` : ''}
@@ -65,7 +67,7 @@ export async function viewYgoCard(c, id) {
       <div id="priceChartBox"></div></section>` : ''}
 
     ${m && (m.archetypes.length || usage) ? `<section class="panel"><div class="panel-title"><h2>🏆 Quién la juega</h2><span class="card-meta">Listas de torneos oficiales recientes (YGOPRODeck)</span></div>
-      ${m.sections.map(s => `<p class="card-meta">${SEC[s.section]} Deck: en el <b>${pctf(s.pct)}</b> de las listas, ×${s.avg} copias promedio, en ${s.archetypes} arquetipos${s.staple ? ' · <span class="badge staple">Staple</span>' : ''}</p>`).join('')}
+      ${m.sections.map(s => `<p class="card-meta">${SEC[s.section]} Deck: en el <b>${pctf(s.pct)}</b> de las listas, ×${s.avg} copias promedio${s.archetypes ? `, en ${s.archetypes} arquetipos` : ''}${s.staple ? ' · <span class="badge staple">Staple</span>' : ''}</p>`).join('')}
       ${m.archetypes.length ? `<div class="table-wrap"><table class="meta-table"><thead><tr><th>Arquetipo</th><th>Listas que la usan</th><th>Copias</th><th>Rol</th></tr></thead><tbody>
         ${m.archetypes.map(a => `<tr><td><a href="${archHref(a.name)}"><b>${e(a.name)}</b></a> <small class="muted">${a.lists} listas</small></td><td>${pctf(a.pct)}</td><td>×${a.avg} <small>(${SEC[a.section]})</small></td><td><span class="uc-role ${a.role} inline">${ROLE[a.role]}</span></td></tr>`).join('')}
       </tbody></table></div>` : ''}</section>` : ''}
@@ -98,7 +100,7 @@ export async function viewBanlist(c, params) {
   const kind = params.get('tipo') || '';
   const cards = d.cards.filter(x => (!q || x.name.toLowerCase().includes(q)) && (!kind || x.kind === kind));
   const group = lim => cards.filter(x => x.limit === lim);
-  const tile = x => `<div class="ban-card" data-ygo="${e(x.id)}" data-ygo-link tabindex="0">
+  const tile = x => `<div class="ban-card k-${e(x.kind || '')}" data-ygo="${e(x.id)}" data-ygo-link tabindex="0">
       ${x.image ? `<img src="${e(x.image)}" alt="" loading="lazy">` : `<span class="no-img">${e(x.name)}</span>`}
       <b class="one-line" title="${e(x.name)}">${e(x.name)}</b><small>${KIND_LABEL[x.kind] || ''}</small></div>`;
   ctx.$app.innerHTML = `

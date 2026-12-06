@@ -2736,3 +2736,132 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .find-table { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 12px 0; }
 .find-table input { margin-left: .4rem; min-width: 220px; }
 .pairings tr.found td { background: rgba(255,200,60,.35); }
+
+/* ==========================================================================
+   Yu-Gi-Oh!: navegación en 4 grupos, colores propios, tier list y arquetipos con arte
+   ========================================================================== */
+:root {
+  --yg-gold: #e2b850; --yg-gold-2: #b8862b; --yg-violet: #8a6fc4; --yg-crimson: #c2304a;
+  --fr-normal: #d8b75e; --fr-effect: #c8692c; --fr-ritual: #4f86c6; --fr-fusion: #8b55b0; --fr-synchro: #cfd3d8;
+  --fr-xyz: #2c2c34; --fr-link: #2369a8; --fr-spell: #1b937e; --fr-trap: #b0447a; --fr-token: #8d8d8d;
+}
+/* Grupos (Meta · Cartas · Jugar · Decks) y subpestañas */
+.comp-nav.ygo-groups a { font-size: 1rem; padding: .5rem 1.15rem; }
+.comp-sub { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; margin: -.4rem 0 1.4rem; padding-bottom: 2px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.comp-sub a { flex: none; position: relative; padding: .55rem .85rem; color: var(--text-soft); font-weight: 700; font-size: .9rem; white-space: nowrap; text-decoration: none; }
+.comp-sub a:hover { color: #fff; }
+.comp-sub a.active { color: var(--yg-gold); }
+.comp-sub a.active::after { content: ''; position: absolute; left: .6rem; right: .6rem; bottom: -3px; height: 3px; border-radius: 3px; background: var(--yg-gold); }
+.ygo-theme .comp-nav a.active { color: #241a05; background: linear-gradient(135deg, #ffe69a, var(--yg-gold) 50%, var(--yg-gold-2)); }
+.ygo-theme .game-switch a.active.yg { background: linear-gradient(135deg, #a98be6, var(--yg-violet)); }
+.ygo-theme .share-bar i { background: linear-gradient(90deg, var(--yg-violet), var(--yg-gold)); }
+@media (max-width: 700px) {
+  .comp-nav.ygo-groups { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 14px; }
+  .comp-nav.ygo-groups a { padding: .5rem .2rem; text-align: center; font-size: .85rem; border-radius: 10px; }
+  .comp-nav.ygo-groups a .ic { display: block; margin: 0 auto .1rem; width: 1.2em; height: 1.2em; }
+}
+
+/* Colores de tier: T0 carmesí · T1 oro · T2 plata · T3 bronce */
+.tier.t0, .ygo-theme .tier.t0 { color: #fff; background: linear-gradient(135deg, #e8566c, var(--yg-crimson)); }
+.tier.t1 { color: #3d2a00; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); }
+.tier.t2 { color: #2b3138; background: linear-gradient(135deg, #f4f6f8, #b9c1c9); }
+.tier.t3 { color: #fff; background: linear-gradient(135deg, #d29a6a, #9a5f34); }
+
+/* Tier list con arte */
+.tierboard { display: grid; gap: 1rem; margin-bottom: 1.4rem; }
+.tier-band { --tc: var(--yg-gold); border-radius: 18px; padding: .9rem; background: rgba(10,14,22,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), inset 4px 0 0 var(--tc); }
+.tier-band.t0 { --tc: var(--yg-crimson); background: linear-gradient(100deg, rgba(194,48,74,.22), rgba(10,14,22,.55) 45%); }
+.tier-band.t1 { --tc: var(--yg-gold); background: linear-gradient(100deg, rgba(226,184,80,.16), rgba(10,14,22,.55) 45%); }
+.tier-band.t2 { --tc: #b9c1c9; }
+.tier-band.t3 { --tc: #b47744; }
+.tb-head { display: flex; align-items: baseline; gap: .7rem; margin: 0 0 .7rem .3rem; }
+.tb-head b { font-family: var(--font-title); font-size: 1.35rem; color: var(--tc); letter-spacing: .04em; }
+.tb-head span { color: var(--text-soft); font-size: .9rem; }
+.tb-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .7rem; }
+.tb-decks.big { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.tb-rest { margin: 0; color: var(--text-soft); font-size: .9rem; }
+.tb-rest a { color: var(--yg-gold); }
+.arch-tile { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; color: #fff; text-decoration: none; isolation: isolate;
+  background: linear-gradient(135deg, #3b2f5c, #15121f); box-shadow: 0 6px 18px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.12); transition: transform .18s, box-shadow .18s; }
+.tb-decks:not(.big) .arch-tile { aspect-ratio: 16 / 10; }
+.arch-tile:hover, .arch-tile:focus-visible { transform: translateY(-3px); box-shadow: 0 10px 26px rgba(0,0,0,.45), inset 0 0 0 2px var(--tc, var(--yg-gold)); }
+.at-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 30%; transition: transform .4s; }
+.arch-tile:hover .at-art { transform: scale(1.06); }
+.at-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(5,6,12,.92) 100%); }
+.at-info { position: absolute; left: .8rem; right: .8rem; bottom: .65rem; display: grid; }
+.at-info b { font-family: var(--font-title); font-size: 1.1rem; line-height: 1.15; text-shadow: 0 2px 6px rgba(0,0,0,.8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-tile.big .at-info b { font-size: 1.3rem; }
+.at-info small { color: rgba(255,255,255,.8); font-size: .78rem; }
+.at-power { position: absolute; top: .55rem; left: .55rem; min-width: 2.6rem; text-align: center; padding: .12rem .45rem; border-radius: 999px; font-weight: 900; font-size: .85rem;
+  color: #241a05; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.at-trend { position: absolute; top: .55rem; right: .55rem; padding: .1rem .45rem; border-radius: 999px; font-weight: 800; font-size: .75rem; background: rgba(0,0,0,.55); }
+.at-trend.up { color: #7ee2a0; } .at-trend.down { color: #ff8a8a; }
+
+/* Cabecera del arquetipo */
+.arch-hero { position: relative; display: flex; align-items: flex-end; gap: 1rem; min-height: 240px; padding: 1.4rem 1.6rem; margin-bottom: 1.2rem; border-radius: 20px; overflow: hidden; isolation: isolate;
+  background: linear-gradient(135deg, #3b2f5c, #15121f); box-shadow: 0 10px 30px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.1); color: #fff; }
+.ah-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 28%; }
+.ah-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(5,6,12,.95) 0%, rgba(5,6,12,.75) 45%, rgba(5,6,12,.15) 100%), linear-gradient(0deg, rgba(5,6,12,.7), transparent 50%); }
+.ah-content { flex: 1; min-width: 0; }
+.ah-content h1 { margin: .3rem 0 .2rem; font-size: clamp(1.8rem, 4vw, 2.8rem); color: #fff; text-shadow: 0 3px 10px rgba(0,0,0,.6); }
+.ah-content p { margin: 0; color: rgba(255,255,255,.75); }
+.ah-back { position: absolute; top: 1rem; left: 1.6rem; color: rgba(255,255,255,.85); font-weight: 700; }
+.ah-badges { display: flex; gap: .5rem; align-items: center; }
+.ah-rank { color: rgba(255,255,255,.8); font-weight: 700; }
+.ah-power { flex: none; width: 104px; height: 104px; border-radius: 50%; display: grid; place-content: center; text-align: center;
+  background: radial-gradient(closest-side, rgba(12,12,20,.92) 78%, transparent 80% 100%), conic-gradient(var(--yg-gold) calc(var(--p) * 1%), rgba(255,255,255,.15) 0); }
+.ah-power b { font-size: 1.6rem; line-height: 1; color: var(--yg-gold); }
+.ah-power small { color: rgba(255,255,255,.7); font-size: .75rem; }
+@media (max-width: 700px) { .arch-hero { min-height: 200px; padding: 3rem 1rem 1rem; } .ah-back { left: 1rem; } .ah-power { width: 78px; height: 78px; } .ah-power b { font-size: 1.2rem; } }
+
+/* Lista como cuadrícula de cartas */
+.sug-list { display: block; }
+.sug-list > div + div { margin-top: 1rem; }
+.vdeck { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: .45rem; }
+.vcard { position: relative; padding: 0; border: 0; background: #241d33; border-radius: 6px; aspect-ratio: 59 / 86; overflow: hidden; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,.3), 0 0 0 2px var(--kc, transparent); transition: transform .15s; }
+.vcard:hover { transform: translateY(-2px) scale(1.03); z-index: 1; }
+.vcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vc-name { display: grid; place-items: center; height: 100%; padding: .3rem; color: #fff; font-size: .68rem; text-align: center; }
+.vc-qty { position: absolute; right: 3px; bottom: 3px; padding: 0 .35rem; border-radius: 6px; font-weight: 900; font-size: .78rem; color: #fff; background: rgba(0,0,0,.78); }
+.vcard .ban-badge { position: absolute; left: 3px; top: 3px; }
+
+/* Color por tipo de carta (marco) */
+.k-monster { --kc: var(--fr-effect); } .k-extra { --kc: var(--fr-fusion); } .k-spell { --kc: var(--fr-spell); } .k-trap { --kc: var(--fr-trap); }
+.ban-card { box-shadow: inset 0 -3px 0 var(--kc, transparent); }
+.frame-chip { display: inline-block; padding: .05rem .55rem; margin-right: .3rem; border-radius: 999px; font-size: .78rem; font-weight: 800; color: #fff; background: var(--fc, #777); vertical-align: middle; }
+.fr-normal { --fc: var(--fr-normal); } .fr-effect { --fc: var(--fr-effect); } .fr-ritual { --fc: var(--fr-ritual); } .fr-fusion { --fc: var(--fr-fusion); }
+.fr-synchro { --fc: var(--fr-synchro); } .fr-xyz { --fc: var(--fr-xyz); } .fr-link { --fc: var(--fr-link); } .fr-spell { --fc: var(--fr-spell); }
+.fr-trap { --fc: var(--fr-trap); } .fr-token { --fc: var(--fr-token); }
+.frame-chip.fr-synchro, .frame-chip.fr-normal { color: #2a2116; }
+.ygo-card-page .ycp-img img { box-shadow: 0 12px 30px rgba(0,0,0,.45), 0 0 0 3px var(--fc, transparent); }
+
+/* Tablas que en celular se vuelven tarjetas */
+@media (max-width: 700px) {
+  .rtable thead { display: none; }
+  .rtable, .rtable tbody { display: block; }
+  .rtable tr { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem .8rem; padding: .7rem .2rem; border-bottom: 1px solid rgba(0,0,0,.08); }
+  .rtable td { display: flex; justify-content: space-between; gap: .4rem; padding: 0; border: 0; font-size: .85rem; }
+  .rtable td[data-label]::before { content: attr(data-label); color: var(--ink-soft); font-weight: 700; }
+  .rtable td.rank { display: none; }
+  .rtable td.rt-main { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) { .rtable tr[hidden] { display: none; } }
+.deck-cell > .deck-ico.fallback { margin: 0; }
+@media (max-width: 700px) {
+  .meta-table.rtable td, .meta-table.rtable td:nth-child(n+6) { display: flex; max-width: none; }
+  .meta-table.rtable td.rank { display: none; }
+  .rtable .deck-cell { min-width: 0; }
+  .tb-decks { grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .tb-decks.big { grid-template-columns: 1fr; }
+  .tb-decks.big .arch-tile { aspect-ratio: 16 / 8; }
+  .tb-decks:not(.big) .arch-tile { aspect-ratio: 4 / 3; }
+  .tb-decks:not(.big) .at-info b { font-size: .92rem; }
+  .tb-decks:not(.big) .at-info small { display: none; }
+  .tier-band { padding: .7rem; }
+}
+/* Tier list de Omega (dentro de la ladder) con los mismos colores */
+.tier-label.t0 { color: #fff; background: linear-gradient(135deg, #e8566c, var(--yg-crimson)); }
+.tier-label.t1 { color: #3d2a00; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); }
+.tier-label.t2 { color: #2b3138; background: linear-gradient(135deg, #f4f6f8, #b9c1c9); }
+.tier-label.t3 { color: #fff; background: linear-gradient(135deg, #d29a6a, #9a5f34); }

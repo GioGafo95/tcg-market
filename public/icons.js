@@ -60,6 +60,14 @@ const P = {
   burst: '<path d="M12 3l1.6 5.4L19 6l-2.4 5.4L21 13l-5.4 1.6L17 20l-5-3-5 3 1.4-5.4L3 13l4.4-1.6L5 6l5.4 2.4z"/>',
   octopus: '<path d="M7 11a5 5 0 0 1 10 0c0 1.6-.6 2.8-1.6 3.6"/><path d="M8.6 14.6C7.6 13.8 7 12.6 7 11"/><path d="M8.6 14.6c-1 2-3 2.4-4.6 1.6 1.4-.2 2-1 2-2M10.5 15.5c-.3 2.4-1.6 4-3.5 4.5 1-1 1.2-2 1-3M13.5 15.5c.3 2.4 1.6 4 3.5 4.5-1-1-1.2-2-1-3M15.4 14.6c1 2 3 2.4 4.6 1.6-1.4-.2-2-1-2-2"/><circle cx="10" cy="10.5" r=".9" fill="currentColor"/><circle cx="14" cy="10.5" r=".9" fill="currentColor"/>',
   sliders: '<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>',
+  puzzle: '<path d="M5 8h3.5a2 2 0 1 1 4 0H16v3.5a2 2 0 1 1 0 4V19H5v-3.5a2 2 0 1 0 0-4z"/>',
+  cart: '<path d="M3.5 5h2.2l2 10h10l2-7H7"/><circle cx="9.5" cy="19" r="1.3"/><circle cx="16.5" cy="19" r="1.3"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.5-.9-1.5-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2.1 0 3 5.6 1.5 5.6 4.3 0 1.3-1.2 2.1-2.8 2.1-1.4 0-2.4-.6-2.9-1.5M12 6v1.8M12 16.3V18"/>',
+  download: '<path d="M12 4.5V16M7.5 11.5L12 16l4.5-4.5"/><path d="M4.5 15v4.5h15V15"/>',
+  refresh: '<path d="M19.5 9A8 8 0 0 0 5 7.5M4.5 15A8 8 0 0 0 19 16.5"/><path d="M19.5 4v5h-5M4.5 20v-5h5"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 10.5v6M14 10.5v6"/>',
   alarm: '<circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2.5 2M4.5 5.5l3-2M19.5 5.5l-3-2"/>',
 };
 
@@ -73,7 +81,9 @@ const MAP = {
   '💀': 'skull', '🤝': 'hands', '👑': 'crown', '⏸': 'pause', '🔔': 'bell', '🔕': 'bell-off', '⏱': 'hourglass',
   '⏰': 'alarm', '🖥': 'screen', '⛶': 'expand', '🛠': 'gear', '🔧': 'gear', '⚙': 'gear', '➕': 'plus', '🔒': 'lock',
   '🔗': 'link', '🔮': 'orb', '💪': 'flame', '🎯': 'target', '⚠': 'warning', '⛔': 'forbid', '↗': 'arrow-out',
-  '🏅': 'medal', '🧠': 'eye', '💥': 'burst', '🐙': 'octopus', '🐉': 'octopus',
+  '🏅': 'medal', '🧩': 'puzzle', '🛒': 'cart', '🖼': 'image', '💵': 'coin', '💰': 'coin', '📥': 'download', '💾': 'download',
+  '📤': 'upload', '🔄': 'refresh', '⭐': 'star', '🗑': 'trash', '🗺': 'pin', '📆': 'calendar', '🗓': 'calendar', '🔎': 'search',
+  '📈': 'chart', '🚫': 'forbid', '🎴': 'card', '🎉': 'sparkle', '🚀': 'bolt', '🧱': 'box', '📄': 'scroll', '🧠': 'eye', '💥': 'burst', '🐙': 'octopus', '🐉': 'octopus',
 };
 
 export function iconSVG(name, cls = '') {
