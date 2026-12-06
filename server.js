@@ -13,6 +13,8 @@ import { buildYgoSnapshot, ensureImages } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
+import { createYgo } from './ygo-routes.js';
+import { createUserData } from './user-routes.js';
 
 const fxInfo = fx => (fx ? { rate: Math.round(fx.rate * 10000) / 10000, date: fx.date, source: fx.source } : null);
 
@@ -439,6 +441,7 @@ app.post('/api/listings', requireAuth, async (req, res) => {
   if (!newPhotos.length && photosRequired(ref.market_price, data.price, req.fx)) throw new HttpError(400, photoRequiredMsg(data.kind));
   const photos = await storePhotos(newPhotos);
   const listing = await repo.createListing(req.user.id, { ...data, ...ref }, photos);
+  notifyWanters(listing, req.user).catch(err => console.error('avisos busco:', err.message));
   res.status(201).json({ listing: listingOut(listing, req.fx) });
 });
 
@@ -468,6 +471,8 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
   const status = ['sold', 'available'].includes(req.body.status) ? req.body.status : existing.status;
 
   const listing = await repo.updateListing(existing.id, { ...data, ...ref, status }, [...kept, ...added]);
+  // Si bajó de precio, avisar a quien la busca y ahora le alcanza
+  if (status === 'available' && Number(data.price) < Number(existing.price)) notifyWanters(listing, req.user, Number(existing.price)).catch(() => {});
   await Promise.all(removed.map(p => deleteFile(photoKey(p.filename))));
   res.json({ listing: listingOut(listing, req.fx) });
 });
@@ -772,6 +777,11 @@ app.put('/api/tournaments/:id/deck', requireAuth, async (req, res) => {
     const d = await repo.getDeck(str(String(req.body.deck_id), 40));
     if (!d || !sameId(d.user_id, req.user.id)) throw new HttpError(404, 'Ese deck no es tuyo.');
     if (d.game !== gameOf(t)) throw new HttpError(400, `Elige un deck de ${gameOf(t) === 'yugioh' ? 'Yu-Gi-Oh!' : 'Pokémon'}.`);
+    // Yu-Gi-Oh!: la lista debe respetar la banlist TCG vigente
+    if (d.game === 'yugioh') {
+      const s = deckSummary('yugioh', d.cards || [], { banlist: await ygo.banMap() });
+      if (s.banned.length) throw new HttpError(400, `Tu deck no respeta la banlist TCG: ${s.banned.join(', ')}. Corrígelo antes de registrarlo.`);
+    }
     deck = d.name;
   }
   await repo.setTournamentDeck(t.id, req.user.id, deck);
@@ -1030,9 +1040,9 @@ function validateDeck(body) {
 }
 
 // Deck con su resumen (total, si es legal, valor estimado en pesos con el tipo de cambio del día)
-function deckOut(d, fx, { withCards = true } = {}) {
+function deckOut(d, fx, { withCards = true, banlist = null } = {}) {
   if (!d) return d;
-  const summary = deckSummary(d.game, d.cards || []);
+  const summary = deckSummary(d.game, d.cards || [], { banlist: d.game === 'yugioh' ? banlist : null });
   const { cards, ...rest } = d;
   return {
     ...rest, ...(withCards ? { cards } : {}),
@@ -1056,7 +1066,8 @@ async function ownDeck(req, { allowAdmin = false } = {}) {
 
 app.get('/api/decks', requireAuth, async (req, res) => {
   const decks = await repo.listDecks(req.user.id);
-  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: false })) });
+  const banlist = decks.some(d => d.game === 'yugioh') ? await ygo.banMap() : null;
+  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: false, banlist })) });
 });
 
 app.post('/api/decks', requireAuth, async (req, res) => {
@@ -1065,7 +1076,7 @@ app.post('/api/decks', requireAuth, async (req, res) => {
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
   const d = await repo.createDeck(req.user.id, body);
-  res.status(201).json({ deck: deckOut(d, req.fx) });
+  res.status(201).json({ deck: deckOut(d, req.fx, { banlist: await ygo.banMap() }) });
 });
 
 // Datos de juego de cartas de Pokémon (tipo, fase, evolución, tipo de entrenador) para ordenar los decks.
@@ -1136,14 +1147,14 @@ app.get('/api/decks/:id', async (req, res) => {
   let { d, own } = await readableDeck(req);
   const fixed = await fillDeckCategories(d.game, d.cards.map(c => ({ ...c })));
   if (fixed) d = (await repo.updateDeck(d.id, { name: d.name, game: d.game, description: d.description, is_public: d.is_public, cards: fixed })) || d;
-  res.json({ deck: deckOut(d, req.fx), can_edit: own });
+  res.json({ deck: deckOut(d, req.fx, { banlist: d.game === 'yugioh' ? await ygo.banMap() : null }), can_edit: own });
 });
 
 app.put('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req);
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
-  res.json({ deck: deckOut(await repo.updateDeck(d.id, body), req.fx) });
+  res.json({ deck: deckOut(await repo.updateDeck(d.id, body), req.fx, { banlist: body.game === 'yugioh' ? await ygo.banMap() : null }) });
 });
 
 app.delete('/api/decks/:id', requireAuth, async (req, res) => {
@@ -1336,7 +1347,7 @@ app.get('/api/meta/decklist', async (req, res) => {
       await repo.putKV(key, d).catch(() => {});
     }
     res.set('Cache-Control', d.images_done ? 'public, max-age=86400' : 'no-store');
-    return res.json({ list: d.list.map(([n, name, cat, , img]) => [n, name, cat, img]), url: d.url || null });
+    return res.json({ list: d.list.map(([n, name, cat, id, img]) => [n, name, cat, img, id]), url: d.url || null });
   }
   const src = req.query.src === 'online' ? 'online' : 'official';
   const snap = await getMetaSnapshot().catch(() => null);
@@ -1687,6 +1698,27 @@ app.delete('/api/wants/:id', requireAuth, async (req, res) => {
   await repo.deleteWant(w.id);
   res.json({ ok: true });
 });
+
+// ---------- Datos personales: colección, avisos, reseñas ----------
+const userData = createUserData({ repo, HttpError, str, sameId, isAdmin });
+userData.mount(app, { requireAuth });
+
+// Aviso a quien busca esa carta (mismo juego y nombre) cuando alguien la publica o la baja de precio.
+// Si puso un precio máximo, solo si el precio le alcanza (y antes no le alcanzaba, cuando es una rebaja).
+async function notifyWanters(listing, seller, oldPrice = null) {
+  if (listing.kind === 'accessory') return;
+  const wants = (await repo.listWants({ status: 'open' })).filter(w => w.game === listing.game && normName(w.card_name) === normName(listing.card_name)
+    && !sameId(w.user_id, seller.id) && (!w.max_price || Number(listing.price) <= w.max_price) && fresh(w)
+    && (oldPrice == null || (w.max_price && oldPrice > w.max_price)));
+  for (const uid of new Set(wants.map(w => String(w.user_id)))) {
+    await userData.notify(uid, { kind: 'want', text: `${listing.card_name}, que buscas, ${oldPrice == null ? 'está en venta' : 'bajó de precio'}: $${Number(listing.price).toLocaleString('es-MX')} MXN con @${seller.username}`,
+      href: `#/carta/${listing.id}` });
+  }
+}
+
+// ---------- Yu-Gi-Oh!: banlist, fichas de carta, sets ----------
+const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot });
+ygo.mount(app);
 
 // ---------- Liga El Lobby ----------
 mountLeague(app, { repo, requireAuth, requireAdmin, HttpError, str, sameId, isAdmin, putPrivateFile, getPrivateFile, deletePrivateFile });

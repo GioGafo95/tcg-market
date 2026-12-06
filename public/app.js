@@ -8,6 +8,7 @@ import { installIconReplacer, iconSVG } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
 import { viewLeague } from './league.js';
 import { viewWanted } from './wanted.js';
+import { installCardPreview, banBadge } from './card-preview.js';
 
 mountCardBackground();
 installIconReplacer(document.body); // emojis de la interfaz → íconos grabados del tema
@@ -207,6 +208,33 @@ function toast(msg) {
 const go = (hash) => { location.hash = hash; };
 const formData = (form) => Object.fromEntries(new FormData(form).entries());
 
+// Abre un formulario de búsqueda de carta (vender / busco) ya con el juego y el nombre (enlaces desde la ficha de carta)
+function prefillLookup(params) {
+  const game = params.get('game'), q = params.get('name') || params.get('q');
+  if (!game && !q) return;
+  document.querySelector(`#gameTabs .tab[data-game="${game}"], #wGame .tab[data-game="${game}"]`)?.click();
+  const input = document.querySelector('#app input[name="card_name"]');
+  if (input && q) { input.value = q; document.querySelector('#lookup, #wLookup')?.click(); }
+}
+
+// Mi colección (Yu-Gi-Oh!): copias que tengo de cada carta, para saber qué me falta de un deck
+const collection = {
+  data: null,
+  async all(force = false) {
+    if (!currentUser) return {};
+    if (!this.data || force) this.data = (await api('/api/collection').catch(() => ({ cards: {} }))).cards || {};
+    return this.data;
+  },
+  async qty(id) { return (await this.all())[id]?.n || 0; },
+  async add(card, delta) {
+    const { n } = await api(`/api/collection/${encodeURIComponent(card.id)}`, { method: 'PUT', body: { delta, name: card.name, kind: card.kind } });
+    const all = await this.all();
+    if (n > 0) all[card.id] = { ...(all[card.id] || {}), n, name: card.name, kind: card.kind }; else delete all[card.id];
+    toast(delta > 0 ? `Agregada a tu colección (${n})` : `Quedan ${n} en tu colección`);
+    return n;
+  },
+};
+
 // ---------- Navegación ----------
 
 // Secciones principales: en computadora van en la barra superior; en celular, en la barra inferior
@@ -238,6 +266,10 @@ function renderNav() {
     <div class="nav-links">${links}</div>
     <div class="nav-right">
       ${u ? `${sellMenu('only-desktop')}
+        <div class="menu bell-menu">
+          <button type="button" class="bell-btn" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Avisos" id="bellBtn">🔔<span class="bell-n" hidden></span></button>
+          <div class="menu-pop right notif-pop" role="menu" id="notifPop"><div class="notif-empty">Cargando…</div></div>
+        </div>
         <div class="menu">
           <button type="button" class="account-btn" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Mi cuenta">
             <span class="avatar">${esc(initials(u))}</span><span class="account-name">${esc(u.first_name || u.username)}</span><span class="caret">▾</span>
@@ -272,6 +304,8 @@ function renderNav() {
     </div>
     ${tab(SECTIONS_NAV[2])}${tab(SECTIONS_NAV[3])}`;
 
+  document.getElementById('bellBtn')?.addEventListener('click', openNotifications);
+  refreshBell(true);
   document.getElementById('logout')?.addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' });
     currentUser = null; renderNav(); refreshMatchBanner(); toast('Sesión cerrada'); go('#/');
@@ -279,10 +313,29 @@ function renderNav() {
   markActiveNav();
 }
 
+// Avisos (alguien publicó una carta que busco, reseñas…): número de no leídos en la campana
+let bellAt = 0;
+async function refreshBell(force = false) {
+  if (!currentUser || (!force && Date.now() - bellAt < 60e3)) return;
+  bellAt = Date.now();
+  const r = await api('/api/notifications').catch(() => null);
+  const n = document.querySelector('.bell-n');
+  if (r && n) { n.hidden = !r.unread; n.textContent = r.unread > 9 ? '9+' : r.unread; }
+}
+async function openNotifications() {
+  const pop = document.getElementById('notifPop');
+  const r = await api('/api/notifications').catch(() => ({ items: [] }));
+  pop.innerHTML = r.items.length ? `<div class="menu-head"><b>Avisos</b></div>${r.items.slice(0, 20).map(x => `
+    <a role="menuitem" href="${esc(x.href || '#/')}" class="notif ${r.unread && x === r.items[0] ? '' : ''}"><span>${{ want: '🔎', review: '⭐', match: '⚔️' }[x.kind] || '🔔'}</span>
+      <div><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</small></div></a>`).join('')}`
+    : '<div class="notif-empty">No tienes avisos. Publica en <a href="#/busco/nueva">Busco</a> las cartas que necesitas y te avisaremos cuando alguien las venda.</div>';
+  if (r.unread) { api('/api/notifications/seen', { method: 'POST' }).catch(() => {}); document.querySelector('.bell-n').hidden = true; }
+}
+
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const first = location.hash.slice(2).split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'liga'].includes(first) ? 'competitivo' : first;
+  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'liga', 'yugioh', 'ranking'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -1096,7 +1149,7 @@ function renderAccessoryForm(l, id, fxInfo) {
   });
 }
 
-async function viewListingForm(id, kind = 'card') {
+async function viewListingForm(id, kind = 'card', params = null) {
   if (!requireLogin()) return;
   const [l, fxInfo] = await Promise.all([
     id ? api(`/api/listings/${id}`).then(r => r.listing)
@@ -1107,7 +1160,7 @@ async function viewListingForm(id, kind = 'card') {
   const othersListing = id && String(l.user_id) !== String(currentUser.id);
   if (othersListing && !currentUser.is_admin) { $app.innerHTML = '<div class="empty">Esta publicación no es tuya.</div>'; return; }
   if ((id ? l.kind : kind) === 'accessory') renderAccessoryForm(l, id, fxInfo);
-  else renderCardForm(l, id, fxInfo);
+  else { renderCardForm(l, id, fxInfo); if (!id && params) prefillLookup(params); }
   // Un administrador editando la publicación de otra persona: aviso arriba del formulario
   if (othersListing) $app.querySelector('.sell-main, .form-wide')?.insertAdjacentHTML('afterbegin',
     `<div class="admin-note">🛡 Estás editando como administrador la publicación de <b>@${esc(l.username)}</b>. Los cambios se guardan a su nombre. <a href="#/admin?tab=listings">Volver al panel</a></div>`);
@@ -2161,7 +2214,7 @@ function summaryBox(game, s, fx) {
 }
 
 async function viewDeck(id) {
-  const { deck: d, can_edit } = await api(`/api/decks/${id}`);
+  const [{ deck: d, can_edit }, viewBan] = await Promise.all([api(`/api/decks/${id}`), loadBanMap()]);
   const s = d.summary;
   const groups = deckGroups(d.game, d.cards);
   const flat = groups.flatMap(g => g.cards);
@@ -2185,11 +2238,14 @@ async function viewDeck(id) {
       ${groups.map(g => `
         <h2 class="deck-group">${esc(g.label)} <span class="muted">(${g.cards.reduce((n, c) => n + c.qty, 0)})</span>${g.key === 'trainer' ? trainerBreakdown(g.cards) : d.game === 'yugioh' ? ygoBreakdown(g.cards, g.key) : ''}</h2>
         <div class="deck-view-grid">${g.cards.map(c => `
-          <button type="button" class="deck-card" data-i="${flat.indexOf(c)}" title="${esc(c.name)}">
-            ${deckThumb(c)}<span class="qty">×${c.qty}</span>
+          <button type="button" class="deck-card" data-i="${flat.indexOf(c)}" title="${esc(c.name)}" ${d.game === 'yugioh' && ygoPasscode(c) ? `data-ygo="${ygoPasscode(c)}"` : ''}>
+            ${deckThumb(c)}<span class="qty">×${c.qty}</span>${d.game === 'yugioh' ? banBadge(banOf(viewBan, c), true) : ''}
             ${safeImg(c.image) ? '' : `<span class="deck-card-name">${esc(c.name)}</span>`}
           </button>`).join('')}</div>`).join('') || '<div class="empty">Este deck aún no tiene cartas.</div>'}
-    </div>`;
+    </div>
+    <div id="deckTools"></div>`;
+  // Herramientas (cargan aparte): qué me falta según mi colección y dónde comprarlo, probabilidades, imagen
+  if (d.cards.length) import('./feat/deck-tools.js').then(m => m.mountDeckTools(featCtx(), d, { can_edit })).catch(err => console.error(err));
 
   // Tocar una carta la abre en grande (solo las que tienen imagen)
   const withImg = flat.filter(c => safeImg(c.image));
@@ -2214,6 +2270,14 @@ async function viewDeck(id) {
   });
 }
 
+// Banlist TCG como mapa nombre → límite (se pide una vez por visita)
+let banCache = null;
+function loadBanMap() {
+  banCache ??= api('/api/ygo/banlist').then(r => Object.fromEntries(r.cards.map(c => [c.name.toLowerCase(), c.limit]))).catch(() => { banCache = null; return null; });
+  return banCache;
+}
+const banOf = (map, c) => map?.[String(c.name || '').toLowerCase()];
+
 async function viewDeckEditor(id) {
   if (!requireLogin()) return;
   const deck = id ? (await api(`/api/decks/${id}`)).deck : { name: '', game: 'pokemon', description: '', is_public: false, cards: [] };
@@ -2227,6 +2291,8 @@ async function viewDeckEditor(id) {
   const LIMIT = () => (game === 'pokemon' ? 4 : 3);
   const goal = () => (game === 'pokemon' ? 60 : 40);
   const back = id ? `#/decks/${id}` : '#/decks';
+  let banMap = null;
+  loadBanMap().then(m => { banMap = m; if (m && document.getElementById('db')) paint(); });
 
   // Diseño (como los constructores modernos): barra con nombre y acciones; el deck a la izquierda como cuadrícula
   // de cartas y el buscador a la derecha. Se arrastran cartas entre los dos. En el teléfono, pestañas Deck / Buscar.
@@ -2397,7 +2463,7 @@ async function viewDeckEditor(id) {
     : `<span class="db-noimg">${esc(c.name)}</span>`);
 
   function paint() {
-    const s = deckSummary(game, cards);
+    const s = deckSummary(game, cards, { banlist: game === 'yugioh' ? banMap : null });
     if (fx && s.value_usd) s.value_mxn = Math.round(s.value_usd * fx.rate * 100) / 100;
     $sum.innerHTML = summaryBox(game, s, fx);
     const main = game === 'pokemon' ? s.total : s.counts.main;
@@ -2409,8 +2475,8 @@ async function viewDeckEditor(id) {
       <div class="db-group" data-sec="${g.sec}">
         <h3>${esc(g.label)} <span>${g.items.reduce((n, [c]) => n + c.qty, 0)}</span>${g.key === 'trainer' ? trainerBreakdown(g.items.map(([c]) => c)) : game === 'yugioh' ? ygoBreakdown(g.items.map(([c]) => c), g.key) : ''}</h3>
         <div class="db-cards">${g.items.map(([c, i]) => view === 'grid' ? `
-          <div class="db-card" draggable="true" data-i="${i}" tabindex="0" title="${esc(c.name)}${c.set_code_short ? ` · ${esc(c.set_code_short)} ${esc(c.card_code || '')}` : ''}">
-            ${cardImg(c)}
+          <div class="db-card" draggable="true" data-i="${i}" tabindex="0" title="${esc(c.name)}${c.set_code_short ? ` · ${esc(c.set_code_short)} ${esc(c.card_code || '')}` : ''}" ${game === 'yugioh' && ygoPasscode(c) ? `data-ygo="${ygoPasscode(c)}"` : ''}>
+            ${cardImg(c)}${game === 'yugioh' ? banBadge(banOf(banMap, c), true) : ''}
             <b class="db-qty">${c.qty}</b>
             <div class="db-hover">
               <button type="button" data-act="dec" aria-label="Quitar una copia de ${esc(c.name)}">−</button>
@@ -2821,6 +2887,7 @@ function compNav(active, game) {
   const tabs = game === 'yugioh'
     ? [['meta', '#/competitivo/yugioh', '📊 Metajuego'], ['resultados', '#/competitivo/yugioh/torneos', '🏟️ Resultados'],
        ['enfrentamientos', '#/competitivo/yugioh/enfrentamientos', '⚔️ Enfrentamientos y techs'], ['cartas', '#/competitivo/cartas?juego=yugioh', '🃏 Cartas más usadas'],
+       ['banlist', '#/yugioh/banlist', '🚫 Banlist'], ['sets', '#/yugioh/sets', '📦 Sets'],
        ['torneos', '#/torneos', '📅 Torneos'], ['partidas', '#/partidas', '📝 Mis partidas']]
     : [['meta', '#/competitivo', '📊 Metajuego'], ['resultados', '#/competitivo/oficiales', '🏟️ Resultados'],
        ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Enfrentamientos y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas'],
@@ -3349,9 +3416,9 @@ async function viewYgoMatchups() {
     const R = esc(pick.name);
     box.innerHTML = `${list.length ? `<p class="tech-intro">Cartas que le bajan el % de victorias a <b>${R}</b> cuando se las juegas, de la que más a la que menos:</p>
       <div class="tech-grid">${list.map((t, i) => `<article class="tech-card">
-          <div class="tech-img">${cardImg(t.id, t.name)}<span class="tech-rank">${i + 1}</span></div>
+          <div class="tech-img" data-ygo="${esc(t.id)}">${cardImg(t.id, t.name)}<span class="tech-rank">${i + 1}</span></div>
           <div class="tech-body">
-            <div class="tech-top"><b>${esc(t.name)}</b><span class="tech-lift" title="Puntos de % de victorias que ganas contra ${R} cuando tienes esta carta">+${t.lift.toFixed(1)} pts</span></div>
+            <div class="tech-top"><a href="#/yugioh/carta/${esc(t.id)}"><b>${esc(t.name)}</b></a><span class="tech-lift" title="Puntos de % de victorias que ganas contra ${R} cuando tienes esta carta">+${t.lift.toFixed(1)} pts</span></div>
             <div class="tech-srcs">${t.kind ? `<span class="tech-kind">${esc(t.kind)}</span>` : ''}<span class="tech-src online">Omega · ${Number(t.games).toLocaleString('es-MX')} partidas</span></div>
             <div class="tech-why">${t.reasons?.length ? `<b>Por qué contra ${R}:</b><ul class="tech-reasons">${t.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
               : `<b>Por qué:</b> los resultados muestran que ${R} pierde más cuando el rival la tiene (revisa su texto).`}</div>
@@ -3364,8 +3431,8 @@ async function viewYgoMatchups() {
         <p class="card-meta">Muchos jugadores las usan contra ${R}, pero ${R} gana <b>más</b> cuando el rival las tiene. Piénsalo antes de meterlas en el side:</p>
         <ul>${avoid.map(c => `<li>${ygoFace(c.id, img, c.name)}<span class="one-line"><b>${esc(c.name)}</b><small>en el ${pct(c.rate, 0)} de sus partidas</small></span><b class="wr good">+${Math.abs(c.lift).toFixed(1)} pts para ${R}</b></li>`).join('')}</ul></div>` : ''}
       ${sample.length ? `<details class="tech-sample"><summary>📋 Lista de referencia de ${R} <small>(la más jugada en la ladder)</small></summary>
-        ${champListHTML(sample.map(([n, name, cat, id]) => [n, name, cat, img[id] || '']))}</details>` : ''}`;
-    box.querySelectorAll('.tech-img img, .tech-sample img').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.src, label: im.alt }], 0)));
+        ${champListHTML(sample.map(([n, name, cat, id]) => [n, name, cat, img[id] || '', id]))}</details>` : ''}`;
+    box.querySelectorAll('.tech-img img').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.src, label: im.alt }], 0)));
   };
   document.querySelector('.tech-rivals').addEventListener('click', e => {
     const b = e.target.closest('[data-vs]'); if (!b) return;
@@ -3514,9 +3581,9 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
     const cards = list.filter(x => x[2] === c);
     if (!cards.length) return '';
     return `<div class="ev-group"><h3>${label} <span>${cards.reduce((a, x) => a + x[0], 0)}</span></h3>
-      <div class="ev-cards">${cards.map(([n, name, , img]) => img
-        ? `<figure class="ev-cardimg" title="${n}× ${esc(name)}"><img src="${esc(img)}" alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
-        : `<figure class="ev-cardimg noimg" title="${n}× ${esc(name)}"><span>${esc(name)}</span><b>${n}</b></figure>`).join('')}</div></div>`;
+      <div class="ev-cards">${cards.map(([n, name, , img, id]) => { const y = id ? ` data-ygo="${esc(id)}" data-ygo-link` : ` title="${n}× ${esc(name)}"`; return img
+        ? `<figure class="ev-cardimg"${y}><img src="${esc(img)}" alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
+        : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span><b>${n}</b></figure>`; }).join('')}</div></div>`;
   }).join('')}</div>`;
 }
 
@@ -3668,8 +3735,8 @@ async function loadCards(game) {
 
 // Imagen de una carta de Yu-Gi-Oh! (guardada en nuestro almacenamiento) o una inicial si aún no está
 const ygoFace = (id, images, name = '?') => (id && images?.[id]
-  ? `<img class="ygo-face" src="${esc(images[id])}" alt="" loading="lazy">`
-  : `<span class="deck-ico fallback">${esc(String(name)[0] || '?')}</span>`);
+  ? `<img class="ygo-face" src="${esc(images[id])}" alt="" loading="lazy" data-ygo="${esc(id)}">`
+  : `<span class="deck-ico fallback" ${id ? `data-ygo="${esc(id)}"` : ''}>${esc(String(name)[0] || '?')}</span>`);
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
 async function viewYgoMeta(params) {
@@ -3854,7 +3921,7 @@ async function viewCardUsage(params) {
     </div>
     <div class="usage-grid">${list.map((c, i) => `
       <div class="usage-card" data-name="${esc(c.name.toLowerCase())}">
-        <button type="button" class="uc-img" ${image(c) && game === 'pokemon' ? `data-zoom="${esc(image(c).replace('/low.webp', '/high.webp'))}" data-label="${esc(c.name)}"` : ''}>
+        <button type="button" class="uc-img" ${image(c) && game === 'pokemon' ? `data-zoom="${esc(image(c).replace('/low.webp', '/high.webp'))}" data-label="${esc(c.name)}"` : ''} ${game === 'yugioh' && c.id ? `data-ygo="${esc(c.id)}" data-ygo-link` : ''}>
           ${image(c) ? `<img src="${esc(image(c))}" alt="${esc(c.name)}" loading="lazy">` : `<span class="no-img">${esc(c.name)}</span>`}
           <span class="uc-rank">${i + 1}</span>
           ${c.role ? `<span class="uc-role ${c.role}">${ROLE_LABEL[c.role]}</span>` : c.staple ? '<span class="uc-role staple">Staple</span>' : ''}
@@ -4400,6 +4467,10 @@ function requireLogin() {
   toast('Inicia sesión para continuar'); go('#/login'); return false;
 }
 
+// Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
+const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
+  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, GAME_LABEL, CONDITIONS, openLightbox: (...a) => openLightbox(...a) });
+
 // ---------- Router ----------
 
 let lastPath = null;
@@ -4414,6 +4485,7 @@ async function router() {
   if (!samePage) { window.scrollTo(0, 0); showLoading(); }
   markActiveNav();
   refreshMatchBanner();
+  refreshBell();
   try {
     await route(parts, params);
     if (samePage) requestAnimationFrame(() => window.scrollTo(0, keepY));
@@ -4444,7 +4516,7 @@ async function route(parts, params) {
       case 'registro': return viewRegister();
       case 'login': return viewLogin();
       case 'mis-cartas': return await viewMine(params);
-      case 'vender': return await viewListingForm();
+      case 'vender': return await viewListingForm(null, 'card', params);
       case 'vender-accesorio': return await viewListingForm(null, 'accessory');
       case 'accesorios': return await viewAccessories(params);
       case 'editar': return await viewListingForm(parts[1]);
@@ -4452,7 +4524,16 @@ async function route(parts, params) {
       case 'torneos': return parts[1] === 'nuevo' ? viewTournamentForm() : parts[1] === 'importar' ? viewTdfImport() : await viewTournaments();
       case 'torneo': return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
       case 'admin': return await viewAdmin(params);
-      case 'busco': return await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT }, params, parts[1]);
+      case 'busco': { const r = await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT }, params, parts[1]);
+        if (parts[1] === 'nueva') prefillLookup(params);
+        return r; }
+      case 'yugioh': {
+        const m = await import('./feat/ygo.js');
+        if (parts[1] === 'carta') return await m.viewYgoCard(featCtx(), parts[2]);
+        if (parts[1] === 'banlist') return await m.viewBanlist(featCtx(), params);
+        if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
+        break;
+      }
       case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
       case 'competitivo':
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);
@@ -4513,6 +4594,7 @@ function showInstallBanner() {
 (async () => {
   sessionStorage.removeItem('appRetry');   // la app cargó: se permite otro reintento si algún día falla
   ({ user: currentUser } = await api('/api/auth/me'));
+  installCardPreview({ api, esc, go, money });
   renderNav();
   window.addEventListener('hashchange', router);
   router();

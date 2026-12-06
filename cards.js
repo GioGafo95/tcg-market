@@ -235,8 +235,16 @@ async function searchYugioh(query, page) {
     const sets = (c.card_sets || []).filter(s => s.set_code.toUpperCase() === query.toUpperCase());
     return { results: (sets.length ? sets : [info]).map(s => mapYugioh(c, s)), has_more: false };
   }
-  const out = await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${encodeURIComponent(query)}` +
+  let out = await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${encodeURIComponent(query)}` +
     `&num=${YGO_CARDS_PER_PAGE}&offset=${(page - 1) * YGO_CARDS_PER_PAGE}`);
+  // Sin resultados en inglés: se busca por el nombre en español ("Mago Oscuro") y se traen esas cartas en inglés
+  // (el nombre en inglés es el que usan las tiendas, TCGplayer y los torneos)
+  if (!out.data?.length) {
+    const es = await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${encodeURIComponent(query)}&language=es` +
+      `&num=${YGO_CARDS_PER_PAGE}&offset=${(page - 1) * YGO_CARDS_PER_PAGE}`).catch(() => ({ data: [] }));
+    const ids = (es.data || []).map(c => c.id).filter(Boolean);
+    if (ids.length) out = { ...(await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?id=${ids.join(',')}`)), meta: es.meta };
+  }
   const results = [];
   const seen = new Set();
   for (const c of out.data || []) {
