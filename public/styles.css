@@ -2703,3 +2703,30 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .weekly-deck { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .weekly-deck h2 { margin: 4px 0; }
 @media (max-width: 600px) { .ygo-ev { flex-direction: column; } .ygo-ev-date { flex-direction: row; gap: 8px; align-items: baseline; padding: 6px 10px; } }
+
+/* ---------- Buscador global, ¿qué juegas?, reporte de resultados ---------- */
+.search-btn { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: inherit; border-radius: 999px; padding: .3rem .7rem; cursor: pointer; font: inherit; font-size: .9rem; }
+.search-btn:hover { background: rgba(255,255,255,.12); }
+.search-btn kbd, .gsearch kbd { font-size: .7rem; opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 0 .3rem; }
+.gsearch { position: fixed; inset: 0; z-index: 9000; background: rgba(5,8,15,.6); display: flex; justify-content: center; align-items: flex-start; padding: 10vh 12px 12px; backdrop-filter: blur(2px); }
+.gsearch[hidden] { display: none; }
+.gsearch-panel { width: min(640px, 100%); max-height: 75vh; display: flex; flex-direction: column; background: #fbf5e6; color: #2a2116; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.45); overflow: hidden; }
+.gsearch-in { display: flex; align-items: center; gap: .6rem; padding: .8rem 1rem; border-bottom: 1px solid rgba(0,0,0,.1); }
+.gsearch-in input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 1.05rem; outline: none; color: inherit; }
+.gsearch-res { overflow-y: auto; padding: .4rem; }
+.gsearch-res h4 { margin: .6rem .6rem .2rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; opacity: .6; }
+.gsearch-res a { display: flex; align-items: baseline; gap: .6rem; padding: .5rem .6rem; border-radius: 8px; color: inherit; text-decoration: none; }
+.gsearch-res a small { opacity: .65; margin-left: auto; text-align: right; }
+.gsearch-res a.sel, .gsearch-res a:hover { background: rgba(200,120,40,.16); }
+.gs-ic { width: 1.4rem; text-align: center; }
+.gs-wait { padding: .6rem; }
+.gsearch-foot { margin: 0; padding: .5rem 1rem; font-size: .75rem; opacity: .6; border-top: 1px solid rgba(0,0,0,.08); }
+@media (max-width: 700px) { .gsearch { padding-top: 12px; } .gsearch-foot { display: none; } .search-btn { border: 0; background: transparent; font-size: 1.15rem; padding: .35rem; } }
+.fav-ask { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 16px 0; }
+.fav-opts { display: flex; flex-wrap: wrap; gap: .4rem; }
+.self-report h3 { margin: 0 0 .4rem; }
+.rep { display: inline-block; font-size: .75rem; opacity: .75; }
+.rep.bad { color: #b3261e; opacity: 1; font-weight: 600; }
+.find-table { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 12px 0; }
+.find-table input { margin-left: .4rem; min-width: 220px; }
+.pairings tr.found td { background: rgba(255,200,60,.35); }

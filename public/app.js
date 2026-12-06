@@ -196,6 +196,8 @@ async function api(path, { method = 'GET', body } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  // Sin conexión, el service worker responde con la última copia guardada de los datos públicos
+  if (res.headers.get('X-From-Cache') && !api.offlineWarned) { api.offlineWarned = true; setTimeout(() => toast('Sin conexión: mostrando los últimos datos guardados'), 300); }
   return data;
 }
 
@@ -238,6 +240,21 @@ const collection = {
 // ---------- Navegación ----------
 
 // Secciones principales: en computadora van en la barra superior; en celular, en la barra inferior
+const GAMES_FAV = ['pokemon', 'yugioh', 'magic'];
+// Guarda el juego favorito: lo usan el catálogo, la sección Competitivo y el buscador
+function setFavGame(g) {
+  localStorage.setItem('favGame', g);
+  if (g === 'pokemon' || g === 'yugioh') localStorage.setItem('compGame', g);
+  sessionStorage.setItem('favApplied', '1');
+  renderNav();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fav]'); if (!b) return;
+  setFavGame(b.dataset.fav);
+  toast(b.dataset.fav === 'all' ? 'Listo: verás cartas de todos los juegos' : `Listo: te mostraremos primero ${GAME_LABEL[b.dataset.fav]}`);
+  if (location.hash.startsWith('#/perfil')) { b.parentElement.querySelectorAll('[data-fav]').forEach(x => x.classList.toggle('on', x === b)); return; }
+  go(GAMES_FAV.includes(b.dataset.fav) ? `#/?game=${b.dataset.fav}` : '#/');
+});
 const SECTIONS_NAV = [
   { key: '', href: '#/', icon: '🃏', label: 'Cartas' },
   { key: 'accesorios', href: '#/accesorios', icon: '🎒', label: 'Accesorios' },
@@ -261,10 +278,13 @@ const sellMenu = (cls = '') => `
 
 function renderNav() {
   const u = currentUser;
+  const compHref = localStorage.getItem('compGame') === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
+  SECTIONS_NAV.find(s => s.key === 'competitivo').href = compHref;
   const links = SECTIONS_NAV.map(s => `<a class="nav-link" data-sec="${s.key}" href="${s.href}">${s.label}</a>`).join('');
   $nav.innerHTML = `
     <div class="nav-links">${links}</div>
     <div class="nav-right">
+      <button type="button" class="search-btn" id="gsBtn" aria-label="Buscar (Ctrl+K)" title="Buscar (Ctrl+K)">🔍<span class="only-desktop">Buscar</span><kbd class="only-desktop">Ctrl K</kbd></button>
       ${u ? `${sellMenu('only-desktop')}
         <div class="menu bell-menu">
           <button type="button" class="bell-btn" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Avisos" id="bellBtn">🔔<span class="bell-n" hidden></span></button>
@@ -359,6 +379,13 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('.menu-pop a, .menu-pop button') || !e.target.closest('.menu')) closeMenus();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+// Buscador global: Ctrl/⌘+K en cualquier página, o "/" si no se está escribiendo en un campo
+const openGlobalSearch = () => import('./feat/search.js').then(m => m.openSearch(featCtx())).catch(err => console.error(err));
+document.addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); openGlobalSearch(); }
+});
+document.addEventListener('click', (e) => { if (e.target.closest('#gsBtn')) openGlobalSearch(); });
 window.addEventListener('hashchange', () => { closeMenus(); markActiveNav(); });
 
 function cardTile(l, { showSeller = true } = {}) {
@@ -507,6 +534,12 @@ function setupFilterPanel(f, facets, update) {
 }
 
 async function viewCatalog(params) {
+  // "¿Qué juegas?": la primera vez en la sesión, el catálogo abre filtrado en el juego favorito
+  const fav = localStorage.getItem('favGame') || '';
+  if (GAMES_FAV.includes(fav) && ![...params.keys()].length && !sessionStorage.getItem('favApplied')) {
+    sessionStorage.setItem('favApplied', '1');
+    return go(`#/?game=${fav}`);
+  }
   const f = Object.fromEntries(['q', 'sort', ...CATALOG_FILTERS].map(k => [k, params.get(k) || '']));
   const { game, q, sort } = f;
 
@@ -563,6 +596,8 @@ async function viewCatalog(params) {
         <div class="floaters" aria-hidden="true">${floaters}</div>
       </div>
     </section>
+    ${fav ? '' : `<div class="fav-ask panel" id="favAsk"><b>¿Qué juegas?</b><span class="muted">Así te mostramos primero lo tuyo (puedes cambiarlo en tu perfil).</span>
+      <div class="fav-opts">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic'], ['all', 'De todo']].map(([g, t]) => `<button type="button" class="chip" data-fav="${g}">${t}</button>`).join('')}</div></div>`}
     <div class="section-head" id="catalogo">
       <h2>Cartas en circulación</h2>
       <span class="muted">${listings.length} ${listings.length === 1 ? 'resultado' : 'resultados'}</span>
@@ -1440,6 +1475,11 @@ function viewProfile() {
       </form>
     </div>
     <div class="panel auth">
+      <h2>🎴 ¿Qué juegas?</h2>
+      <p class="muted">El catálogo, la sección Competitivo y el buscador te muestran primero este juego (se guarda en este dispositivo).</p>
+      <div class="fav-opts">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic'], ['all', 'De todo']].map(([g, t]) => `<button type="button" class="chip ${(localStorage.getItem('favGame') || 'all') === g ? 'on' : ''}" data-fav="${g}">${t}</button>`).join('')}</div>
+    </div>
+    <div class="panel auth">
       <h2>⚔ Torneos</h2>
       <p class="muted">Tus IDs de jugador solo los ven quienes organizan los torneos en los que te inscribes. <a href="#/torneos">Ir a torneos</a></p>
       ${pokemonIdForm(u.pokemon_id || '')}
@@ -1785,6 +1825,13 @@ async function viewTournament(id) {
 
     ${me.joined ? `
       ${me.match ? vsCard(me.match) : ''}
+      ${me.match && !me.match.bye && !me.match.result && me.self_report ? `<div class="panel self-report" id="selfReport">
+        <h3>Reporta tu resultado · Mesa ${me.match.table_no}</h3>
+        ${me.match.report?.conflict ? '<p class="error-msg">⚠️ Tu rival reportó algo distinto. Corrígelo aquí o avísale a quien organiza.</p>'
+          : me.match.report?.mine ? '<p class="muted">✔ Ya reportaste. Falta que tu rival lo confirme (puedes cambiarlo mientras tanto).</p>'
+          : me.match.report?.count ? '<p class="muted">🔔 Tu rival ya reportó: confirma el resultado.</p>' : '<p class="muted">Cuando los dos reporten lo mismo, el resultado se guarda solo.</p>'}
+        <div class="t-actions">${[['win', '🏆 Gané'], ['loss', 'Perdí'], ...(d.rules?.ties && !r_isTop(me.match.round) ? [['tie', 'Empate']] : []), ...(!r_isTop(me.match.round) ? [['dl', 'Doble derrota']] : [])]
+          .map(([k, t2]) => `<button type="button" class="btn ${k === 'win' ? 'primary' : ''}" data-report="${k}">${t2}</button>`).join('')}</div></div>` : ''}
       <div class="panel player-card">
         <div class="player-top">
           <div><h2>Tu torneo</h2><p class="streak-line"><b>Racha:</b> ${streakText(me)} ${pills(me.last)}</p></div>
@@ -1819,6 +1866,7 @@ async function viewTournament(id) {
 
     ${t.status === 'finished' ? standingsHTML : ''}
 
+    ${d.rounds.length && t.status === 'running' ? `<div class="find-table"><label>🔎 ¿Dónde me toca? <input type="search" id="findMe" placeholder="Escribe tu nombre o usuario…" autocomplete="off"></label><span id="findOut" class="muted"></span></div>` : ''}
     ${d.rounds.length ? [...d.rounds].reverse().map(r => `
       <div class="round-head"><h2>${esc(r.label || `Ronda ${r.round}`)}${multiCat ? ` · ${esc(r.category)}` : ''}${r.round === lastRound[r.category || ''] && t.status === 'running' ? ' <span class="badge t-running">en curso</span>' : ''}</h2>
         ${!isTdf && d.can_manage && !(r.round === t.current_round && t.status === 'running')
@@ -1827,7 +1875,7 @@ async function viewTournament(id) {
         <table class="mine pairings"><thead><tr><th>Mesa</th><th>Jugador 1</th><th></th><th>Jugador 2</th><th>Resultado</th></tr></thead>
         <tbody>${r.matches.map(m => `<tr class="${[m.player1, m.player2].some(isMe) ? 'mine-row' : ''}">
           <td>${m.table_no}</td><td>${nameOf(m.player1)}</td><td class="muted">vs</td>
-          <td>${m.bye ? '<span class="muted">— bye —</span>' : nameOf(m.player2)}</td><td>${resultCell(m, r.round)}</td></tr>`).join('')}</tbody></table>
+          <td>${m.bye ? '<span class="muted">— bye —</span>' : nameOf(m.player2)}</td><td>${resultCell(m, r.round)}${m.report ? ` <small class="rep ${m.report.conflict ? 'bad' : ''}">${m.report.conflict ? '⚠️ reportes distintos' : '1 de 2 reportó'}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       </div>`).join('') : ''}
 
     ${t.status !== 'finished' ? standingsHTML : ''}
@@ -1840,6 +1888,36 @@ async function viewTournament(id) {
     </div>` : '<p class="muted">Todavía no hay jugadores inscritos.</p>'}`;
 
   const reload = () => viewTournament(id);
+  // Reporte de resultado por el jugador
+  document.getElementById('selfReport')?.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-report]'); if (!b) return;
+    if (b.dataset.report !== 'win' && !confirm(`¿Confirmas: ${b.textContent.trim()}?`)) return;
+    try {
+      const r = await api(`/api/tournaments/${id}/report`, { method: 'POST', body: { outcome: b.dataset.report } });
+      toast({ confirmed: '✔ Resultado confirmado por los dos', waiting: 'Reportado: falta que tu rival confirme', conflict: '⚠️ No coincide con lo que reportó tu rival' }[r.status]);
+      reload();
+    } catch (err) { toast(err.message); }
+  });
+  // ¿Dónde me toca?: busca al jugador en la ronda en curso
+  const findMe = document.getElementById('findMe');
+  if (findMe) {
+    const cur = d.rounds.filter(r => r.round === t.current_round);
+    const norm2 = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    findMe.addEventListener('input', () => {
+      const q = norm2(findMe.value.trim());
+      $app.querySelectorAll('.pairings tr.found').forEach(tr => tr.classList.remove('found'));
+      if (q.length < 2) { document.getElementById('findOut').textContent = ''; return; }
+      const hits = [];
+      for (const r of cur) for (const m of r.matches) for (const [pl, vs] of [[m.player1, m.player2], [m.player2, m.player1]]) {
+        if (pl && norm2(`${pl.display_name} ${pl.username || ''}`).includes(q)) hits.push(m.bye ? `${pl.display_name}: bye` : `${pl.display_name}: mesa ${m.table_no} vs ${vs?.display_name || '—'}`);
+      }
+      document.getElementById('findOut').textContent = hits.slice(0, 3).join(' · ') || 'No encontrado en la ronda en curso';
+      const tables = new Set(cur.flatMap(r => r.matches.filter(m => [m.player1, m.player2].some(pl => pl && norm2(`${pl.display_name} ${pl.username || ''}`).includes(q))).map(m => m.table_no)));
+      const first = [...$app.querySelectorAll('.pairings')][0];
+      first?.querySelectorAll('tbody tr').forEach(tr => { if (tables.has(Number(tr.cells[0].textContent))) tr.classList.add('found'); });
+      first?.querySelector('tr.found')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+  }
   const act = (elId, fn) => document.getElementById(elId)?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
     try { await fn(); } catch (err) { document.getElementById('err').textContent = err.message; e.currentTarget.disabled = false; }

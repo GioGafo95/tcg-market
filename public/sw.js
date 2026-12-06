@@ -3,10 +3,13 @@
 //   despliegue; al llegar una versión nueva se borran las anteriores).
 // - Imágenes del sitio (/img/…): se muestran las guardadas y se actualizan en segundo plano.
 // - Páginas: siempre se piden a la red; sin conexión se muestra la última guardada o un aviso.
-// - La API (/api/…) y las fotos de usuarios nunca se guardan aquí: son datos personales o cambian a cada rato.
+// - La API (/api/…) y las fotos de usuarios no se guardan aquí (datos personales o que cambian a cada rato), salvo los
+//   datos públicos del metajuego, la banlist y los sets: red primero y, sin conexión, la última copia guardada.
 const SHELL = 'macai-shell-v1';
 const ASSETS = 'macai-assets-v1';
 const IMAGES = 'macai-img-v1';
+const META = 'macai-meta-v1';
+const PUBLIC_API = /^\/api\/(meta\/|ygo\/(banlist|sets|card\/\d+)|ranking(\?|$)|ygo-events$)/;
 const LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);   // en desarrollo no se guarda el front
 
 self.addEventListener('install', (e) => {
@@ -16,7 +19,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    const keep = new Set([SHELL, ASSETS, IMAGES]);
+    const keep = new Set([SHELL, ASSETS, IMAGES, META]);
     for (const k of await caches.keys()) if (!keep.has(k)) await caches.delete(k);
     await self.clients.claim();
   })());
@@ -32,6 +35,22 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;                       // imágenes de cartas, fuentes: el navegador
+  if (url.pathname.startsWith('/api/') && PUBLIC_API.test(url.pathname)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(META);
+      try {
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      } catch {
+        const hit = await cache.match(req);
+        if (!hit) throw new Error('offline');
+        const h = new Headers(hit.headers); h.set('X-From-Cache', '1');
+        return new Response(hit.body, { status: hit.status, headers: h });
+      }
+    })());
+    return;
+  }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
 
   // Páginas (navegación): red primero; sin conexión, la última guardada o el aviso

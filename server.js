@@ -688,16 +688,23 @@ app.get('/api/tournaments/:id', async (req, res) => {
   const alias = L.tdf ? new Map(players.map((p, i) => [String(p.user_id), `j${i + 1}`])) : null;
   const pub = id => (alias ? alias.get(String(id)) ?? null : id);
   const byId = new Map(players.map(p => [String(p.user_id), { ...lite(p), user_id: pub(p.user_id) }]));
+  const key = req.user ? playerKey(L, req.user) : null;
+  const reports = L.tdf || t.status !== 'running' ? {} : await getReports(t.id);
+  const reportOf = (round, table) => {
+    const r = reports[`${round}|${table}`]; if (!r) return null;
+    const vals = Object.values(r);
+    return { count: vals.length, conflict: vals.length > 1 && vals[0] !== vals[1], mine: key != null ? r[String(key)] || null : null };
+  };
   const rounds = new Map();
   for (const m of matches) {
     const k = `${m.category || ''}|${m.round}`;
     if (!rounds.has(k)) rounds.set(k, { round: m.round, category: m.category || null, topcut: !!m.topcut, matches: [] });
     rounds.get(k).matches.push({
       table_no: m.table_no, result: m.result, bye: m.player2_id == null,
+      ...(manage && !m.result && m.round === t.current_round ? { report: reportOf(m.round, m.table_no) } : {}),
       player1: byId.get(String(m.player1_id)) || null, player2: m.player2_id == null ? null : byId.get(String(m.player2_id)) || null,
     });
   }
-  const key = req.user ? playerKey(L, req.user) : null;
   const joined = key != null && players.some(p => sameId(p.user_id, key));
   const { tdf_data, ...tournament } = t;
   const struct = L.tdf ? null : structureOf(t, players);
@@ -714,7 +721,8 @@ app.get('/api/tournaments/:id', async (req, res) => {
     rounds: [...rounds.values()].map(r => ({ ...r, label: roundLabel(r.round, r.topcut, r.matches.length) })),
     round_complete: matches.filter(m => m.round === t.current_round).every(m => m.result),
     me: joined ? { joined, key: pub(key), deck: players.find(p => sameId(p.user_id, key))?.deck || '',
-                   match: hideOpponentId(L, currentMatch(L, key)), ...streaks(resultsIn(matches, key)) }
+                   match: (cm => cm && { ...cm, report: reportOf(cm.round, cm.table_no) })(hideOpponentId(L, currentMatch(L, key))),
+                   self_report: !L.tdf && t.config?.self_report !== false, ...streaks(resultsIn(matches, key)) }
                : { joined: false },
   });
 });
@@ -895,6 +903,41 @@ app.put('/api/tournaments/:id/matches/:round/:table', requireAuth, async (req, r
   if (m.topcut && matches.some(x => x.topcut && x.round > round)) throw new HttpError(400, 'Ya se emparejó la siguiente ronda del top cut: deshazla antes de corregir este resultado.');
   await repo.setMatchResult(t.id, round, table, result);
   res.json({ ok: true });
+});
+
+// Los jugadores reportan su propio resultado; cuando los dos coinciden se guarda solo. Si no coinciden, decide quien organiza.
+// { "<ronda>|<mesa>": { [userId]: 'p1' | 'p2' | 'tie' | 'dl' } }
+const reportsKey = id => `t-reports-${id}`;
+const getReports = async id => (await repo.getKV(reportsKey(id)).catch(() => null)) || {};
+app.post('/api/tournaments/:id/report', requireAuth, async (req, res) => {
+  const L = await loadTournament(req.params.id);
+  const { t, matches } = L;
+  if (L.tdf) throw new HttpError(400, 'Este torneo viene de TOM: los resultados los captura quien organiza.');
+  if (t.status !== 'running') throw new HttpError(400, 'El torneo no está en curso.');
+  if (t.config?.self_report === false) throw new HttpError(400, 'En este torneo los resultados los captura quien organiza.');
+  const key = playerKey(L, req.user);
+  const m = matches.find(x => x.round === t.current_round && (sameId(x.player1_id, key) || sameId(x.player2_id, key)));
+  if (!m || m.player2_id == null) throw new HttpError(400, 'No tienes partida que reportar en esta ronda.');
+  if (m.result) throw new HttpError(400, 'Esta partida ya tiene resultado. Si está mal, avísale a quien organiza.');
+  const iAmP1 = sameId(m.player1_id, key);
+  const ties = RULESET[gameOf(t)].ties && !m.topcut;
+  const map = { win: iAmP1 ? 'p1' : 'p2', loss: iAmP1 ? 'p2' : 'p1', ...(ties ? { tie: 'tie' } : {}), ...(m.topcut ? {} : { dl: 'dl' }) };
+  const result = map[req.body.outcome];
+  if (!result) throw new HttpError(400, 'Resultado no válido para esta partida.');
+  const all = await getReports(t.id);
+  for (const k of Object.keys(all)) if (Number(k.split('|')[0]) < t.current_round) delete all[k];   // rondas viejas
+  const mk = `${m.round}|${m.table_no}`;
+  all[mk] = { ...(all[mk] || {}), [String(key)]: result };
+  const other = String(iAmP1 ? m.player2_id : m.player1_id);
+  let status = 'waiting';
+  if (all[mk][other]) {
+    if (all[mk][other] === result) { await repo.setMatchResult(t.id, m.round, m.table_no, result); delete all[mk]; status = 'confirmed'; }
+    else status = 'conflict';
+  }
+  await repo.putKV(reportsKey(t.id), all);
+  if (status === 'waiting' && !L.tdf) userData.notify(other, { kind: 'tournament', text: `Tu rival reportó el resultado de la mesa ${m.table_no} en ${t.name}. Confírmalo.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  if (status === 'conflict') userData.notify(t.organizer_id, { kind: 'tournament', text: `Mesa ${m.table_no} de ${t.name}: los jugadores reportaron resultados distintos.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  res.json({ status });
 });
 
 // Editar datos y configuración del torneo (nombre, fecha, juego, rondas, top cut, registro…)
