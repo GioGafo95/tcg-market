@@ -1221,6 +1221,8 @@ function rebuildYgo(cur) {
           while (i < fresh.length) { const [id, d] = fresh[i++]; if (await repo.putKV(`ygo-deck-${id}`, { ...d, updated_at: snap.updated_at }).then(() => true, () => false)) stored.add(id); }
         }));
         snap._stored = [...stored].slice(-800);
+        // Un registro de DynamoDB admite 400 KB: si se acerca, se quitan los arquetipos con menos listas
+        while (JSON.stringify(snap).length > 360000 && snap.cards?.archetypes?.length > 8) snap.cards.archetypes = snap.cards.archetypes.slice(0, -1);
         await repo.putKV(YGO_KEY, snap);
         if (_techs) await repo.putKV(YGO_TECHS_KEY, { ..._techs, updated_at: snap.updated_at });
         return snap;
@@ -1697,6 +1699,22 @@ app.delete('/api/wants/:id', requireAuth, async (req, res) => {
   const w = await ownWant(req);
   await repo.deleteWant(w.id);
   res.json({ ok: true });
+});
+
+// Imágenes de cartas desde nuestro dominio (para dibujar la imagen de un deck en un canvas sin que el navegador
+// lo bloquee por ser de otro origen). Solo bancos de imágenes de cartas conocidos y hasta 3 MB.
+const IMG_HOSTS = ['images.ygoprodeck.com', 'assets.tcgdex.net', 'images.pokemontcg.io', 'limitlesstcg.nyc3.cdn.digitaloceanspaces.com', 'cards.scryfall.io'];
+app.get('/api/img', async (req, res) => {
+  let u;
+  try { u = new URL(String(req.query.u || '')); } catch { throw new HttpError(400, 'Imagen no válida.'); }
+  if (u.protocol !== 'https:' || !IMG_HOSTS.includes(u.hostname)) throw new HttpError(400, 'Imagen no permitida.');
+  const r = await fetch(u, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const type = r?.headers.get('content-type') || '';
+  if (!r?.ok || !type.startsWith('image/')) throw new HttpError(404, 'Imagen no disponible.');
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 3 * 1024 * 1024) throw new HttpError(413, 'Imagen demasiado grande.');
+  res.set({ 'Content-Type': type, 'Cache-Control': 'public, max-age=604800' });
+  res.send(buf);
 });
 
 // ---------- Datos personales: colección, avisos, reseñas ----------

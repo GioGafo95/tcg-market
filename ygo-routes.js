@@ -3,6 +3,7 @@
 import { fetchBanlist, diffBanlist, banlistByName, fetchCardDetail, searchLite, fetchSets, fetchSetCards, rarityStats, LIMIT_LABEL } from './ygo-data.js';
 import { cacheRefImage } from './cards.js';
 import { ensureImages } from './ygo-meta.js';
+import { buildArchetypes, archetypeDetail } from './ygo-power.js';
 
 const BAN_KEY = 'ygo-banlist-v1';
 const BAN_TTL = 12 * 3600e3;
@@ -149,6 +150,56 @@ export function createYgo(ctx) {
       if (!results) throw new HttpError(502, 'No se pudo consultar YGOPRODeck ahora.');
       res.set('Cache-Control', 'public, max-age=3600');
       res.json({ results });
+    });
+
+    // Tier list combinada (Omega + torneos) y ficha de cada arquetipo
+    app.get('/api/meta/yugioh/archetypes', async (_req, res) => {
+      const snap = await ctx.getYgoSnapshot().catch(() => null);
+      if (!snap) throw new HttpError(502, 'Aún no hay datos de Yu-Gi-Oh!. Intenta en unos minutos.');
+      const list = buildArchetypes(snap);
+      const img = snap.images || {};
+      res.set('Cache-Control', 'public, max-age=300');
+      res.json({ updated_at: snap.updated_at, list, images: Object.fromEntries(list.filter(a => img[a.face]).map(a => [a.face, img[a.face]])) });
+    });
+    app.get('/api/meta/yugioh/archetype', async (req, res) => {
+      const name = String(req.query.name || '').slice(0, 80);
+      const [snap, techs] = await Promise.all([ctx.getYgoSnapshot().catch(() => null), repo.getKV('ygo-techs-v1').catch(() => null)]);
+      if (!snap) throw new HttpError(502, 'Aún no hay datos de Yu-Gi-Oh!. Intenta en unos minutos.');
+      const a = archetypeDetail(snap, techs, name);
+      if (!a) throw new HttpError(404, 'Ese arquetipo no aparece en el metajuego reciente.');
+      // La lista sugerida respeta la banlist vigente (sin prohibidas; limitadas y semilimitadas con su máximo)
+      const bl = await getBanlist().catch(() => null);
+      if (bl && a.suggested) for (const k of ['main', 'extra', 'side']) {
+        a.suggested[k] = a.suggested[k].map(c => ({ ...c, qty: Math.min(c.qty, limitFor(bl, c.id, c.name)), limit: limitFor(bl, c.id, c.name) })).filter(c => c.qty > 0);
+      }
+      const img = { ...(techs?.images || {}), ...(snap.images || {}) };
+      const ids = new Set([a.face, ...(a.cards ? [...a.cards.main, ...a.cards.extra, ...a.cards.side].map(c => c.id) : []),
+        ...a.techs_against.map(t => t.id), ...a.tops.map(t => String(t.cover)), ...(a.reference || []).map(x => x[3])]);
+      const sug = a.suggested;
+      const usd = sug ? Math.round([...sug.main, ...sug.extra].reduce((n, c) => n + c.qty * (c.price || 0), 0) * 100) / 100 : 0;
+      res.set('Cache-Control', 'public, max-age=300');
+      res.json({ updated_at: snap.updated_at, archetype: a, cost: { usd, mxn: toMxn(usd, req.fx) }, fx: fxInfo(req.fx),
+        images: Object.fromEntries([...ids].filter(id => img[id]).map(id => [id, img[id]])) });
+    });
+
+    // Qué cartas de una lista están en venta en el mercado (para "comprar lo que me falta"): por nombre, las
+    // publicaciones disponibles de la más barata a la más cara (máx. 4 por carta)
+    app.post('/api/market/availability', async (req, res) => {
+      const game = ['pokemon', 'yugioh', 'magic'].includes(req.body.game) ? req.body.game : 'yugioh';
+      const names = [...new Set((Array.isArray(req.body.names) ? req.body.names : []).slice(0, 120).map(n => normName(String(n || '').slice(0, 120))).filter(Boolean))];
+      const want = new Set(names);
+      const all = (await repo.listListings({ onlyAvailable: true, kind: 'card' })).filter(l => l.game === game && !l.seller_blocked && want.has(normName(l.card_name))
+        && !(req.user && String(l.user_id) === String(req.user.id)));
+      const out = {};
+      for (const l of all.sort((a, b) => a.price - b.price)) {
+        const k = normName(l.card_name);
+        (out[k] ??= []);
+        if (out[k].length < 4) out[k].push({ id: l.id, card_name: l.card_name, set_name: l.set_name, card_code: l.card_code, rarity: l.rarity, condition: l.condition,
+          price: l.price, quantity: l.quantity, user_id: l.user_id, username: l.username, display_name: l.display_name, location: l.location || '',
+          ...(req.user ? { contact: l.contact || '' } : {}) });
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ listings: out, logged_in: !!req.user });
     });
 
     // Sets del TCG (del más nuevo al más viejo)

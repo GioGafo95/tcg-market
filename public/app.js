@@ -3740,7 +3740,7 @@ const ygoFace = (id, images, name = '?') => (id && images?.[id]
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
 async function viewYgoMeta(params) {
-  const src = params.get('fuente') === 'torneos' ? 'torneos' : 'ladder';
+  const src = (params.get('fuente') || localStorage.getItem('ygoSrc')) === 'torneos' ? 'torneos' : 'ladder';
   const m = await loadYgo();
   const img = m.images || {};
   const L = m.omega_ladder || { decks: [] }, D = m.omega_daily || { decks: [], list: [] }, T = m.tournaments || { decks: [], list: [] };
@@ -3768,7 +3768,7 @@ async function viewYgoMeta(params) {
         <div class="table-wrap"><table class="meta-table"><thead><tr><th>#</th><th>Arquetipo</th><th>Uso</th><th title="Cambio de uso: últimas 2 semanas contra las 2 anteriores">Tendencia</th><th>Tier</th>
           <th title="Win rate esperado (intervalo 95 %)">Win rate</th><th title="Juego 1 yendo primero / segundo">1.º / 2.º</th><th>Partidas</th></tr></thead>
         <tbody>${decks.map((d, i) => `<tr data-name="${esc(d.name.toLowerCase())}" ${i >= RANK_VISIBLE ? 'class="rank-more" hidden' : ''}><td class="rank">${i + 1}</td>
-          <td><div class="deck-cell">${ygoFace(d.face, img, d.name)}<b>${esc(d.name)}</b></div></td>
+          <td><a class="deck-cell" href="#/competitivo/yugioh/deck/${encodeURIComponent(d.name)}">${ygoFace(d.face, img, d.name)}<b>${esc(d.name)}</b></a></td>
           <td class="share-cell"><span class="share-bar"><i style="width:${Math.min(100, d.share * 100 / Math.max(1, decks[0].share))}%"></i></span>${pct(d.share)}</td>
           <td>${trendBadge(d.trend)}</td>
           <td>${tierBadge(d.tier)}</td>
@@ -3806,7 +3806,7 @@ async function viewYgoMeta(params) {
         <div class="table-wrap"><table class="meta-table"><thead><tr><th>#</th><th>Arquetipo</th><th>Uso</th>
           ${src === 'diarios' ? '<th>Win rate</th><th>Top 4</th><th>🏆</th>' : '<th title="Listas recientes contra las anteriores">Tendencia</th><th>Top 4</th><th>🏆</th>'}</tr></thead>
         <tbody>${decks.slice(0, 40).map((d, i) => `<tr data-name="${esc(d.name.toLowerCase())}"><td class="rank">${i + 1}</td>
-          <td><div class="deck-cell">${ygoFace(d.face || d.cover, img, d.name)}<b>${esc(d.name)}</b></div></td>
+          <td><a class="deck-cell" href="#/competitivo/yugioh/deck/${encodeURIComponent(d.name)}">${ygoFace(d.face || d.cover, img, d.name)}<b>${esc(d.name)}</b></a></td>
           <td class="share-cell"><span class="share-bar"><i style="width:${Math.min(100, d.share * 100 / Math.max(1, decks[0].share))}%"></i></span>${pct(d.share)}<small> · ${d.players ?? d.lists}</small></td>
           ${src === 'diarios' ? `<td>${d.winrate != null ? pct(d.winrate) : '—'}</td>` : `<td>${trendBadge(d.trend)}</td>`}
           <td>${d.top4 || 0}</td><td>${d.wins1st ?? d.wins ?? 0}</td></tr>`).join('')}</tbody></table></div>
@@ -3819,7 +3819,7 @@ async function viewYgoMeta(params) {
     <div class="page-head">
       <div><h1>⚡ Metajuego de Yu-Gi-Oh!</h1>
         <p class="muted">Formato TCG · actualizado ${new Date(m.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}${m.partial || m.stale ? ' · <span class="warn-text">algunos datos no se pudieron actualizar</span>' : ''}</p></div>
-      <div class="segmented dark" id="srcSel">${[['ladder', 'Omega ladder'], ['torneos', 'Torneos oficiales']].map(([k, t]) => `<button type="button" class="${src === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}</div>
+      ${ygoSrcSwitch(src)}
     </div>
     ${body}`;
   document.getElementById('srcSel').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) go(`#/competitivo/yugioh?fuente=${b.dataset.src}`); });
@@ -4469,7 +4469,24 @@ function requireLogin() {
 
 // Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
 const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
-  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, GAME_LABEL, CONDITIONS, openLightbox: (...a) => openLightbox(...a) });
+  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, ygoSrcSwitch, deckFromIds, GAME_LABEL, CONDITIONS,
+  openLightbox: (...a) => openLightbox(...a) });
+
+// Selector de fuente del metajuego de Yu-Gi-Oh! (tier list combinada, ladder de Omega, torneos oficiales)
+const ygoSrcSwitch = active => `<div class="segmented dark" id="srcSel">${[['tier', 'Tier list'], ['ladder', 'Omega ladder'], ['torneos', 'Torneos oficiales']]
+  .map(([k, t]) => `<button type="button" class="${active === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}</div>`;
+
+// Crea un deck de Yu-Gi-Oh! a partir de códigos de carta ({ id, qty, section }) con los datos de YGOPRODeck
+async function deckFromIds(name, list) {
+  const { byId } = await api('/api/decks/ygo-resolve', { method: 'POST', body: { ids: list.map(x => x.id) } });
+  const cards = list.map(x => {
+    const r = byId[x.id];
+    return r ? { ref_id: r.ref_id, name: r.card_name, category: r.category, frame: r.frame, image: r.image_small, image_large: r.image_url,
+      section: r.category === 'extra' && x.section === 'main' ? 'extra' : x.section, qty: x.qty, price_usd: r.market_price || 0 } : null;
+  }).filter(Boolean);
+  if (!cards.length) throw new Error('No se pudieron leer las cartas ahora. Intenta en un momento.');
+  return (await api('/api/decks', { method: 'POST', body: { name: name.slice(0, 60), game: 'yugioh', description: '', is_public: false, cards } })).deck;
+}
 
 // ---------- Router ----------
 
@@ -4537,7 +4554,12 @@ async function route(parts, params) {
       case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
       case 'competitivo':
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);
-        if (parts[1] === 'yugioh') return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : await viewYgoMeta(params);
+        if (parts[1] === 'yugioh') {
+          if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
+          if (!parts[2] && (params.get('fuente') || localStorage.getItem('ygoSrc') || 'tier') === 'tier') { localStorage.setItem('ygoSrc', 'tier'); return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx()); }
+          if (!parts[2] && params.get('fuente')) localStorage.setItem('ygoSrc', params.get('fuente'));
+          return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : await viewYgoMeta(params);
+        }
         if (parts[1] === 'enfrentamientos') return await viewMatchups(params);
         if (parts[1] === 'cartas') return await viewCardUsage(params);
         if (parts[1] === 'proximos') return await viewUpcoming();

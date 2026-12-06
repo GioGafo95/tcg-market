@@ -163,14 +163,18 @@ function ygoArchetypes(decks) {
   const half = Math.floor(decks.length / 2);          // las listas vienen de la más nueva a la más vieja
   const map = new Map();
   for (const d of decks) {
-    if (!map.has(d.archetype)) map.set(d.archetype, { name: d.archetype, cover: d.cover, lists: 0, wins: 0, top4: 0, recent: 0, prev: 0 });
+    if (!map.has(d.archetype)) map.set(d.archetype, { name: d.archetype, cover: d.cover, lists: 0, wins: 0, top4: 0, recent: 0, prev: 0, points: 0 });
     const a = map.get(d.archetype);
     a.lists++; const p = placeNum(d.placement);
     if (p === 1) a.wins++; if (p <= 4) a.top4++;
+    // Puntos de resultado (para la tier list): mejor lugar, torneo más grande y más reciente = más puntos
+    const place = p === 1 ? 4 : p === 2 ? 3 : p <= 4 ? 2.5 : p <= 8 ? 2 : 1;
+    const size = d.players ? Math.min(1.5, Math.max(0.5, Math.log2(d.players) / 6)) : 1;
+    a.points += place * size * (d.order < half ? 1 : 0.6);
     if (d.order < half) a.recent++; else a.prev++;
   }
   return [...map.values()].map(a => ({
-    ...a, share: r1(a.lists / n * 100),
+    ...a, points: r1(a.points), share: r1(a.lists / n * 100),
     trend: half ? r1(a.recent / Math.max(1, half) * 100 - a.prev / Math.max(1, decks.length - half) * 100) : null,
   })).sort((a, b) => b.lists - a.lists);
 }
@@ -196,13 +200,17 @@ function ygoCardUsage(decks) {
   // Por arquetipo (los 12 con más listas): núcleo, flexibles y techs
   const groups = new Map();
   decks.forEach(d => { if (!groups.has(d.archetype)) groups.set(d.archetype, []); groups.get(d.archetype).push(d); });
-  const archetypes = [...groups].filter(([, l]) => l.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 12).map(([name, l]) => {
+  const archetypes = [...groups].filter(([, l]) => l.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 16).map(([name, l]) => {
     const per = { main: new Map(), extra: new Map(), side: new Map() };
     for (const d of l) for (const sec of Object.keys(per)) {
       const counts = new Map(); d[sec].forEach(id => counts.set(id, (counts.get(id) || 0) + 1));
-      for (const [id, c] of counts) { if (!per[sec].has(id)) per[sec].set(id, { id, decks: 0, copies: 0 }); const r = per[sec].get(id); r.decks++; r.copies += c; }
+      for (const [id, c] of counts) {
+        if (!per[sec].has(id)) per[sec].set(id, { id, decks: 0, copies: 0, dist: [0, 0, 0] });
+        const r = per[sec].get(id); r.decks++; r.copies += c; r.dist[Math.min(3, c) - 1]++;
+      }
     }
-    const pack = (m, lim) => [...m.values()].map(r => { const pct = r1(r.decks / l.length * 100); return { id: r.id, pct, avg: r1(r.copies / r.decks), role: pct >= 85 ? 'core' : pct >= 30 ? 'flex' : 'tech' }; })
+    // dist: en cuántas listas va con 1, 2 y 3 copias (para las proporciones "3× en el 80 %")
+    const pack = (m, lim) => [...m.values()].map(r => { const pct = r1(r.decks / l.length * 100); return { id: r.id, pct, avg: r1(r.copies / r.decks), dist: r.dist, role: pct >= 85 ? 'core' : pct >= 30 ? 'flex' : 'tech' }; })
       .sort((a, b) => b.pct - a.pct).slice(0, lim);
     return { name, lists: l.length, cover: l[0].cover, main: pack(per.main, 30), extra: pack(per.extra, 15), side: pack(per.side, 15) };
   });
@@ -212,14 +220,15 @@ function ygoCardUsage(decks) {
 // Nombres y tipos de las cartas (API v7 de YGOPRODeck, de a 40 ids por petición)
 async function cardInfo(ids, known = {}) {
   const out = { ...known };
-  const todo = [...new Set(ids)].filter(id => id && !out[id]);
+  const todo = [...new Set(ids)].filter(id => id && (!out[id] || out[id].price === undefined));
   const batches = [];
   for (let i = 0; i < todo.length; i += 40) batches.push(todo.slice(i, i + 40));
   await pool(batches.slice(0, 26), 3, async b => {
     const { data = [] } = await get(`${YGOPRO_API}/cardinfo.php?id=${b.join(',')}`);
     for (const c of data) {
       const kind = /spell/i.test(c.type) ? 'spell' : /trap/i.test(c.type) ? 'trap' : /fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra' : 'monster';
-      const base = { name: c.name, kind, frame: String(c.frameType || '').replace(/_pendulum$/, ''), archetype: c.archetype || '', canon: String(c.id) };
+      const price = Math.round((parseFloat(c.card_prices?.[0]?.tcgplayer_price) || 0) * 100) / 100;
+      const base = { name: c.name, kind, frame: String(c.frameType || '').replace(/_pendulum$/, ''), archetype: c.archetype || '', canon: String(c.id), price };
       out[String(c.id)] = base;
       // Las artes alternativas comparten datos y apuntan a la misma id canónica
       for (const img of c.card_images || []) out[String(img.id)] = base;
@@ -422,7 +431,7 @@ export async function buildYgoSnapshot(previous = null) {
     const canon = id => (info[id] ? byName.get(info[id].name) || info[id].canon || id : id);
     for (const d of decks) { d.main = d.main.map(canon); d.extra = d.extra.map(canon); d.side = d.side.map(canon); d.cover = canon(d.cover); }
     const usage = ygoCardUsage(decks);
-    const named = list => list.map(c => ({ ...c, name: info[c.id]?.name || `Carta ${c.id}`, kind: info[c.id]?.kind || '' }));
+    const named = list => list.map(c => ({ ...c, name: info[c.id]?.name || `Carta ${c.id}`, kind: info[c.id]?.kind || '', price: info[c.id]?.price || 0 }));
     cards = { lists: usage.lists, main: named(usage.main), extra: named(usage.extra), side: named(usage.side),
               archetypes: usage.archetypes.map(a => ({ ...a, main: named(a.main), extra: named(a.extra), side: named(a.side) })) };
     // Eventos (agrupados por torneo) con el top y la referencia de la lista de cada jugador

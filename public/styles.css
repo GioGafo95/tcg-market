@@ -2593,3 +2593,60 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--copper); }
 .notif-pop { width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; }
 .notif-pop .notif small { display: block; color: var(--ink-soft); font-weight: 600; }
 .notif-empty { padding: .8rem; font-size: .9rem; }
+
+/* ================= Arquetipos, tier list y herramientas de deck ================= */
+a.tier-deck { color: inherit; }
+a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
+.arch-head { display: flex; align-items: center; gap: 1rem; margin: .3rem 0 1.2rem; }
+.arch-head .ygo-face { width: 72px; height: 72px; border-radius: 14px; }
+.arch-head h1 { margin: 0; }
+.arch-actions, .need-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .2rem 0 1rem; }
+.sug-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+.sug-list h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.sug-list h3 small { color: var(--ink-soft); }
+.sug-list ul { list-style: none; margin: 0; padding: 0; font-size: .92rem; }
+.sug-list li { padding: .12rem 0; }
+.arch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.2rem; }
+.arch-sec h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.arch-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.arch-cards li { display: grid; grid-template-columns: 34px 1fr auto 3rem; gap: .5rem; align-items: center; padding: .25rem .4rem; border-radius: var(--r); background: rgba(42, 31, 20, .05); }
+.arch-cards img, .arch-cards .no-img { width: 34px; height: 48px; object-fit: cover; border-radius: 4px; background: rgba(42,31,20,.15); }
+.arch-cards small { display: block; color: var(--ink-soft); font-size: .75rem; }
+.arch-cards .pct { text-align: right; }
+.mu-split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+@media (max-width: 640px) { .mu-split { grid-template-columns: 1fr; } }
+.mu-list, .arch-tops { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.mu-list li { display: grid; grid-template-columns: 1fr auto; gap: 0 .5rem; padding: .35rem .55rem; border-radius: var(--r); background: rgba(42, 31, 20, .05); }
+.mu-list small { color: var(--ink-soft); }
+.arch-tops li { display: flex; gap: .7rem; align-items: center; padding: .35rem .55rem; border-radius: var(--r); background: rgba(42, 31, 20, .05); }
+.arch-tops .place { min-width: 2.6rem; font-weight: 800; text-align: center; }
+.arch-tops small { display: block; color: var(--ink-soft); }
+
+.deck-tools { margin-top: 1.4rem; }
+.dt-tabs { margin-bottom: 1rem; }
+.need-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; margin: .4rem 0 1rem; }
+.need-sum div { padding: .7rem .9rem; border-radius: var(--r); background: rgba(42, 31, 20, .06); }
+.need-sum b { display: block; font-family: var(--font-title); font-size: 1.35rem; }
+.need-sum span { color: var(--ink-soft); font-size: .82rem; }
+@media (max-width: 600px) { .need-sum { grid-template-columns: 1fr; } }
+.need-h { margin: 1.2rem 0 .6rem; }
+.seller-buys { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .8rem; }
+.seller-buy { padding: .8rem; border-radius: var(--r); background: rgba(42, 31, 20, .06); display: flex; flex-direction: column; gap: .4rem; }
+.seller-buy header { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; }
+.seller-buy header .price { margin-left: auto; }
+.seller-buy ul { margin: 0; padding-left: 1.1rem; font-size: .9rem; }
+.seller-buy small { color: var(--ink-soft); }
+.seller-buy .btn { align-self: flex-start; }
+.prob-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; }
+@media (max-width: 760px) { .prob-wrap { grid-template-columns: 1fr; } }
+.prob-cards { display: grid; gap: .3rem; max-height: 480px; overflow: auto; padding-right: .3rem; }
+.prob-card { display: grid; grid-template-columns: 1fr 12rem; gap: .5rem; align-items: center; font-size: .9rem; }
+.prob-card select { font-size: .85rem; padding: .25rem; }
+.prob-out h4 { margin: .9rem 0 .4rem; }
+.prob-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.prob-list li { display: grid; grid-template-columns: 12rem 1fr 3.6rem; gap: .6rem; align-items: center; font-size: .9rem; }
+.prob-bar { height: 10px; border-radius: 999px; background: rgba(42, 31, 20, .12); overflow: hidden; }
+.prob-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--teal), var(--green)); }
+.prob-list b { text-align: right; }
+.deck-img-out img { max-width: 100%; margin-top: .8rem; border-radius: var(--r); box-shadow: var(--shadow); }
+.deck-img-out .t-actions { margin-top: .5rem; display: flex; gap: .5rem; }
