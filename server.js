@@ -13,6 +13,10 @@ import { buildYgoSnapshot, ensureImages } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
+import { createYgo } from './ygo-routes.js';
+import { createUserData } from './user-routes.js';
+import { computeElo } from './ranking.js';
+import { createCommunity } from './community-routes.js';
 
 const fxInfo = fx => (fx ? { rate: Math.round(fx.rate * 10000) / 10000, date: fx.date, source: fx.source } : null);
 
@@ -439,6 +443,7 @@ app.post('/api/listings', requireAuth, async (req, res) => {
   if (!newPhotos.length && photosRequired(ref.market_price, data.price, req.fx)) throw new HttpError(400, photoRequiredMsg(data.kind));
   const photos = await storePhotos(newPhotos);
   const listing = await repo.createListing(req.user.id, { ...data, ...ref }, photos);
+  notifyWanters(listing, req.user).catch(err => console.error('avisos busco:', err.message));
   res.status(201).json({ listing: listingOut(listing, req.fx) });
 });
 
@@ -468,6 +473,8 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
   const status = ['sold', 'available'].includes(req.body.status) ? req.body.status : existing.status;
 
   const listing = await repo.updateListing(existing.id, { ...data, ...ref, status }, [...kept, ...added]);
+  // Si bajó de precio, avisar a quien la busca y ahora le alcanza
+  if (status === 'available' && Number(data.price) < Number(existing.price)) notifyWanters(listing, req.user, Number(existing.price)).catch(() => {});
   await Promise.all(removed.map(p => deleteFile(photoKey(p.filename))));
   res.json({ listing: listingOut(listing, req.fx) });
 });
@@ -681,16 +688,23 @@ app.get('/api/tournaments/:id', async (req, res) => {
   const alias = L.tdf ? new Map(players.map((p, i) => [String(p.user_id), `j${i + 1}`])) : null;
   const pub = id => (alias ? alias.get(String(id)) ?? null : id);
   const byId = new Map(players.map(p => [String(p.user_id), { ...lite(p), user_id: pub(p.user_id) }]));
+  const key = req.user ? playerKey(L, req.user) : null;
+  const reports = L.tdf || t.status !== 'running' ? {} : await getReports(t.id);
+  const reportOf = (round, table) => {
+    const r = reports[`${round}|${table}`]; if (!r) return null;
+    const vals = Object.values(r);
+    return { count: vals.length, conflict: vals.length > 1 && vals[0] !== vals[1], mine: key != null ? r[String(key)] || null : null };
+  };
   const rounds = new Map();
   for (const m of matches) {
     const k = `${m.category || ''}|${m.round}`;
     if (!rounds.has(k)) rounds.set(k, { round: m.round, category: m.category || null, topcut: !!m.topcut, matches: [] });
     rounds.get(k).matches.push({
       table_no: m.table_no, result: m.result, bye: m.player2_id == null,
+      ...(manage && !m.result && m.round === t.current_round ? { report: reportOf(m.round, m.table_no) } : {}),
       player1: byId.get(String(m.player1_id)) || null, player2: m.player2_id == null ? null : byId.get(String(m.player2_id)) || null,
     });
   }
-  const key = req.user ? playerKey(L, req.user) : null;
   const joined = key != null && players.some(p => sameId(p.user_id, key));
   const { tdf_data, ...tournament } = t;
   const struct = L.tdf ? null : structureOf(t, players);
@@ -707,7 +721,8 @@ app.get('/api/tournaments/:id', async (req, res) => {
     rounds: [...rounds.values()].map(r => ({ ...r, label: roundLabel(r.round, r.topcut, r.matches.length) })),
     round_complete: matches.filter(m => m.round === t.current_round).every(m => m.result),
     me: joined ? { joined, key: pub(key), deck: players.find(p => sameId(p.user_id, key))?.deck || '',
-                   match: hideOpponentId(L, currentMatch(L, key)), ...streaks(resultsIn(matches, key)) }
+                   match: (cm => cm && { ...cm, report: reportOf(cm.round, cm.table_no) })(hideOpponentId(L, currentMatch(L, key))),
+                   self_report: !L.tdf && t.config?.self_report !== false, ...streaks(resultsIn(matches, key)) }
                : { joined: false },
   });
 });
@@ -772,6 +787,11 @@ app.put('/api/tournaments/:id/deck', requireAuth, async (req, res) => {
     const d = await repo.getDeck(str(String(req.body.deck_id), 40));
     if (!d || !sameId(d.user_id, req.user.id)) throw new HttpError(404, 'Ese deck no es tuyo.');
     if (d.game !== gameOf(t)) throw new HttpError(400, `Elige un deck de ${gameOf(t) === 'yugioh' ? 'Yu-Gi-Oh!' : 'Pokémon'}.`);
+    // Yu-Gi-Oh!: la lista debe respetar la banlist TCG vigente
+    if (d.game === 'yugioh') {
+      const s = deckSummary('yugioh', d.cards || [], { banlist: await ygo.banMap() });
+      if (s.banned.length) throw new HttpError(400, `Tu deck no respeta la banlist TCG: ${s.banned.join(', ')}. Corrígelo antes de registrarlo.`);
+    }
     deck = d.name;
   }
   await repo.setTournamentDeck(t.id, req.user.id, deck);
@@ -883,6 +903,41 @@ app.put('/api/tournaments/:id/matches/:round/:table', requireAuth, async (req, r
   if (m.topcut && matches.some(x => x.topcut && x.round > round)) throw new HttpError(400, 'Ya se emparejó la siguiente ronda del top cut: deshazla antes de corregir este resultado.');
   await repo.setMatchResult(t.id, round, table, result);
   res.json({ ok: true });
+});
+
+// Los jugadores reportan su propio resultado; cuando los dos coinciden se guarda solo. Si no coinciden, decide quien organiza.
+// { "<ronda>|<mesa>": { [userId]: 'p1' | 'p2' | 'tie' | 'dl' } }
+const reportsKey = id => `t-reports-${id}`;
+const getReports = async id => (await repo.getKV(reportsKey(id)).catch(() => null)) || {};
+app.post('/api/tournaments/:id/report', requireAuth, async (req, res) => {
+  const L = await loadTournament(req.params.id);
+  const { t, matches } = L;
+  if (L.tdf) throw new HttpError(400, 'Este torneo viene de TOM: los resultados los captura quien organiza.');
+  if (t.status !== 'running') throw new HttpError(400, 'El torneo no está en curso.');
+  if (t.config?.self_report === false) throw new HttpError(400, 'En este torneo los resultados los captura quien organiza.');
+  const key = playerKey(L, req.user);
+  const m = matches.find(x => x.round === t.current_round && (sameId(x.player1_id, key) || sameId(x.player2_id, key)));
+  if (!m || m.player2_id == null) throw new HttpError(400, 'No tienes partida que reportar en esta ronda.');
+  if (m.result) throw new HttpError(400, 'Esta partida ya tiene resultado. Si está mal, avísale a quien organiza.');
+  const iAmP1 = sameId(m.player1_id, key);
+  const ties = RULESET[gameOf(t)].ties && !m.topcut;
+  const map = { win: iAmP1 ? 'p1' : 'p2', loss: iAmP1 ? 'p2' : 'p1', ...(ties ? { tie: 'tie' } : {}), ...(m.topcut ? {} : { dl: 'dl' }) };
+  const result = map[req.body.outcome];
+  if (!result) throw new HttpError(400, 'Resultado no válido para esta partida.');
+  const all = await getReports(t.id);
+  for (const k of Object.keys(all)) if (Number(k.split('|')[0]) < t.current_round) delete all[k];   // rondas viejas
+  const mk = `${m.round}|${m.table_no}`;
+  all[mk] = { ...(all[mk] || {}), [String(key)]: result };
+  const other = String(iAmP1 ? m.player2_id : m.player1_id);
+  let status = 'waiting';
+  if (all[mk][other]) {
+    if (all[mk][other] === result) { await repo.setMatchResult(t.id, m.round, m.table_no, result); delete all[mk]; status = 'confirmed'; }
+    else status = 'conflict';
+  }
+  await repo.putKV(reportsKey(t.id), all);
+  if (status === 'waiting' && !L.tdf) userData.notify(other, { kind: 'tournament', text: `Tu rival reportó el resultado de la mesa ${m.table_no} en ${t.name}. Confírmalo.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  if (status === 'conflict') userData.notify(t.organizer_id, { kind: 'tournament', text: `Mesa ${m.table_no} de ${t.name}: los jugadores reportaron resultados distintos.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  res.json({ status });
 });
 
 // Editar datos y configuración del torneo (nombre, fecha, juego, rondas, top cut, registro…)
@@ -1030,9 +1085,9 @@ function validateDeck(body) {
 }
 
 // Deck con su resumen (total, si es legal, valor estimado en pesos con el tipo de cambio del día)
-function deckOut(d, fx, { withCards = true } = {}) {
+function deckOut(d, fx, { withCards = true, banlist = null } = {}) {
   if (!d) return d;
-  const summary = deckSummary(d.game, d.cards || []);
+  const summary = deckSummary(d.game, d.cards || [], { banlist: d.game === 'yugioh' ? banlist : null });
   const { cards, ...rest } = d;
   return {
     ...rest, ...(withCards ? { cards } : {}),
@@ -1056,7 +1111,8 @@ async function ownDeck(req, { allowAdmin = false } = {}) {
 
 app.get('/api/decks', requireAuth, async (req, res) => {
   const decks = await repo.listDecks(req.user.id);
-  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: false })) });
+  const banlist = decks.some(d => d.game === 'yugioh') ? await ygo.banMap() : null;
+  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: false, banlist })) });
 });
 
 app.post('/api/decks', requireAuth, async (req, res) => {
@@ -1065,7 +1121,8 @@ app.post('/api/decks', requireAuth, async (req, res) => {
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
   const d = await repo.createDeck(req.user.id, body);
-  res.status(201).json({ deck: deckOut(d, req.fx) });
+  if (d.is_public) community.syncDeck(d, req.user).catch(() => {});
+  res.status(201).json({ deck: deckOut(d, req.fx, { banlist: await ygo.banMap() }) });
 });
 
 // Datos de juego de cartas de Pokémon (tipo, fase, evolución, tipo de entrenador) para ordenar los decks.
@@ -1136,19 +1193,22 @@ app.get('/api/decks/:id', async (req, res) => {
   let { d, own } = await readableDeck(req);
   const fixed = await fillDeckCategories(d.game, d.cards.map(c => ({ ...c })));
   if (fixed) d = (await repo.updateDeck(d.id, { name: d.name, game: d.game, description: d.description, is_public: d.is_public, cards: fixed })) || d;
-  res.json({ deck: deckOut(d, req.fx), can_edit: own });
+  res.json({ deck: deckOut(d, req.fx, { banlist: d.game === 'yugioh' ? await ygo.banMap() : null }), can_edit: own });
 });
 
 app.put('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req);
   const body = validateDeck(req.body);
   body.cards = (await fillDeckCategories(body.game, body.cards)) || body.cards;
-  res.json({ deck: deckOut(await repo.updateDeck(d.id, body), req.fx) });
+  const saved = await repo.updateDeck(d.id, body);
+  if (saved.is_public || d.is_public) community.syncDeck(saved, req.user).catch(() => {});
+  res.json({ deck: deckOut(saved, req.fx, { banlist: body.game === 'yugioh' ? await ygo.banMap() : null }) });
 });
 
 app.delete('/api/decks/:id', requireAuth, async (req, res) => {
   const d = await ownDeck(req, { allowAdmin: true });
   await repo.deleteDeck(d.id);
+  community.syncDeck(d, null, { deleted: true }).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -1210,6 +1270,8 @@ function rebuildYgo(cur) {
           while (i < fresh.length) { const [id, d] = fresh[i++]; if (await repo.putKV(`ygo-deck-${id}`, { ...d, updated_at: snap.updated_at }).then(() => true, () => false)) stored.add(id); }
         }));
         snap._stored = [...stored].slice(-800);
+        // Un registro de DynamoDB admite 400 KB: si se acerca, se quitan los arquetipos con menos listas
+        while (JSON.stringify(snap).length > 360000 && snap.cards?.archetypes?.length > 8) snap.cards.archetypes = snap.cards.archetypes.slice(0, -1);
         await repo.putKV(YGO_KEY, snap);
         if (_techs) await repo.putKV(YGO_TECHS_KEY, { ..._techs, updated_at: snap.updated_at });
         return snap;
@@ -1336,7 +1398,7 @@ app.get('/api/meta/decklist', async (req, res) => {
       await repo.putKV(key, d).catch(() => {});
     }
     res.set('Cache-Control', d.images_done ? 'public, max-age=86400' : 'no-store');
-    return res.json({ list: d.list.map(([n, name, cat, , img]) => [n, name, cat, img]), url: d.url || null });
+    return res.json({ list: d.list.map(([n, name, cat, id, img]) => [n, name, cat, img, id]), url: d.url || null });
   }
   const src = req.query.src === 'online' ? 'online' : 'official';
   const snap = await getMetaSnapshot().catch(() => null);
@@ -1423,18 +1485,20 @@ app.get('/api/meta/cards', async (req, res) => {
 
 const RESULTS = ['W', 'L', 'T'];
 function validateMatchLog(body) {
+  // Juego: el log online es de Pokémon TCG Live; las físicas pueden ser de Pokémon o Yu-Gi-Oh!
+  const game = body.game === 'yugioh' && body.source !== 'online' ? 'yugioh' : 'pokemon';
   const source = body.source === 'online' ? 'online' : 'physical';
   const date = str(body.played_at, 10);
   const played_at = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : new Date().toISOString().slice(0, 10);
   const prizes = v => (v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 6 ? Number(v) : null);
   const games = (Array.isArray(body.games) ? body.games : []).slice(0, 3)
-    .map(g => ({ result: RESULTS.includes(g?.result) ? g.result : null, first: g?.first === true ? true : g?.first === false ? false : null,
-                 prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) }))
+    .map(g => ({ result: RESULTS.includes(g?.result) && !(game === 'yugioh' && g.result === 'T') ? g.result : null, first: g?.first === true ? true : g?.first === false ? false : null,
+                 ...(game === 'pokemon' ? { prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) } : { handtraps: Number.isInteger(Number(g?.handtraps)) && g?.handtraps !== '' && g?.handtraps != null ? Math.max(0, Math.min(10, Number(g.handtraps))) : null }) }))
     .filter(g => g.result);
   const m = {
     source, played_at, format: body.format === 'bo3' ? 'bo3' : 'bo1',
     event: str(body.event, 80), my_deck: str(body.my_deck, 60), opp_deck: str(body.opp_deck, 60), opp_name: str(body.opp_name, 40),
-    notes: str(body.notes, 2000), games,
+    notes: str(body.notes, 2000), games, game, side_notes: game === 'yugioh' ? str(body.side_notes, 1000) : '',
   };
   // Partida online: se lee el log en el servidor (perspectiva: el jugador elegido o el dueño de la mano inicial)
   const log = typeof body.log === 'string' ? body.log.slice(0, 200000) : '';
@@ -1687,6 +1751,88 @@ app.delete('/api/wants/:id', requireAuth, async (req, res) => {
   await repo.deleteWant(w.id);
   res.json({ ok: true });
 });
+
+// Imágenes de cartas desde nuestro dominio (para dibujar la imagen de un deck en un canvas sin que el navegador
+// lo bloquee por ser de otro origen). Solo bancos de imágenes de cartas conocidos y hasta 3 MB.
+const IMG_HOSTS = ['images.ygoprodeck.com', 'assets.tcgdex.net', 'images.pokemontcg.io', 'limitlesstcg.nyc3.cdn.digitaloceanspaces.com', 'cards.scryfall.io'];
+app.get('/api/img', async (req, res) => {
+  let u;
+  try { u = new URL(String(req.query.u || '')); } catch { throw new HttpError(400, 'Imagen no válida.'); }
+  if (u.protocol !== 'https:' || !IMG_HOSTS.includes(u.hostname)) throw new HttpError(400, 'Imagen no permitida.');
+  const r = await fetch(u, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const type = r?.headers.get('content-type') || '';
+  if (!r?.ok || !type.startsWith('image/')) throw new HttpError(404, 'Imagen no disponible.');
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 3 * 1024 * 1024) throw new HttpError(413, 'Imagen demasiado grande.');
+  res.set({ 'Content-Type': type, 'Cache-Control': 'public, max-age=604800' });
+  res.send(buf);
+});
+
+// ---------- Datos personales: colección, avisos, reseñas ----------
+const userData = createUserData({ repo, HttpError, str, sameId, isAdmin });
+userData.mount(app, { requireAuth });
+
+// Aviso a quien busca esa carta (mismo juego y nombre) cuando alguien la publica o la baja de precio.
+// Si puso un precio máximo, solo si el precio le alcanza (y antes no le alcanzaba, cuando es una rebaja).
+async function notifyWanters(listing, seller, oldPrice = null) {
+  if (listing.kind === 'accessory') return;
+  const wants = (await repo.listWants({ status: 'open' })).filter(w => w.game === listing.game && normName(w.card_name) === normName(listing.card_name)
+    && !sameId(w.user_id, seller.id) && (!w.max_price || Number(listing.price) <= w.max_price) && fresh(w)
+    && (oldPrice == null || (w.max_price && oldPrice > w.max_price)));
+  for (const uid of new Set(wants.map(w => String(w.user_id)))) {
+    await userData.notify(uid, { kind: 'want', text: `${listing.card_name}, que buscas, ${oldPrice == null ? 'está en venta' : 'bajó de precio'}: $${Number(listing.price).toLocaleString('es-MX')} MXN con @${seller.username}`,
+      href: `#/carta/${listing.id}` });
+  }
+}
+
+// ---------- Comunidad: eventos de Yu-Gi-Oh! y decks públicos ----------
+const community = createCommunity({ repo, HttpError, str, sameId, isAdmin, deckSummary });
+community.mount(app, { requireAuth });
+
+// ---------- Ranking de jugadores (Elo de los torneos de la app) ----------
+// Se recalcula como mucho cada 10 minutos por juego y temporada (año o "all")
+const rankingMem = new Map();
+async function ranking(game, season) {
+  const key = `${game}|${season}`;
+  const hit = rankingMem.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
+  const all = (await repo.listTournaments()).filter(t => gameOf(t) === game && t.source !== 'tdf' && (season === 'all' || String(t.starts_at || t.created_at || '').startsWith(season)))
+    .sort((a, b) => String(a.starts_at || a.created_at).localeCompare(String(b.starts_at || b.created_at)));
+  const full = [];
+  for (const t of all) {
+    const [matches, players] = await Promise.all([repo.getMatches(t.id), repo.getTournamentPlayers(t.id)]);
+    if (matches.some(m => m.result)) full.push({ id: t.id, name: t.name, starts_at: t.starts_at || t.created_at, matches, players });
+  }
+  const data = { players: computeElo(full), tournaments: full.length, seasons: [...new Set((await repo.listTournaments()).filter(t => gameOf(t) === game).map(t => String(t.starts_at || t.created_at || '').slice(0, 4)).filter(Boolean))].sort().reverse() };
+  rankingMem.set(key, { at: Date.now(), data });
+  return data;
+}
+const seasonOf = q => (/^\d{4}$/.test(String(q || '')) ? String(q) : q === 'all' ? 'all' : String(new Date().getFullYear()));
+app.get('/api/ranking', async (req, res) => {
+  const game = req.query.game === 'pokemon' ? 'pokemon' : 'yugioh', season = seasonOf(req.query.season);
+  const r = await ranking(game, season);
+  const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  res.set('Cache-Control', 'public, max-age=120');
+  res.json({ game, season, tournaments: r.tournaments, seasons: r.seasons,
+    players: r.players.filter(p => p.games >= 3).map(({ history, h2h, decks, user_id, ...p }) => {
+      const before = [...history].reverse().find(h => h[0] < since);
+      return { ...p, trend: before ? p.rating - before[1] : null, deck: decks[0]?.name || '' };
+    }) });
+});
+app.get('/api/ranking/player/:username', async (req, res) => {
+  const game = req.query.game === 'pokemon' ? 'pokemon' : 'yugioh', season = seasonOf(req.query.season || 'all');
+  const r = await ranking(game, season);
+  const i = r.players.findIndex(p => p.username === String(req.params.username));
+  if (i < 0) return res.json({ player: null });
+  const { user_id, h2h, ...p } = r.players[i];
+  const ranked = r.players.filter(x => x.games >= 3);
+  res.json({ game, season, player: { ...p, rank: ranked.findIndex(x => x.username === p.username) + 1 || null, of: ranked.length,
+    h2h: h2h.slice(0, 12).map(({ user_id: _u, ...h }) => h) } });
+});
+
+// ---------- Yu-Gi-Oh!: banlist, fichas de carta, sets ----------
+const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot });
+ygo.mount(app);
 
 // ---------- Liga El Lobby ----------
 mountLeague(app, { repo, requireAuth, requireAdmin, HttpError, str, sameId, isAdmin, putPrivateFile, getPrivateFile, deletePrivateFile });

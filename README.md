@@ -154,6 +154,30 @@ Abre http://localhost:3000. En local los datos van a `data/tcg.db` (SQLite) y la
   ```
   Con `--remove` se quita el rol. Después, los administradores nombran a otros desde el panel.
 
+### Yu-Gi-Oh! y comunidad
+
+- **Banlist TCG** vigente (YGOPRODeck) con historial de cambios; los decks y las listas de torneo se validan contra ella.
+- **Ficha de carta** (`#/yugioh/carta/:id`): texto, sets y rarezas, historial de precio, uso en el meta, contra qué
+  arquetipos es tech, quién la vende y quién la busca. Vista previa al pasar el mouse (o mantener presionado en celular).
+- **Búsqueda en español**: si no hay resultados en inglés se busca por el nombre en español.
+- **Tier list combinada** (puntaje de poder = torneos 50 % + uso en Omega 30 % + win rate 20 %) y **ficha de arquetipo**
+  con lista promedio, proporciones, enfrentamientos, techs y tops recientes; se copia a tus decks con un clic.
+- **Sets** con calculadora de valor esperado por sobre/caja.
+- **Mi colección**: cartas y copias; en cada deck y arquetipo se ve lo que falta, el costo y quién lo vende
+  (mensaje de WhatsApp listo); lo que nadie vende se publica como búsqueda. **Avisos** (campana) cuando alguien publica
+  o baja el precio de una carta que buscas.
+- **Herramientas de deck**: probabilidad de abrir tus starters (hipergeométrica), imagen del deck para compartir.
+- **Ranking Elo** por juego y temporada con los torneos de la app, ficha de jugador e historial contra cada rival.
+- **Reseñas de vendedores** (estrellas, comentario y respuesta).
+- **Mis partidas de Yu-Gi-Oh!** (juego por juego, hand traps, side) comparadas con los datos de Omega.
+- **Eventos de Yu-Gi-Oh! en México** publicados por tiendas, con mapa y archivo .ics.
+- **Decks de la comunidad**: decks públicos con "me gusta", deck de la semana y copiar a mis decks.
+- **Buscador global** (`Ctrl+K` o `/`): cartas, arquetipos, cartas en venta, usuarios y secciones.
+- **¿Qué juegas?**: el catálogo y Competitivo abren primero en tu juego favorito.
+- **Torneos**: cada jugador reporta su resultado y, si coincide con el de su rival, se guarda solo (si no, se avisa a
+  quien organiza); buscador "¿Dónde me toca?" en los emparejamientos.
+- **Sin conexión**: el service worker guarda la última copia del metajuego, la banlist, los sets y el ranking.
+
 ## Ambiente QA en AWS (serverless)
 
 | Pieza | Servicio | Costo |
@@ -211,7 +235,9 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 - `server.js` — API REST (Express)
 - `cards.js` — búsqueda de cartas y precios de mercado
 - `storage/` — datos (`sqlite.js` local, `dynamo.js` AWS) y archivos (`files.js`)
-- `public/` — frontend (HTML/CSS/JS sin framework)
+- `ygo-data.js`, `ygo-routes.js`, `ygo-power.js` — banlist, cartas, sets, tier list y arquetipos de Yu-Gi-Oh!
+- `user-routes.js` — colección, avisos y reseñas · `community-routes.js` — eventos y decks de la comunidad · `ranking.js` — Elo
+- `public/` — frontend (HTML/CSS/JS sin framework); `public/feat/` — módulos que se cargan al abrir cada sección
 - `infra/qa.yaml` — CloudFormation del ambiente QA
 - `scripts/` — despliegue y prueba de humo
 
@@ -255,4 +281,18 @@ El dominio se toma de la variable del repo `QA_DOMAIN` (por defecto `tcg.macai.c
 | PUT | /api/auth/me/konami-id | Vincular el KONAMI CARD GAME ID |
 | GET | /api/admin/overview | (admin) Resumen, cuentas y todas las publicaciones |
 | PUT/DELETE | /api/admin/users/:id | (admin) Editar perfil, rol `is_admin`, suspensión `blocked` / borrar cuenta |
+| GET | /api/ygo/banlist | Banlist TCG vigente e historial de cambios |
+| GET | /api/ygo/card/:id | Ficha de carta (`?lite=1` para la vista previa) |
+| GET | /api/ygo/search?q= | Buscar cartas de Yu-Gi-Oh! (inglés o español) |
+| GET | /api/ygo/sets · /api/ygo/sets/:slug | Sets y cartas de un set con rarezas y precios |
+| GET | /api/meta/yugioh/archetypes · /api/meta/yugioh/archetype?name= | Tier list con puntaje de poder · ficha de arquetipo |
+| POST | /api/market/availability | Quién vende cada carta de una lista (`{game, names}`) |
+| GET/PUT | /api/collection · /api/collection/:id | Mi colección (`delta` o `set`) · POST /api/collection/bulk |
+| GET/POST | /api/notifications · /api/notifications/seen | Mis avisos |
+| GET/POST/DELETE | /api/users/:username/reviews | Reseñas de un vendedor · PUT /api/me/reviews/:userId/reply |
+| GET | /api/ranking?game=&season= · /api/ranking/player/:username | Ranking Elo · ficha de jugador |
+| GET/POST/DELETE | /api/ygo-events[/:id] | Eventos de Yu-Gi-Oh! en México |
+| GET | /api/community/decks?game=&q=&sort= | Decks públicos y deck de la semana · POST /api/decks/:id/like · /copy |
+| POST | /api/tournaments/:id/report | El jugador reporta su resultado (`outcome`: win · loss · tie · dl) |
+| GET | /api/img?u= | Proxy de imágenes de cartas (para dibujar la imagen del deck) |
 | GET | /healthz | Salud del servicio |

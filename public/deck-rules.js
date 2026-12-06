@@ -18,7 +18,9 @@ export const MAX_QTY = 60;        // copias de una misma carta (energía básica
 const sum = (cards, f = () => true) => cards.filter(f).reduce((n, c) => n + c.qty, 0);
 const nameKey = n => String(n || '').trim().toLowerCase();
 
-export function deckSummary(game, cards) {
+// banlist (Yu-Gi-Oh!): { 'nombre en minúsculas': 0 | 1 | 2 } — prohibida, limitada, semilimitada
+export const BAN_LABEL = { 0: 'Prohibida', 1: 'Limitada', 2: 'Semilimitada' };
+export function deckSummary(game, cards, { banlist = null } = {}) {
   const issues = [];
   const counts = {};
   for (const s of SECTIONS[game] || ['main']) counts[s] = sum(cards, c => (c.section || 'main') === s);
@@ -32,8 +34,13 @@ export function deckSummary(game, cards) {
     byName.get(nameKey(c.name)).qty += c.qty;
   }
   const maxCopies = game === 'pokemon' ? 4 : 3;
+  const banned = [];
   for (const { name, qty } of byName.values()) {
-    if (qty > maxCopies) issues.push(`${name}: ${qty} copias (máximo ${maxCopies}).`);
+    const lim = game === 'yugioh' && banlist ? banlist[nameKey(name)] : undefined;
+    if (lim !== undefined && qty > lim) {
+      banned.push(name);
+      issues.push(lim === 0 ? `${name} está prohibida en la banlist TCG.` : `${name}: ${qty} copias (${BAN_LABEL[lim].toLowerCase()}: máximo ${lim}).`);
+    } else if (qty > maxCopies) issues.push(`${name}: ${qty} copias (máximo ${maxCopies}).`);
   }
 
   if (game === 'pokemon') {
@@ -51,7 +58,7 @@ export function deckSummary(game, cards) {
 
   const priced = cards.filter(c => c.price_usd > 0);
   return {
-    total, counts, valid: issues.length === 0, issues,
+    total, counts, valid: issues.length === 0, issues, banned, banlist_checked: !!banlist,
     value_usd: Math.round(priced.reduce((n, c) => n + c.price_usd * c.qty, 0) * 100) / 100,
     priced_cards: sum(priced), unpriced_cards: total - sum(priced),
     cover: cards.find(c => c.image)?.image || '',
