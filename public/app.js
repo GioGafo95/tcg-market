@@ -3674,6 +3674,13 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 // Cartas de Yu-Gi-Oh! en las listas: siempre la imagen grande (421 px), para que se vean nítidas en cualquier pantalla
 const ygoFull = img => (img || '').replace(/^\/img\/ygo\/small\//, '/img/ygo/full/');
 // Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
+// Imagen de carta que falló por un error pasajero del servidor: se reintenta 2 veces; si sigue, queda el reverso
+window.ygoImgRetry = im => {
+  const n = Number(im.dataset.retry || 0);
+  if (n >= 2) { im.parentNode.classList.add('fail'); im.style.visibility = 'hidden'; return; }
+  im.dataset.retry = n + 1;
+  setTimeout(() => { im.src = `${im.src.split('?')[0]}?r=${n + 1}`; }, 2500 * (n + 1));
+};
 document.addEventListener('error', e => {
   const im = e.target;
   if (!(im instanceof HTMLImageElement) || !im.closest('.ev-cardimg, .vcard')) return;

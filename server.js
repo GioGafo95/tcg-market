@@ -1491,6 +1491,8 @@ async function tournamentCardIds(snap) {
 // ?part=pokemon (por defecto) o ?part=yugioh: cada parte se actualiza por separado (la función tiene 30 s)
 app.post('/api/meta/refresh', async (req, res) => {
   // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
+  // Imágenes de toda la base de cartas (por partes, ~20 s por llamada)
+  if (req.query.part === 'ygoimgs') return res.json({ ok: true, part: 'ygoimgs', ...(await ygoDb.prewarmAll(20000)) });
   // Precios por edición de Yu-Gi-Oh! (TCGplayer vía tcgcsv): una vuelta a todos los sets al día, por partes
   if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });

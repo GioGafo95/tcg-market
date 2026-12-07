@@ -2943,7 +2943,17 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .dbcard { display: flex; flex-direction: column; padding: 0; border: 0; text-align: left; cursor: pointer; border-radius: 12px; overflow: hidden; color: var(--text, #f3ead7);
   background: rgba(10,14,22,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), inset 0 -3px 0 var(--fc, transparent); transition: transform .15s, box-shadow .15s; font: inherit; }
 .dbcard:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.15), inset 0 -3px 0 var(--fc, transparent); }
-.dbc-img { position: relative; display: block; aspect-ratio: 59 / 86; background: #1d1830; }
+.dbc-img { position: relative; display: block; aspect-ratio: 59 / 86; overflow: hidden; border-radius: 4px;
+  /* Reverso de carta mientras llega la imagen */
+  background: radial-gradient(ellipse at 50% 50%, #3a2412 0 18%, transparent 19%),
+    repeating-conic-gradient(from 0deg at 50% 50%, #2a170b 0 12deg, #4a2a12 12deg 24deg), #2a170b;
+  box-shadow: inset 0 0 0 4px #6b4520, inset 0 0 0 5px #2a170b; }
+.dbc-img::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, rgba(255,220,160,.18) 50%, transparent 65%);
+  background-size: 250% 100%; animation: dbc-shine 1.4s linear infinite; pointer-events: none; }
+.dbc-img.ok::after, .dbc-img.fail::after { display: none; }
+@keyframes dbc-shine { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+.dbc-img img { opacity: 0; transition: opacity .25s; }
+.dbc-img.ok img { opacity: 1; }
 .dbc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dbc-img .ban-badge { position: absolute; top: 5px; left: 5px; }
 .dbc-body { display: grid; gap: .1rem; padding: .45rem .55rem .6rem; min-width: 0; }

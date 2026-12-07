@@ -63,7 +63,9 @@ export function createYgoDb({ files, HttpError }) {
       try {
         const r = await fetch(`https://images.ygoprodeck.com/images/${IMG_DIR[kind]}/${id}.jpg`, { headers: UA, signal: AbortSignal.timeout(10000) });
         const type = r.headers.get('content-type') || '';
-        if (!r.ok || !type.startsWith('image/')) return null;
+        // 404: la carta no tiene esa imagen. Otro error (límite de peticiones, caída): se puede reintentar
+        if (r.status === 404 || r.status === 400) return null;
+        if (!r.ok || !type.startsWith('image/')) throw new Error(`YGOPRODeck imagen ${r.status}`);
         const buf = Buffer.from(await r.arrayBuffer());
         if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
         await putFile(key, buf, 'image/jpeg').catch(() => {});
@@ -92,6 +94,24 @@ export function createYgoDb({ files, HttpError }) {
       }
     }));
     return { fetched, stored, failed: failed.length, failed_ids: failed, left: todo.length, done: !todo.length };
+  }
+
+  // Todas las imágenes pequeñas de la base (para que la página de la base de datos no espere a YGOPRODeck).
+  // Avanza por partes con un cursor guardado; al terminar, vuelve a pasar a los 7 días (solo baja las cartas nuevas).
+  const WARM_KEY = 'ygo/img-warm-v1.json';
+  async function prewarmAll(budgetMs = 20000) {
+    const db = await load();
+    if (!db) return { done: false, error: 'La base de cartas aún no está lista.' };
+    const ids = db.cards.map(c => String(c.id));
+    let cur = await getPrivateFile(WARM_KEY).then(b => (b ? JSON.parse(b.toString('utf8')) : null)).catch(() => null);
+    if (!cur || (cur.i >= ids.length && Date.now() - Date.parse(cur.finished || 0) > 7 * 864e5)) cur = { i: 0, started: new Date().toISOString() };
+    if (cur.i >= ids.length) return { done: true, cards: ids.length, position: cur.i };
+    const chunk = ids.slice(cur.i, cur.i + 4000);
+    const r = await prewarm(chunk.map(id => ['small', id]), budgetMs);
+    cur.i += chunk.length - r.left;
+    if (cur.i >= ids.length) cur.finished = new Date().toISOString();
+    await putPrivateFile(WARM_KEY, Buffer.from(JSON.stringify(cur)), 'application/json').catch(() => {});
+    return { done: cur.i >= ids.length, cards: ids.length, position: cur.i, fetched: r.fetched, stored: r.stored, failed: r.failed };
   }
 
   // Id de la carta según su nombre en la base completa (para listas que traen una id que YGOPRODeck no reconoce)
@@ -179,7 +199,10 @@ export function createYgoDb({ files, HttpError }) {
     app.get('/img/ygo/:kind/:file', async (req, res) => {
       const kind = req.params.kind, m = /^(\d{1,10})\.jpg$/.exec(req.params.file);
       if (!IMG_DIR[kind] || !m) return res.status(404).end();
-      const buf = await image(kind, m[1]).catch(() => null);
+      let transient = false;
+      const buf = await image(kind, m[1]).catch(() => { transient = true; return null; });
+      // Falla pasajera (YGOPRODeck lento o saturado): sin caché, para que el navegador pueda reintentar enseguida
+      if (!buf && transient) { res.set('Cache-Control', 'no-store'); return res.status(503).end(); }
       if (!buf) { res.set('Cache-Control', 'public, max-age=300'); return res.status(404).end(); }
       res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       res.send(buf);
@@ -226,5 +249,5 @@ export function createYgoDb({ files, HttpError }) {
         archetypes: count(c => c.ar) });
     });
   }
-  return { mount, refresh, load, searchNames, out, image, prewarm, idByName };
+  return { mount, refresh, load, searchNames, out, image, prewarm, prewarmAll, idByName };
 }

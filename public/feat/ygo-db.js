@@ -13,7 +13,7 @@ const stat = c => (c.kind === 'spell' || c.kind === 'trap') ? e(c.race || '')
   : [c.linkval != null ? `LINK-${c.linkval}` : c.level != null ? `${c.frame === 'xyz' ? 'Rango' : 'Nv.'} ${c.level}` : '', c.attribute ? ATTR_ES[c.attribute] || c.attribute : '',
     c.atk != null ? `${c.atk}/${c.linkval != null ? '—' : c.def ?? '?'}` : ''].filter(Boolean).join(' · ');
 const tile = c => `<button type="button" class="dbcard fr-${e(c.frame)}" data-ygo="${e(c.id)}" title="${e(c.name)}">
-    <span class="dbc-img"><img src="${e(c.image_small)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${c.limit < 3 ? ctx.banBadge(c.limit, true) : ''}</span>
+    <span class="dbc-img"><img src="${e(c.image_small)}" alt="" loading="lazy" decoding="async" onload="this.parentNode.classList.add('ok')" onerror="ygoImgRetry(this)">${c.limit < 3 ? ctx.banBadge(c.limit, true) : ''}</span>
     <span class="dbc-body"><b class="one-line">${e(c.name)}</b>${c.name_es ? `<small class="one-line es">${e(c.name_es)}</small>` : ''}
       <small class="dbc-meta"><span class="frame-chip fr-${e(c.frame)}">${e(FRAME_ES[c.frame] || c.frame)}</span>${stat(c)}</small></span></button>`;
 
