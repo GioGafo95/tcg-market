@@ -1538,8 +1538,20 @@ app.get('/api/meta/yugioh/techs', async (_req, res) => {
   let techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null);
   if (!techs) { await getYgoSnapshot().catch(() => null); techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null); }
   if (!techs) throw new HttpError(502, 'Aún no hay techs de Yu-Gi-Oh!. Intenta en unos minutos.');
+  // Para cada tech: en qué % de las listas de torneo recientes va en el main y en el side, y su precio más bajo
+  const snap = await getYgoSnapshot().catch(() => null);
+  const pctOf = list => new Map((list || []).map(c => [String(c.name).toLowerCase(), c.pct]));
+  const side = pctOf(snap?.cards?.side), main = pctOf(snap?.cards?.main);
+  const db = await ygoDb.load().catch(() => null);
+  const fx = await getUsdMxn().catch(() => null);
+  const extra = {};
+  for (const c of [...Object.values(techs.techs || {}).flat(), ...Object.values(techs.avoid || {}).flat()]) {
+    if (extra[c.id]) continue;
+    const k = String(c.name).toLowerCase();
+    extra[c.id] = { side: side.get(k) || 0, main: main.get(k) || 0, price_mxn: toMxn(db?.byId?.get(String(c.id))?.p ?? db?.byName?.get(k)?.p, fx) };
+  }
   res.set('Cache-Control', 'public, max-age=300');
-  res.json(techs);
+  res.json({ ...techs, card_info: extra, tourney_lists: snap?.cards?.lists || 0 });
 });
 
 // Cartas más usadas (staples, side deck, techs por arquetipo)

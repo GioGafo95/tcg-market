@@ -3183,3 +3183,70 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 
 /* Precio por edición en la tabla de Ediciones */
 .ed-note { display: block; font-size: .74rem; color: var(--ink-soft); white-space: nowrap; }
+
+/* ---------- Enfrentamientos y techs (YGO) ---------- */
+/* Side contra el meta */
+.ms-intro { margin: -.3rem 0 1rem; }
+.ms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .9rem; }
+.ms-card { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: .8rem; padding: .8rem; border-radius: 14px;
+  background: rgba(255,250,235,.75); box-shadow: inset 0 0 0 1px rgba(90,64,30,.18), 0 1px 3px rgba(60,40,10,.08); }
+.ms-img { position: relative; align-self: start; cursor: pointer; }
+.ms-img img { width: 92px; aspect-ratio: 59/86; object-fit: cover; border-radius: 6px; display: block; box-shadow: 0 3px 8px rgba(40,25,5,.3); }
+.ms-body { min-width: 0; display: flex; flex-direction: column; gap: .35rem; }
+.ms-name { color: var(--ink); text-decoration: none; font-family: var(--font-title); font-size: 1rem; line-height: 1.2; }
+.ms-name:hover { text-decoration: underline; }
+.ms-body .tech-kind { align-self: flex-start; }
+.ms-cover { display: flex; align-items: center; gap: .5rem; }
+.ms-cover > b { font-family: var(--font-title); font-size: 1.6rem; color: #0f7a52; line-height: 1; white-space: nowrap; }
+.ms-cover span { font-size: .82rem; color: var(--ink); line-height: 1.2; }
+.ms-cover small { color: var(--ink-soft); }
+.ms-decks { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ms-deck { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .45rem .15rem .15rem; border: 0; border-radius: 99px; cursor: pointer;
+  font: 700 .74rem var(--font-title); background: #e3f3ea; color: #0f6b47; box-shadow: inset 0 0 0 1px rgba(15,107,71,.25); }
+.ms-deck.bad { background: #fbe6e6; color: #9b2730; box-shadow: inset 0 0 0 1px rgba(155,39,48,.25); }
+.ms-deck .ygo-face { width: 22px; height: 22px; border-radius: 50%; }
+.ms-deck:hover { filter: brightness(.96); }
+.tech-tourney { margin: .15rem 0 0; font-size: .8rem; color: var(--ink-soft); }
+.tech-tourney b { color: var(--ink); }
+
+/* Techs contra un deck: lista de rivales a la izquierda, detalle a la derecha */
+.tp-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.tp-rivals { display: flex; flex-direction: column; gap: .3rem; position: sticky; top: 84px; max-height: calc(100vh - 110px); overflow-y: auto; padding: .2rem; scrollbar-width: thin; }
+.tp-rival { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .4rem .55rem .4rem .4rem; border: 0; border-radius: 10px;
+  text-align: left; cursor: pointer; color: var(--ink); background: rgba(255,250,235,.6); box-shadow: inset 0 0 0 1px rgba(90,64,30,.15); transition: background .15s, box-shadow .15s; }
+.tp-rival .ygo-face { width: 38px; height: 38px; border-radius: 8px; }
+.tp-rname { min-width: 0; display: grid; line-height: 1.2; }
+.tp-rname b { font-family: var(--font-title); font-size: .92rem; }
+.tp-rname small { font-size: .74rem; color: var(--ink-soft); }
+.tp-rival:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
+.tp-rival.active { background: linear-gradient(135deg, #ffefc2, #f3d88a); box-shadow: inset 0 0 0 2px var(--yg-gold-2), 0 2px 8px rgba(120,80,10,.2); }
+.tp-rival:focus-visible { outline: 2px solid var(--yg-gold-2); outline-offset: 2px; }
+.tp-tier { font: 700 .68rem var(--font-title); padding: .12rem .45rem; border-radius: 99px; color: #fff; background: #8a7355; white-space: nowrap; }
+.tp-tier.t1 { background: linear-gradient(135deg, #e0a526, #a8720a); } .tp-tier.t2 { background: linear-gradient(135deg, #9aa7b4, #5f6b78); }
+.tp-tier.t3 { background: linear-gradient(135deg, #c98450, #8a4f25); }
+.tp-detail { min-width: 0; }
+.tp-head { display: flex; gap: 1rem; align-items: center; padding: .9rem; margin-bottom: 1rem; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255,239,194,.8), rgba(255,250,235,.6)); box-shadow: inset 0 0 0 1px rgba(90,64,30,.18); }
+.tp-art .ygo-face { width: 96px; height: 96px; border-radius: 14px; box-shadow: 0 4px 12px rgba(40,25,5,.3); }
+.tp-hinfo { min-width: 0; flex: 1; }
+.tp-hinfo h3 { margin: 0; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-family: var(--font-title); font-size: 1.4rem; color: var(--ink); }
+.tp-hinfo > p { margin: .15rem 0 .5rem; }
+.tp-facts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tp-fact { display: grid; padding: .4rem .7rem; border-radius: 10px; background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.18); }
+.tp-fact > span { font: 700 .86rem var(--font-title); color: var(--ink); }
+.tp-fact small { font-size: .78rem; color: var(--ink-soft); }
+.tp-link { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: #9b4a14; text-decoration: underline; }
+@media (max-width: 860px) {
+  .tp-layout { grid-template-columns: minmax(0, 1fr); }
+  .tp-rivals { position: static; flex-direction: row; max-height: none; overflow-x: auto; padding-bottom: .4rem; scroll-snap-type: x proximity; }
+  .tp-rival { flex: none; width: 210px; scroll-snap-align: start; }
+  .tp-head { align-items: flex-start; gap: .7rem; padding: .7rem; }
+  .tp-art .ygo-face { width: 56px; height: 56px; border-radius: 10px; }
+  .tp-hinfo h3 { font-size: 1.15rem; }
+}
+@media (max-width: 600px) {
+  .ms-grid { grid-template-columns: minmax(0, 1fr); }
+  .ms-card { grid-template-columns: 70px minmax(0, 1fr); gap: .65rem; padding: .65rem; }
+  .ms-img img { width: 70px; }
+  .ms-cover > b { font-size: 1.35rem; }
+}
