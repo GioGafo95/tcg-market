@@ -35,7 +35,7 @@ const compact = c => {
 export const normTxt = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function createYgoDb({ files, HttpError }) {
-  const { getFile, putFile, getPrivateFile, putPrivateFile } = files;
+  const { getFile, putFile, getPrivateFile, putPrivateFile, fileExists } = files;
   let mem = null, memAt = 0, loading = null;
 
   // ---------- Imágenes ----------
@@ -43,10 +43,19 @@ export function createYgoDb({ files, HttpError }) {
   const slot = () => new Promise(r => { if (active < 6) { active++; r(); } else queue.push(r); });
   const release = () => { active--; const n = queue.shift(); if (n) { active++; n(); } };
   const inflight = new Map();
+  // Copia en memoria de las imágenes más pedidas (arte de la tier list): así una instancia caliente no vuelve a leer S3
+  const hot = new Map(); let hotBytes = 0;
+  const remember = (key, buf) => {
+    if (hot.has(key) || buf.length > 400e3) return buf;
+    hot.set(key, buf); hotBytes += buf.length;
+    while (hotBytes > 40e6) { const [k, v] = hot.entries().next().value; hot.delete(k); hotBytes -= v.length; }
+    return buf;
+  };
   async function image(kind, id) {
     const key = `ygo-img/${kind}/${id}.jpg`;
+    if (hot.has(key)) { const b = hot.get(key); hot.delete(key); hot.set(key, b); return b; }
     const hit = await getFile(key) || (kind === 'small' ? await getFile(`ref/ygo-small-${id}.jpg`) : null);   // copia que ya guardaba el metajuego
-    if (hit) return hit;
+    if (hit) return remember(key, hit);
     if (inflight.has(key)) return inflight.get(key);
     const job = (async () => {
       await slot();
@@ -57,11 +66,27 @@ export function createYgoDb({ files, HttpError }) {
         const buf = Buffer.from(await r.arrayBuffer());
         if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
         await putFile(key, buf, 'image/jpeg').catch(() => {});
-        return buf;
+        return remember(key, buf);
       } finally { release(); }
     })().finally(() => inflight.delete(key));
     inflight.set(key, job);
     return job;
+  }
+
+  // Deja guardadas de antemano las imágenes que se van a pedir (p. ej. el arte de cada arquetipo de la tier list),
+  // para que ninguna visita espere a que se bajen de YGOPRODeck. Avanza hasta budgetMs; done = false si faltaron.
+  async function prewarm(items, budgetMs = 20000) {
+    const t0 = Date.now(), todo = [...new Set(items.map(([k, id]) => `${k}/${id}`))];
+    let fetched = 0, stored = 0, failed = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (todo.length && Date.now() - t0 < budgetMs) {
+        const [kind, id] = todo.shift().split('/');
+        if (!IMG_DIR[kind] || !/^\d{1,10}$/.test(id)) continue;
+        if (fileExists && await fileExists(`ygo-img/${kind}/${id}.jpg`).catch(() => false)) { stored++; continue; }
+        if (await image(kind, id).catch(() => null)) fetched++; else failed++;
+      }
+    }));
+    return { fetched, stored, failed, left: todo.length, done: !todo.length };
   }
 
   // ---------- Base de datos ----------
@@ -142,7 +167,7 @@ export function createYgoDb({ files, HttpError }) {
       const kind = req.params.kind, m = /^(\d{1,10})\.jpg$/.exec(req.params.file);
       if (!IMG_DIR[kind] || !m) return res.status(404).end();
       const buf = await image(kind, m[1]).catch(() => null);
-      if (!buf) { res.set('Cache-Control', 'public, max-age=3600'); return res.status(404).end(); }
+      if (!buf) { res.set('Cache-Control', 'public, max-age=300'); return res.status(404).end(); }
       res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       res.send(buf);
     });
@@ -188,5 +213,5 @@ export function createYgoDb({ files, HttpError }) {
         archetypes: count(c => c.ar) });
     });
   }
-  return { mount, refresh, load, searchNames, out, image };
+  return { mount, refresh, load, searchNames, out, image, prewarm };
 }

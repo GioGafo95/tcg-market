@@ -2774,33 +2774,89 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .tier-band.t1 { --tc: var(--yg-gold); background: linear-gradient(100deg, rgba(226,184,80,.16), rgba(10,14,22,.55) 45%); }
 .tier-band.t2 { --tc: #b9c1c9; }
 .tier-band.t3 { --tc: #b47744; }
-.tb-head { display: flex; align-items: baseline; gap: .7rem; margin: 0 0 .7rem .3rem; }
-.tb-head b { font-family: var(--font-title); font-size: 1.35rem; color: var(--tc); letter-spacing: .04em; }
-.tb-head span { color: var(--text-soft); font-size: .9rem; }
 .tb-decks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .7rem; }
 .tb-decks.big { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .tb-rest { margin: 0; color: var(--text-soft); font-size: .9rem; }
 .tb-rest a { color: var(--yg-gold); }
-.arch-tile { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; color: #fff; text-decoration: none; isolation: isolate;
-  background: linear-gradient(135deg, #3b2f5c, #15121f); box-shadow: 0 6px 18px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.12); transition: transform .18s, box-shadow .18s; }
+/* Tarjeta de arquetipo: marco de grimorio (esquinas de metal), arte que aparece con un fundido y brillo de vela al pasar */
+.arch-tile { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; color: #fff; text-decoration: none; isolation: isolate;
+  background: #120f1a; box-shadow: 0 6px 18px rgba(0,0,0,.4), inset 0 0 0 1px color-mix(in srgb, var(--tc, var(--yg-gold)) 45%, transparent); transition: transform .2s, box-shadow .2s; }
+.arch-tile::before { content: ''; position: absolute; inset: 5px; z-index: 2; pointer-events: none; border: 1px solid color-mix(in srgb, var(--tc, var(--yg-gold)) 30%, transparent); border-radius: 3px;
+  --k: var(--tc, var(--yg-gold));
+  background: linear-gradient(var(--k), var(--k)) top left / 16px 2px, linear-gradient(var(--k), var(--k)) top left / 2px 16px,
+    linear-gradient(var(--k), var(--k)) top right / 16px 2px, linear-gradient(var(--k), var(--k)) top right / 2px 16px,
+    linear-gradient(var(--k), var(--k)) bottom left / 16px 2px, linear-gradient(var(--k), var(--k)) bottom left / 2px 16px,
+    linear-gradient(var(--k), var(--k)) bottom right / 16px 2px, linear-gradient(var(--k), var(--k)) bottom right / 2px 16px;
+  background-repeat: no-repeat; opacity: .85; }
+.arch-tile::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; transform: translateX(-120%);
+  background: linear-gradient(105deg, transparent 35%, rgba(255,226,160,.22) 50%, transparent 65%); }
+.arch-tile:hover::after, .arch-tile:focus-visible::after { transform: translateX(120%); transition: transform .9s ease; }
 .tb-decks:not(.big) .arch-tile { aspect-ratio: 16 / 10; }
-.arch-tile:hover, .arch-tile:focus-visible { transform: translateY(-3px); box-shadow: 0 10px 26px rgba(0,0,0,.45), inset 0 0 0 2px var(--tc, var(--yg-gold)); }
-.at-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 30%; transition: transform .4s; }
-.arch-tile:hover .at-art { transform: scale(1.06); }
-.at-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(5,6,12,.92) 100%); }
-.at-info { position: absolute; left: .8rem; right: .8rem; bottom: .65rem; display: grid; }
-.at-info b { font-family: var(--font-title); font-size: 1.1rem; line-height: 1.15; text-shadow: 0 2px 6px rgba(0,0,0,.8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arch-tile.big .at-info b { font-size: 1.3rem; }
-.at-info small { color: rgba(255,255,255,.8); font-size: .78rem; }
-.at-power { position: absolute; top: .55rem; left: .55rem; min-width: 2.6rem; text-align: center; padding: .12rem .45rem; border-radius: 999px; font-weight: 900; font-size: .85rem;
-  color: #241a05; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
-.at-trend { position: absolute; top: .55rem; right: .55rem; padding: .1rem .45rem; border-radius: 999px; font-weight: 800; font-size: .75rem; background: rgba(0,0,0,.55); }
+.arch-tile:hover, .arch-tile:focus-visible { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0,0,0,.5), 0 0 22px color-mix(in srgb, var(--tc, var(--yg-gold)) 35%, transparent), inset 0 0 0 1px var(--tc, var(--yg-gold)); }
+/* Mientras carga el arte: un brillo con el color del tier (no un hueco negro) */
+.at-art, .ah-art { position: absolute; inset: 0; z-index: -2; overflow: hidden;
+  background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.07) 50%, transparent 70%) 0 0 / 250% 100%,
+    radial-gradient(circle at 70% 30%, color-mix(in srgb, var(--tc, var(--yg-violet)) 40%, transparent), transparent 70%), linear-gradient(135deg, #2b2340, #0f0c16);
+  animation: art-wait 1.4s linear infinite; }
+.at-art.ok, .ah-art.ok { animation: none; }
+.at-art img, .ah-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; display: block;
+  opacity: 0; transform: scale(1.06); filter: blur(6px) saturate(.6); transition: opacity .5s ease, transform .6s ease, filter .6s ease; }
+.ah-art img { object-position: center 28%; }
+.at-art.ok img, .ah-art.ok img { opacity: 1; transform: none; filter: none; }
+.arch-tile:hover .at-art.ok img { transform: scale(1.06); }
+@keyframes art-wait { from { background-position: 150% 0, 0 0, 0 0; } to { background-position: -100% 0, 0 0, 0 0; } }
+.at-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(0,0,0,.15) 0%, rgba(0,0,0,0) 30%, rgba(8,6,14,.94) 100%); }
+.at-info { position: absolute; left: .9rem; right: .9rem; bottom: .7rem; z-index: 3; display: grid; }
+.at-info b { font-family: var(--font-title); font-size: 1.1rem; line-height: 1.15; letter-spacing: .02em; text-shadow: 0 2px 6px rgba(0,0,0,.9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-tile.big .at-info b { font-size: 1.32rem; }
+.at-info small { color: rgba(255,240,215,.8); font-size: .78rem; }
+.at-power { position: absolute; top: .55rem; left: .55rem; z-index: 3; }
+.at-trend { position: absolute; top: .7rem; right: .7rem; z-index: 3; padding: .1rem .5rem; border-radius: 4px; font-weight: 800; font-size: .75rem;
+  background: rgba(10,8,16,.75); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
 .at-trend.up { color: #7ee2a0; } .at-trend.down { color: #ff8a8a; }
+
+/* Sello de poder: medallón con anillo que se llena hasta el puntaje al aparecer */
+@property --pv { syntax: '<number>'; inherits: false; initial-value: 0; }
+.power-seal { --pv: var(--p); --sz: 2.7rem; --sc: var(--tc, var(--yg-gold)); position: relative; display: grid; place-items: center; width: var(--sz); height: var(--sz); border-radius: 50%; flex: none;
+  background: radial-gradient(closest-side, #1a1322 72%, transparent 74% 100%), conic-gradient(var(--sc) calc(var(--pv) * 1%), rgba(255,255,255,.14) 0);
+  box-shadow: 0 3px 10px rgba(0,0,0,.6), 0 0 0 2px rgba(10,8,16,.75); animation: seal-fill 1.1s cubic-bezier(.2,.8,.2,1) both; }
+.power-seal b { font-family: var(--font-title); font-weight: 700; font-size: calc(var(--sz) * .36); line-height: 1; color: var(--sc); text-shadow: 0 0 8px color-mix(in srgb, var(--sc) 50%, transparent); }
+/* Runas que giran alrededor del sello */
+.power-seal::before { content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--sc) 70%, transparent) 0 2deg, transparent 2deg 15deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 86%, #000 88%); mask: radial-gradient(closest-side, transparent 86%, #000 88%);
+  animation: seal-spin 24s linear infinite; opacity: .55; }
+.power-seal.big { --sz: 104px; }
+.power-seal.big b { font-size: 2rem; }
+@keyframes seal-fill { from { --pv: 0; } }
+@keyframes seal-spin { to { transform: rotate(360deg); } }
+
+/* Cabecera de cada tier: emblema en medallón, nombre de la orden y descripción */
+.tb-head { display: flex; align-items: center; gap: .8rem; margin: 0 0 .8rem .2rem; }
+.tb-head > div { display: grid; }
+.tb-head b { font-family: var(--font-title); font-size: 1.35rem; color: var(--tc); letter-spacing: .04em; }
+.tb-head b em { font-style: normal; font-weight: 600; font-size: .9em; color: color-mix(in srgb, var(--tc) 75%, #fff); }
+.tb-head span { color: var(--text-soft); font-size: .88rem; }
+.tb-emblem { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 50%; color: var(--tc);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tc) 30%, #1a1322), #0d0a14 75%);
+  box-shadow: inset 0 0 0 1.5px var(--tc), 0 0 0 3px rgba(10,8,16,.8), 0 0 0 4px color-mix(in srgb, var(--tc) 40%, transparent), 0 0 18px color-mix(in srgb, var(--tc) 30%, transparent); }
+.tb-emblem .ic { width: 26px; height: 26px; }
+/* Tier 0: el ojo primigenio respira y la franja late con un aura carmesí */
+.tier-band.t0 { animation: eldritch 5s ease-in-out infinite; }
+.tier-band.t0 .tb-emblem { animation: eye-pulse 3.2s ease-in-out infinite; }
+.tier-band.t0 .power-seal::before, .power-seal.t0::before { animation-duration: 9s; opacity: .85; }
+.tier-band.t1 .tb-emblem .ic { filter: drop-shadow(0 0 4px rgba(226,184,80,.6)); }
+@keyframes eldritch { 50% { box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), inset 4px 0 0 var(--tc), 0 0 28px rgba(194,48,74,.28); } }
+@keyframes eye-pulse { 50% { box-shadow: inset 0 0 0 1.5px var(--tc), 0 0 0 3px rgba(10,8,16,.8), 0 0 0 4px var(--tc), 0 0 30px rgba(194,48,74,.65); transform: scale(1.05); } }
+.tier .ic { width: 1em; height: 1em; vertical-align: -.12em; }
+@media (prefers-reduced-motion: reduce) {
+  .power-seal, .power-seal::before, .tier-band.t0, .tier-band.t0 .tb-emblem, .at-art, .ah-art { animation: none !important; }
+  .at-art img, .ah-art img, .arch-tile::after { transition: none !important; }
+}
 
 /* Cabecera del arquetipo */
 .arch-hero { position: relative; display: flex; align-items: flex-end; gap: 1rem; min-height: 240px; padding: 1.4rem 1.6rem; margin-bottom: 1.2rem; border-radius: 20px; overflow: hidden; isolation: isolate;
   background: linear-gradient(135deg, #3b2f5c, #15121f); box-shadow: 0 10px 30px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.1); color: #fff; }
-.ah-art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 28%; }
 .ah-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(5,6,12,.95) 0%, rgba(5,6,12,.75) 45%, rgba(5,6,12,.15) 100%), linear-gradient(0deg, rgba(5,6,12,.7), transparent 50%); }
 .ah-content { flex: 1; min-width: 0; }
 .ah-content h1 { margin: .3rem 0 .2rem; font-size: clamp(1.8rem, 4vw, 2.8rem); color: #fff; text-shadow: 0 3px 10px rgba(0,0,0,.6); }
@@ -2808,11 +2864,10 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .ah-back { position: absolute; top: 1rem; left: 1.6rem; color: rgba(255,255,255,.85); font-weight: 700; }
 .ah-badges { display: flex; gap: .5rem; align-items: center; }
 .ah-rank { color: rgba(255,255,255,.8); font-weight: 700; }
-.ah-power { flex: none; width: 104px; height: 104px; border-radius: 50%; display: grid; place-content: center; text-align: center;
-  background: radial-gradient(closest-side, rgba(12,12,20,.92) 78%, transparent 80% 100%), conic-gradient(var(--yg-gold) calc(var(--p) * 1%), rgba(255,255,255,.15) 0); }
-.ah-power b { font-size: 1.6rem; line-height: 1; color: var(--yg-gold); }
-.ah-power small { color: rgba(255,255,255,.7); font-size: .75rem; }
-@media (max-width: 700px) { .arch-hero { min-height: 200px; padding: 3rem 1rem 1rem; } .ah-back { left: 1rem; } .ah-power { width: 78px; height: 78px; } .ah-power b { font-size: 1.2rem; } }
+.ah-power { flex: none; display: grid; justify-items: center; gap: .3rem; --tc: var(--yg-gold); }
+.ah-power small { color: rgba(255,240,215,.75); font-family: var(--font-title); font-size: .75rem; letter-spacing: .1em; text-transform: uppercase; }
+.ah-power .power-seal.t0 { --sc: #ff6b80; }
+@media (max-width: 700px) { .arch-hero { min-height: 200px; padding: 3rem 1rem 1rem; } .ah-back { left: 1rem; } .ah-power .power-seal.big { --sz: 74px; } .ah-power .power-seal.big b { font-size: 1.4rem; } }
 
 /* Lista como cuadrícula de cartas */
 .sug-list { display: block; }
@@ -2858,6 +2913,9 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
   .tb-decks:not(.big) .arch-tile { aspect-ratio: 4 / 3; }
   .tb-decks:not(.big) .at-info b { font-size: .92rem; }
   .tb-decks:not(.big) .at-info small { display: none; }
+  .tb-decks:not(.big) .power-seal { --sz: 2.2rem; }
+  .tb-emblem { width: 38px; height: 38px; } .tb-emblem .ic { width: 21px; height: 21px; }
+  .tb-head b { font-size: 1.1rem; }
   .tier-band { padding: .7rem; }
 }
 /* Tier list de Omega (dentro de la ladder) con los mismos colores */

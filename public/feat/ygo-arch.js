@@ -1,6 +1,7 @@
 // Yu-Gi-Oh!: tier list combinada (Omega + torneos oficiales) y ficha de cada arquetipo con su lista promedio,
 // proporciones de copias, costo en pesos, qué te falta según tu colección y dónde comprarlo en el mercado.
 import { archHref, artUrl } from './ygo.js';
+import { iconSVG } from '../icons.js';
 
 let ctx;
 const e = v => ctx.esc(v);
@@ -8,20 +9,33 @@ const pctf = (n, d = 1) => (n == null ? '—' : `${Number(n).toFixed(d)}%`);
 const face = (id, img, name) => (id && img[id] ? `<img class="ygo-face" src="${e(img[id])}" alt="" loading="lazy" data-ygo="${e(id)}">`
   : `<span class="deck-ico fallback">${e(String(name || '?')[0])}</span>`);
 const TIER_DESC = { 0: 'Domina el formato', 1: 'Para ganar torneos', 2: 'Competitivo', 3: 'Rogue · puede sorprender' };
+// Cada tier es una orden del grimorio, con su emblema
+const TIER_LORE = { 0: ['Los Primigenios', 'eye'], 1: ['La Corte Dorada', 'crown'], 2: ['Caballeros del Reino', 'swords'], 3: ['Errantes', 'shield'] };
 const TIER_TXT = { 0: 'Tier 0', 1: 'Tier 1', 2: 'Tier 2', 3: 'Tier 3' };
 const ROLE = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
 
-// Tarjeta de un arquetipo con el arte de su carta principal de fondo
-const archTile = (a, img, big) => {
+// Sello de poder: anillo que se llena según el puntaje (0–100)
+const seal = (p, cls = '') => { const v = Math.round(Number(p) || 0); return `<span class="power-seal ${cls}" style="--p:${v}" title="Puntaje de poder: ${v} de 100"><b>${v}</b></span>`; };
+
+// Tarjeta de un arquetipo con el arte de su carta principal. Es un <img> de verdad (no fondo CSS) para que el
+// navegador pida primero el de los tiers altos (fetchpriority) y deje para después los que no se ven.
+const archTile = (a, img, big, eager) => {
   const art = artUrl(a.face);
   const trend = a.omega?.trend;
   return `<a class="arch-tile ${big ? 'big' : ''}" href="${archHref(a.name)}" title="${e(a.name)}">
-    <span class="at-art"${art ? ` style="background-image:url('${e(art)}')"` : ''}></span><span class="at-shade"></span>
-    <span class="at-power" title="Puntaje de poder">${a.power}</span>
+    <span class="at-art">${art ? `<img src="${e(art)}" alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
+    ${seal(a.power, 'at-power')}
     ${trend != null && Math.abs(trend) >= 0.5 ? `<span class="at-trend ${trend > 0 ? 'up' : 'down'}" title="Cambio de uso en la ladder en 2 semanas">${trend > 0 ? '▲' : '▼'} ${Math.abs(trend).toFixed(1)}</span>` : ''}
     <span class="at-info"><b>${e(a.name)}</b>
       <small>${[a.omega ? `${pctf(a.omega.share)} ladder` : '', a.omega?.winrate != null ? `${pctf(a.omega.winrate)} WR` : '', a.events ? `${a.events.lists} tops` : ''].filter(Boolean).join(' · ')}</small></span></a>`;
 };
+// Muestra cada arte con un fundido cuando termina de cargar (mientras tanto, un brillo de carga con el color del tier)
+const revealArt = root => root.querySelectorAll('.at-art img, .ah-art img').forEach(im => {
+  const box = im.parentNode;
+  if (im.complete && im.naturalWidth) return box.classList.add('ok');
+  im.addEventListener('load', () => box.classList.add('ok'), { once: true });
+  im.addEventListener('error', () => { box.classList.add('ok', 'none'); im.remove(); }, { once: true });
+});
 
 export async function viewTierList(c) {
   ctx = c;
@@ -33,8 +47,9 @@ export async function viewTierList(c) {
     <div class="page-head"><div><h1>⚡ Tier list de Yu-Gi-Oh!</h1>
       <p class="muted">Formato TCG · combina la ladder de YGO Omega (uso y win rate) con los torneos oficiales recientes (YGOPRODeck) · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div></div>
     <div class="tierboard">${tiers.map(g => `<section class="tier-band t${g.t}">
-      <header class="tb-head"><b>Tier ${g.t}</b><span>${TIER_DESC[g.t]}</span></header>
-      <div class="tb-decks ${g.t <= 1 ? 'big' : ''}">${g.list.map(a => archTile(a, img, g.t <= 1)).join('')}</div></section>`).join('')}
+      <header class="tb-head"><span class="tb-emblem">${iconSVG(TIER_LORE[g.t][1])}</span>
+        <div><b>Tier ${g.t} <em>· ${TIER_LORE[g.t][0]}</em></b><span>${TIER_DESC[g.t]} · ${g.list.length} arquetipo${g.list.length === 1 ? '' : 's'}</span></div></header>
+      <div class="tb-decks ${g.t <= 1 ? 'big' : ''}">${g.list.map((a, i) => archTile(a, img, g.t <= 1, g.t <= 1 || i < 4)).join('')}</div></section>`).join('')}
       ${rest.length ? `<p class="tb-rest">También con resultados: ${rest.map(a => `<a href="${archHref(a.name)}">${e(a.name)}</a>`).join(' · ')}</p>` : ''}
     </div>
     <section class="panel"><div class="panel-title"><h2>📊 Puntaje de poder</h2><span class="card-meta">De 0 a 100, contra el arquetipo más fuerte</span></div>
@@ -47,6 +62,7 @@ export async function viewTierList(c) {
       <details class="card-meta"><summary>¿Cómo se calcula?</summary><p>50 % resultados en torneos oficiales (1.º = 4 puntos, 2.º = 3, top 4 = 2.5, top 8 = 2, otro lugar = 1; los torneos grandes y recientes pesan más),
         30 % uso en la ladder TCG de YGO Omega y 20 % su win rate (46 % = 0, 54 % o más = 100). Tier 0: el primero si le saca 35 % al segundo y pasa de 85; Tier 1: 55 o más; Tier 2: 30; Tier 3: 15.</p></details>
     </section>`;
+  revealArt(ctx.$app);
 }
 
 const distTxt = c => {
@@ -69,14 +85,14 @@ export async function viewArchetype(c, name) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('tier', 'yugioh')}
     <header class="arch-hero">
-      <span class="ah-art"${artUrl(a.face) ? ` style="background-image:url('${e(artUrl(a.face))}')"` : ''}></span><span class="ah-shade"></span>
+      <span class="ah-art">${artUrl(a.face) ? `<img src="${e(artUrl(a.face))}" alt="" decoding="async" fetchpriority="high">` : ''}</span><span class="ah-shade"></span>
       <div class="ah-content">
         <a class="ah-back" href="#/competitivo/yugioh?fuente=tier">← Tier list</a>
-        <div class="ah-badges">${a.tier != null ? `<span class="tier t${a.tier}">${TIER_TXT[a.tier]}</span>` : '<span class="tier">Sin tier</span>'}<span class="ah-rank">#${a.rank} de ${a.total}</span></div>
+        <div class="ah-badges">${a.tier != null ? `<span class="tier t${a.tier}">${iconSVG(TIER_LORE[a.tier][1])} ${TIER_TXT[a.tier]} · ${TIER_LORE[a.tier][0]}</span>` : '<span class="tier">Sin tier</span>'}<span class="ah-rank">#${a.rank} de ${a.total}</span></div>
         <h1>${e(a.name)}</h1>
         <p>Datos del ${new Date(updated_at).toLocaleDateString('es-MX', { dateStyle: 'long' })}</p>
       </div>
-      <div class="ah-power" style="--p:${a.power}"><b>${a.power}</b><small>poder</small></div>
+      <div class="ah-power">${seal(a.power, `big${a.tier === 0 ? ' t0' : ''}`)}<small>poder</small></div>
     </header>
     <div class="stat-tiles">
       <div class="stat-tile"><span>Uso en la ladder (Omega)</span><b>${a.omega ? pctf(a.omega.share) : '—'}</b><small>${a.omega?.trend != null ? `${a.omega.trend > 0 ? '▲ +' : '▼ '}${a.omega.trend.toFixed(1)} en 2 semanas` : ''}</small></div>
@@ -115,6 +131,7 @@ export async function viewArchetype(c, name) {
       <ul class="arch-tops">${a.tops.map(t => `<li><span class="place">${t.place_n === 1 ? '🏆' : e(t.placing)}</span><div><b>${e(t.event)}</b><small>${e(t.player || '')}${t.players ? ` · ${t.players} jugadores` : ''}${t.date ? ` · ${ctx.fmtShort(t.date)}` : ''}</small></div></li>`).join('')}</ul>
       <p><a href="#/competitivo/yugioh/torneos">Ver las listas completas →</a></p></section>` : ''}`;
 
+  revealArt(ctx.$app);
   const chart = document.getElementById('archChart');
   if (chart) chart.innerHTML = ctx.lineChart('archLine', { labels: a.weeks.map(ctx.fmtShort), series: [{ name: a.name, values: a.omega.weekly }], height: 220 });
   if (!sug) return;

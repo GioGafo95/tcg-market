@@ -1,7 +1,8 @@
 import express from 'express';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile, getFile } from './storage/index.js';
+import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile, getFile, fileExists } from './storage/index.js';
+import { buildArchetypes } from './ygo-power.js';
 import { createYgoDb } from './ygo-db.js';
 import { mountLeague } from './league-routes.js';
 import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
@@ -1445,6 +1446,12 @@ app.get('/api/meta/decklist', async (req, res) => {
 app.post('/api/meta/refresh', async (req, res) => {
   // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
+  // Arte de cada arquetipo de la tier list (y su miniatura): se guarda antes de que alguien lo pida
+  if (req.query.part === 'ygoart') {
+    const snap = await getYgoSnapshot().catch(() => null);
+    const faces = snap ? buildArchetypes(snap).map(a => String(a.face || '')).filter(id => /^\d+$/.test(id)) : [];
+    return res.json({ ok: true, part: 'ygoart', archetypes: faces.length, ...(await ygoDb.prewarm(faces.flatMap(id => [['art', id], ['small', id]]), 20000)) });
+  }
   if (req.query.part === 'techs') {
     // Si ya está todo descargado, como mucho una vez por hora (cualquiera puede llamarlo)
     if (!techsBuilding && techsLastFull && Date.now() - techsLastFull < 3600e3 && !(req.query.force === '1' && isAdmin(req.user)))
@@ -1844,7 +1851,7 @@ app.get('/api/ranking/player/:username', async (req, res) => {
 });
 
 // ---------- Yu-Gi-Oh!: banlist, fichas de carta, sets ----------
-const ygoDb = createYgoDb({ files: { getFile, putFile, getPrivateFile, putPrivateFile }, HttpError });
+const ygoDb = createYgoDb({ files: { getFile, putFile, getPrivateFile, putPrivateFile, fileExists }, HttpError });
 const ygo = createYgo({ repo, HttpError, toMxn, fxInfo, listingOut, getYgoSnapshot, ygoDb });
 ygo.mount(app);
 // Límite de cada carta en la banlist por código: { id: 0 | 1 | 2 }
