@@ -162,7 +162,7 @@ export function createYgo(ctx) {
       const list = buildArchetypes(snap);
       const img = snap.images || {};
       res.set('Cache-Control', 'public, max-age=300');
-      res.json({ updated_at: snap.updated_at, list, images: Object.fromEntries(list.filter(a => img[a.face]).map(a => [a.face, img[a.face]])) });
+      res.json({ updated_at: snap.updated_at, weeks: snap.omega_ladder?.weeks || [], ladder_at: snap.omega_ladder?.built_at || null, events_lists: snap.tournaments?.lists || 0, list, images: Object.fromEntries(list.filter(a => img[a.face]).map(a => [a.face, img[a.face]])) });
     });
     app.get('/api/meta/yugioh/archetype', async (req, res) => {
       const name = String(req.query.name || '').slice(0, 80);

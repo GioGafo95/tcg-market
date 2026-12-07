@@ -2963,8 +2963,7 @@ async function loadMeta() {
 
 // Yu-Gi-Oh!: 4 grupos (Meta · Cartas · Jugar · Decks), cada uno con sus subpestañas
 const YGO_NAV = [
-  ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh?fuente=tier'], ['ladder', 'Ladder Omega', '#/competitivo/yugioh?fuente=ladder'],
-    ['torneosof', 'Uso en torneos', '#/competitivo/yugioh?fuente=torneos'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
+  ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos'], ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=yugioh']]],
   ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['banlist', 'Banlist', '#/yugioh/banlist'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion'],
     ['probabilidad', 'Probabilidades', '#/herramientas/probabilidad']]],
@@ -3837,118 +3836,6 @@ const ygoFace = (id, images, name = '?') => (id && images?.[id]
   : `<span class="deck-ico fallback" ${id ? `data-ygo="${esc(id)}"` : ''}>${esc(String(name)[0] || '?')}</span>`);
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
-async function viewYgoMeta(params) {
-  const src = (params.get('fuente') || localStorage.getItem('ygoSrc')) === 'torneos' ? 'torneos' : 'ladder';
-  const m = await loadYgo();
-  const img = m.images || {};
-  const L = m.omega_ladder || { decks: [] }, D = m.omega_daily || { decks: [], list: [] }, T = m.tournaments || { decks: [], list: [] };
-  const srcLabel = { ladder: 'Ladder TCG de YGO Omega', torneos: 'Torneos oficiales (YGOPRODeck)' }[src];
-
-  let body = '';
-  if (src === 'ladder') {
-    const decks = L.decks || [];
-    const tiers = [1, 2, 3].map(t => ({ t, list: decks.filter(d => d.tier === t) })).filter(g => g.list.length);
-    const bestWr = decks.filter(d => d.games >= 2000).sort((a, b) => (b.winrate ?? 0) - (a.winrate ?? 0))[0];
-    const riser = decks.filter(d => d.trend != null && d.share >= 1).sort((a, b) => b.trend - a.trend)[0];
-    const RANK_VISIBLE = 10;
-    body = `
-      <div class="stat-tiles">
-        <div class="stat-tile"><span>El deck a vencer</span><b class="tile-deck">${decks[0] ? `${ygoFace(decks[0].face, img, decks[0].name)} ${esc(decks[0].name)}` : '—'}</b><small>${decks[0] ? `el más jugado · ${pct(decks[0].share)} de las partidas` : ''}</small></div>
-        <div class="stat-tile"><span>Mejor win rate</span><b class="tile-deck">${bestWr ? `${ygoFace(bestWr.face, img, bestWr.name)} ${esc(bestWr.name)}` : '—'}</b><small>${bestWr ? `${pct(bestWr.winrate)} esperado` : ''}</small></div>
-        <div class="stat-tile"><span>El que más sube</span><b class="tile-deck">${riser && riser.trend > 0 ? `${ygoFace(riser.face, img, riser.name)} ${esc(riser.name)}` : '—'}</b><small>${riser && riser.trend > 0 ? `+${riser.trend.toFixed(1)} puntos en 2 semanas` : 'sin datos suficientes'}</small></div>
-        <div class="stat-tile"><span>Ventaja de ir primero</span><b>${decks[0]?.first_wr != null ? `+${(decks[0].first_wr - decks[0].second_wr).toFixed(0)} pts` : '—'}</b><small>${decks[0] ? `${esc(decks[0].name)}: ${pct(decks[0].first_wr, 0)} vs ${pct(decks[0].second_wr, 0)} (juego 1)` : ''}</small></div>
-      </div>
-      ${tiers.length ? `<section class="panel"><div class="panel-title"><h2>🏅 Tier list</h2><span class="card-meta">Según la fuerza estadística en la ladder (win rate ajustado por el nivel de los rivales)</span></div>
-        ${tiers.map(g => `<div class="tier-row"><div class="tier-label t${g.t}">T${g.t}</div><div class="tier-decks">${g.list.map(d => `
-          <div class="tier-deck" title="${esc(d.name)}">${ygoFace(d.face, img, d.name)}<b class="one-line">${esc(d.name)}</b><small>${pct(d.share)} · WR ${pct(d.winrate)}</small></div>`).join('')}</div></div>`).join('')}
-      </section>` : ''}
-      <section class="panel"><div class="panel-title"><h2>🏆 Ranking de arquetipos</h2><input type="search" id="deckFilter" class="mini-search" placeholder="Filtrar…" aria-label="Filtrar arquetipo"></div>
-        <div class="table-wrap"><table class="meta-table rtable"><thead><tr><th>#</th><th>Arquetipo</th><th>Uso</th><th title="Cambio de uso: últimas 2 semanas contra las 2 anteriores">Tendencia</th><th>Tier</th>
-          <th title="Win rate esperado (intervalo 95 %)">Win rate</th><th title="Juego 1 yendo primero / segundo">1.º / 2.º</th><th>Partidas</th></tr></thead>
-        <tbody>${decks.map((d, i) => `<tr data-name="${esc(d.name.toLowerCase())}" ${i >= RANK_VISIBLE ? 'class="rank-more" hidden' : ''}><td class="rank">${i + 1}</td>
-          <td class="rt-main"><a class="deck-cell" href="#/competitivo/yugioh/deck/${encodeURIComponent(d.name)}">${ygoFace(d.face, img, d.name)}<b>${esc(d.name)}</b></a></td>
-          <td class="share-cell" data-label="Uso"><span class="share-bar"><i style="width:${Math.min(100, d.share * 100 / Math.max(1, decks[0].share))}%"></i></span>${pct(d.share)}</td>
-          <td data-label="Tendencia">${trendBadge(d.trend)}</td>
-          <td data-label="Tier">${tierBadge(d.tier)}</td>
-          <td data-label="Win rate">${pct(d.winrate)}<small class="muted"> ${d.wr_lo != null ? `(${d.wr_lo}–${d.wr_hi})` : ''}</small></td>
-          <td data-label="1.º / 2.º">${pct(d.first_wr, 0)} / ${pct(d.second_wr, 0)}</td>
-          <td data-label="Partidas">${Number(d.games || 0).toLocaleString('es-MX')}</td></tr>`).join('')}</tbody></table></div>
-        ${decks.length > RANK_VISIBLE ? `<button type="button" class="btn small rank-toggle" id="rankToggle">Ver los ${decks.length}</button>` : ''}
-        <p class="card-meta source-note">Fuente: <a href="https://omega.duelistsunite.org/statistics?ladder=tcg" target="_blank" rel="noopener">estadísticas de YGO Omega</a>${L.built_at ? ` (calculadas el ${new Date(L.built_at).toLocaleDateString('es-MX')})` : ''}.</p>
-      </section>
-      <section class="panel cta-panel"><div><h2>⚔️ Enfrentamientos y techs</h2>
-        <p class="card-meta">Cómo le va a cada arquetipo contra los demás (yendo primero y segundo), compara tu deck contra un rival y descubre qué cartas le bajan el % de victorias al deck que más te preocupa.</p></div>
-        <a class="btn primary" href="#/competitivo/yugioh/enfrentamientos">Ver enfrentamientos y techs →</a></section>
-      ${(L.weeks || []).length >= 2 && decks.some(d => d.weekly?.length) ? `
-      <section class="panel">
-        <div class="panel-title"><h2>📈 Uso semanal de los 5 arquetipos principales</h2>
-          <label class="chart-follow"><span>Seguir un deck</span>
-            <select id="followDeck" aria-label="Agregar un deck a la gráfica">
-              <option value="">— Solo los 5 principales —</option>
-              ${decks.filter(d => d.weekly?.some(v => v > 0)).map((d, i) => `<option value="${esc(d.name)}">${esc(d.name)}${i < 5 ? ' (top 5)' : ''}</option>`).join('')}
-            </select></label></div>
-        <p class="card-meta chart-note">% de las partidas por semana en la ladder TCG de YGO Omega (temporada actual). Elige un deck para resaltarlo; si no está en el top 5 se agrega a la gráfica.</p>
-        <div id="metaChartBox"></div>
-      </section>` : ''}`;
-  } else {
-    const decks = (src === 'diarios' ? D.decks : T.decks) || [];
-    body = `
-      <div class="stat-tiles">
-        <div class="stat-tile"><span>${src === 'diarios' ? 'Torneos diarios' : 'Listas de torneo'}</span><b>${src === 'diarios' ? D.events : T.lists}</b><small>${src === 'diarios' ? `${D.total} jugadores` : 'WCQ Regionales, YCS y más (top de cada evento)'}</small></div>
-        <div class="stat-tile"><span>Más jugado</span><b class="tile-deck">${decks[0] ? `${ygoFace(decks[0].face || decks[0].cover, img, decks[0].name)} ${esc(decks[0].name)}` : '—'}</b><small>${decks[0] ? pct(decks[0].share) : ''}</small></div>
-        <div class="stat-tile"><span>Más campeonatos</span><b class="tile-deck">${(() => { const w = [...decks].sort((a, b) => b.wins1st - a.wins1st || b.wins - a.wins)[0]; return w ? `${ygoFace(w.face || w.cover, img, w.name)} ${esc(w.name)}` : '—'; })()}</b><small>&nbsp;</small></div>
-        <div class="stat-tile"><span>${src === 'torneos' ? 'El que más sube' : 'Arquetipos distintos'}</span><b class="tile-deck">${src === 'torneos'
-          ? (() => { const r = decks.filter(d => d.lists >= 3).sort((a, b) => b.trend - a.trend)[0]; return r ? `${ygoFace(r.cover, img, r.name)} ${esc(r.name)}` : '—'; })() : decks.length}</b><small>&nbsp;</small></div>
-      </div>
-      <section class="panel"><div class="panel-title"><h2>Uso por arquetipo</h2><input type="search" id="deckFilter" class="mini-search" placeholder="Filtrar…" aria-label="Filtrar arquetipo"></div>
-        <div class="table-wrap"><table class="meta-table rtable"><thead><tr><th>#</th><th>Arquetipo</th><th>Uso</th>
-          ${src === 'diarios' ? '<th>Win rate</th><th>Top 4</th><th>🏆</th>' : '<th title="Listas recientes contra las anteriores">Tendencia</th><th>Top 4</th><th>🏆</th>'}</tr></thead>
-        <tbody>${decks.slice(0, 40).map((d, i) => `<tr data-name="${esc(d.name.toLowerCase())}"><td class="rank">${i + 1}</td>
-          <td class="rt-main"><a class="deck-cell" href="#/competitivo/yugioh/deck/${encodeURIComponent(d.name)}">${ygoFace(d.face || d.cover, img, d.name)}<b>${esc(d.name)}</b></a></td>
-          <td class="share-cell" data-label="Uso"><span class="share-bar"><i style="width:${Math.min(100, d.share * 100 / Math.max(1, decks[0].share))}%"></i></span>${pct(d.share)}<small> · ${d.players ?? d.lists}</small></td>
-          ${src === 'diarios' ? `<td data-label="Win rate">${d.winrate != null ? pct(d.winrate) : '—'}</td>` : `<td data-label="Tendencia">${trendBadge(d.trend)}</td>`}
-          <td data-label="Top 4">${d.top4 || 0}</td><td data-label="Campeón">${d.wins1st ?? d.wins ?? 0}</td></tr>`).join('')}</tbody></table></div>
-        <p class="card-meta source-note">Fuente: ${src === 'diarios' ? '<a href="https://omega.duelistsunite.org/tournaments" target="_blank" rel="noopener">torneos de YGO Omega</a>' : '<a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks" target="_blank" rel="noopener">Tournament Meta Decks de YGOPRODeck</a>'}.</p>
-      </section>`;
-  }
-
-  $app.innerHTML = `
-    ${compNav(src === 'ladder' ? 'ladder' : 'torneosof', 'yugioh')}
-    <div class="page-head">
-      <div><h1>${src === 'ladder' ? '📈 Ladder de YGO Omega' : '🏟️ Uso en torneos oficiales'}</h1>
-        <p class="muted">Formato TCG · actualizado ${new Date(m.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}${m.partial || m.stale ? ' · <span class="warn-text">algunos datos no se pudieron actualizar</span>' : ''}</p></div>
-    </div>
-    ${body}`;
-  // Gráfica de uso semanal: top 5 + el deck que quieras seguir (resaltado)
-  const chartBox = document.getElementById('metaChartBox');
-  if (chartBox) {
-    const decks = (L.decks || []).filter(d => d.weekly?.some(v => v > 0));
-    const top5 = decks.slice(0, 5);
-    const sel = document.getElementById('followDeck');
-    const draw = () => {
-      const chosen = decks.find(d => d.name === sel.value) || null;
-      const list = chosen && !top5.includes(chosen) ? [...top5, chosen] : top5;
-      chartBox.innerHTML = lineChart('metaChart', { labels: L.weeks.map(fmtShort), series: list.map(d => ({ name: d.name, values: d.weekly })), highlight: chosen ? list.indexOf(chosen) : -1 });
-    };
-    if (decks.some(d => d.name === sessionStorage.getItem('metaFollow:ygo'))) sel.value = sessionStorage.getItem('metaFollow:ygo');
-    sel.addEventListener('change', () => { sessionStorage.setItem('metaFollow:ygo', sel.value); draw(); });
-    draw();
-  }
-  // Ranking: top 10 a la vista; "Ver todos" despliega el resto. El filtro busca entre todos.
-  const toggle = document.getElementById('rankToggle');
-  const toggleLabel = toggle?.textContent;
-  let expanded = false;
-  const applyRank = () => {
-    const q = (document.getElementById('deckFilter')?.value || '').trim().toLowerCase();
-    $app.querySelectorAll('.meta-table tbody tr').forEach(tr => {
-      tr.hidden = q ? !tr.dataset.name.includes(q) : (!expanded && tr.classList.contains('rank-more'));
-    });
-    if (toggle) { toggle.hidden = !!q; toggle.textContent = expanded ? 'Ver solo el top 10' : toggleLabel; }
-  };
-  toggle?.addEventListener('click', () => { expanded = !expanded; applyRank(); });
-  document.getElementById('deckFilter')?.addEventListener('input', applyRank);
-}
-
 async function viewYgoEvents() {
   const m = await loadYgo();
   const img = m.images || {};
@@ -4599,12 +4486,8 @@ function requireLogin() {
 
 // Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
 const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
-  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, ygoSrcSwitch, deckFromIds, GAME_LABEL, CONDITIONS,
+  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
   openLightbox: (...a) => openLightbox(...a) });
-
-// Selector de fuente del metajuego de Yu-Gi-Oh! (tier list combinada, ladder de Omega, torneos oficiales)
-const ygoSrcSwitch = active => `<div class="segmented dark" id="srcSel">${[['tier', 'Tier list'], ['ladder', 'Omega ladder'], ['torneos', 'Torneos oficiales']]
-  .map(([k, t]) => `<button type="button" class="${active === k ? 'active' : ''}" data-src="${k}">${t}</button>`).join('')}</div>`;
 
 // Crea un deck de Yu-Gi-Oh! a partir de códigos de carta ({ id, qty, section }) con los datos de YGOPRODeck
 async function deckFromIds(name, list) {
@@ -4692,9 +4575,9 @@ async function route(parts, params) {
         if (parts[1] === 'yugioh') {
           if (parts[2] === 'eventos') return await (await import('./feat/community.js')).viewYgoEventsCalendar(featCtx(), params);
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
-          if (!parts[2] && (params.get('fuente') || localStorage.getItem('ygoSrc') || 'tier') === 'tier') { localStorage.setItem('ygoSrc', 'tier'); return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx()); }
-          if (!parts[2] && params.get('fuente')) localStorage.setItem('ygoSrc', params.get('fuente'));
-          return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : await viewYgoMeta(params);
+          // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
+          if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
+          return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
         }
         if (parts[1] === 'enfrentamientos') return await viewMatchups(params);
         if (parts[1] === 'cartas') return await viewCardUsage(params);
