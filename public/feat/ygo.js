@@ -75,9 +75,9 @@ export async function viewYgoCard(c, id) {
     ${d.tech_against.length ? `<section class="panel"><div class="panel-title"><h2>⚔️ Tech contra</h2><span class="card-meta">Ladder TCG de YGO Omega: % de victorias del arquetipo cuando su rival tiene esta carta y cuando no</span></div>
       <ul class="tech-against">${d.tech_against.map(t => `<li><a href="${archHref(t.deck)}"><b>${e(t.deck)}</b></a><span>${pctf(t.wr_without, 1)} → <b>${pctf(t.wr_with, 1)}</b></span><b class="wr good">−${t.lift.toFixed(1)} pts</b></li>`).join('')}</ul></section>` : ''}
 
-    <section class="panel"><div class="panel-title"><h2>📦 Ediciones</h2><span class="card-meta">${k.sets.length} impresiones · precio de TCGplayer${d.fx ? ` al tipo de cambio de ${d.fx.rate.toFixed(2)}` : ''}</span></div>
+    <section class="panel"><div class="panel-title"><h2>📦 Ediciones</h2><span class="card-meta">${k.sets.length} impresiones · precio de mercado de TCGplayer${d.fx ? ` al tipo de cambio de ${d.fx.rate.toFixed(2)}` : ''}</span></div>
       ${k.sets.length ? `<div class="table-wrap"><table class="mine"><thead><tr><th>Set</th><th>Código</th><th>Rareza</th><th>Precio</th></tr></thead><tbody>
-        ${k.sets.map(s => `<tr><td><a href="#/yugioh/sets?q=${encodeURIComponent(s.set_name)}">${e(s.set_name)}</a></td><td>${e(s.set_code)}</td><td>${e(s.rarity)}</td><td>${s.price_mxn ? ctx.money(s.price_mxn) : '—'}</td></tr>`).join('')}
+        ${k.sets.map(s => `<tr><td><a href="#/yugioh/sets?q=${encodeURIComponent(s.set_name)}">${e(s.set_name)}</a></td><td>${e(s.set_code)}</td><td>${e(s.rarity)}</td><td>${edPrice(s, ctx)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Sin ediciones registradas.</p>'}</section>
     <p class="card-meta source-note">Datos de <a href="https://ygoprodeck.com/card/?search=${encodeURIComponent(k.id)}" target="_blank" rel="noopener">YGOPRODeck</a>.</p>`;
 
@@ -195,4 +195,12 @@ export async function viewSet(c, slug) {
     const q = ev.target.value.trim().toLowerCase();
     ctx.$app.querySelectorAll('tr[data-name]').forEach(tr => { tr.hidden = q && !tr.dataset.name.includes(q); });
   });
+}
+
+// Precio de una edición: el más barato entre 1ª edición, Ilimitada y Limitada; si hay más de una, se desglosan
+function edPrice(s, ctx) {
+  if (!s.price_mxn) return '—';
+  const eds = [['1ª ed.', s.first_mxn], ['Ilimitada', s.unl_mxn], ['Limitada', s.lim_mxn]].filter(([, v]) => v);
+  const only = eds.length === 1 ? `<small class="ed-note">${eds[0][0]}</small>` : '';
+  return `<b>${ctx.money(s.price_mxn)}</b>${only}${eds.length > 1 ? `<small class="ed-note">${eds.map(([l, v]) => `${l} ${ctx.money(v)}`).join(' · ')}</small>` : ''}`;
 }

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile, getFile, fileExists } from './storage/index.js';
 import { buildArchetypes } from './ygo-power.js';
 import { createYgoDb } from './ygo-db.js';
+import { refreshPrices } from './ygo-prices.js';
 import { mountLeague } from './league-routes.js';
 import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
 import { getUsdMxn, toMxn } from './fx.js';
@@ -1490,6 +1491,8 @@ async function tournamentCardIds(snap) {
 // ?part=pokemon (por defecto) o ?part=yugioh: cada parte se actualiza por separado (la función tiene 30 s)
 app.post('/api/meta/refresh', async (req, res) => {
   // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
+  // Precios por edición de Yu-Gi-Oh! (TCGplayer vía tcgcsv): una vuelta a todos los sets al día, por partes
+  if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
   // Arte de cada arquetipo de la tier list y las imágenes (pequeña y grande) de las listas de los torneos recientes:
   // se guardan antes de que alguien las pida. Avanza ~20 s por llamada hasta done = true.

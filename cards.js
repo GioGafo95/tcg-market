@@ -212,7 +212,8 @@ function mapYugioh(c, set) {
     rarity: set?.set_rarity || '',
     image_url: c.card_images?.[0]?.image_url || '',
     image_small: c.card_images?.[0]?.image_url_small || '',
-    market_price: round2(parseFloat(set?.set_price)) ?? general,
+    // El precio de la edición se completa con TCGplayer (withYgoPrices); el de YGOPRODeck por edición no es confiable
+    market_price: general,
     market_source: 'TCGplayer',
     // Para decks: fusión, sincronía, XYZ y link van al Extra Deck; el resto (monstruo, mágica, trampa) al principal
     category: /fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra'
@@ -233,7 +234,7 @@ async function searchYugioh(query, page) {
     const c = data[0];
     if (!c) return { results: [], has_more: false };
     const sets = (c.card_sets || []).filter(s => s.set_code.toUpperCase() === query.toUpperCase());
-    return { results: (sets.length ? sets : [info]).map(s => mapYugioh(c, s)), has_more: false };
+    return { results: await withYgoPrices((sets.length ? sets : [info]).map(s => mapYugioh(c, s))), has_more: false };
   }
   let out = await getJSON(`https://db.ygoprodeck.com/api/v7/cardinfo.php?fname=${encodeURIComponent(query)}` +
     `&num=${YGO_CARDS_PER_PAGE}&offset=${(page - 1) * YGO_CARDS_PER_PAGE}`);
@@ -254,7 +255,14 @@ async function searchYugioh(query, page) {
       if (!seen.has(r.ref_id)) { seen.add(r.ref_id); results.push(r); }
     }
   }
-  return { results, has_more: !!out.meta?.next_page };
+  return { results: await withYgoPrices(results), has_more: !!out.meta?.next_page };
+}
+
+// Precio real de cada edición (TCGplayer vía tcgcsv); si no se encuentra, queda el precio general de la carta
+async function withYgoPrices(results) {
+  const { priceSets } = await import('./ygo-prices.js');
+  const priced = await priceSets(results, { codeField: 'card_code', budgetMs: 5000 }).catch(() => results);
+  return priced.map(({ price_usd, price_first, price_unl, price_lim, ...r }) => ({ ...r, market_price: price_usd || r.market_price }));
 }
 
 // Devuelve { results, has_more } para la página pedida (1, 2, 3…)
@@ -396,7 +404,7 @@ export async function getCardByRef(game, refId) {
   if (!c) return null;
   const set = c.card_sets?.find(s => s.set_code === setCode && s.set_rarity === setRarity)
            || c.card_sets?.find(s => s.set_code === setCode) || null;
-  return mapYugioh(c, set);
+  return set ? (await withYgoPrices([mapYugioh(c, set)]))[0] : mapYugioh(c, set);
 }
 
 // Guarda una copia local de la imagen oficial (YGOPRODeck pide no enlazar sus imágenes directamente)

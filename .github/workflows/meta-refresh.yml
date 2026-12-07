@@ -13,7 +13,7 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Actualizar Pokémon (Limitless)
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=pokemon"
@@ -35,6 +35,14 @@ jobs:
         run: |
           for i in 1 2 3 4 5 6 7 8; do
             out=$(curl -sS --max-time 40 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ygodb" || true)
+            echo "$out"
+            case "$out" in *'"done":true'*) break;; esac
+          done
+      - name: Precios por edición de Yu-Gi-Oh! (TCGplayer vía tcgcsv, una vuelta al día)
+        if: always()
+        run: |
+          for i in $(seq 1 14); do
+            out=$(curl -sS --max-time 40 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ygoprices" || true)
             echo "$out"
             case "$out" in *'"done":true'*) break;; esac
           done

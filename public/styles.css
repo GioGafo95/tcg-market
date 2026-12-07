@@ -3170,3 +3170,6 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .ev-week { margin: .6rem 0 -.4rem; font-family: var(--font-title); font-size: 1rem; letter-spacing: .06em; color: var(--yg-gold); display: flex; align-items: center; gap: .7rem; }
 .ev-week::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(226,184,80,.5), transparent); }
 .ev-feed > .ev-week:first-child { margin-top: 0; }
+
+/* Precio por edición en la tabla de Ediciones */
+.ed-note { display: block; font-size: .74rem; color: var(--ink-soft); white-space: nowrap; }

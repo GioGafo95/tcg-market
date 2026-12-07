@@ -4,6 +4,7 @@ import { fetchBanlist, diffBanlist, banlistByName, fetchCardDetail, searchLite, 
 import { cacheRefImage } from './cards.js';
 import { ensureImages } from './ygo-meta.js';
 import { buildArchetypes, archetypeDetail } from './ygo-power.js';
+import { priceSets } from './ygo-prices.js';
 
 const BAN_KEY = 'ygo-banlist-v1';
 const BAN_TTL = 12 * 3600e3;
@@ -100,8 +101,10 @@ export function createYgo(ctx) {
       if (!c) throw new HttpError(404, 'No encontramos esa carta.');
       const bl = await getBanlist().catch(() => null);
       const limit = limitFor(bl, c.id, c.name);
+      // Precio por edición: TCGplayer (tcgcsv), no el de YGOPRODeck
+      const priced = await priceSets(c.sets, { budgetMs: req.query.lite === '1' ? 2500 : 6000 });
       const card = { ...c, _at: undefined, limit, price_mxn: toMxn(c.price_usd, req.fx),
-        sets: c.sets.map(s => ({ ...s, price_mxn: toMxn(s.price_usd, req.fx) })) };
+        sets: priced.map(s => ({ ...s, price_mxn: toMxn(s.price_usd, req.fx), first_mxn: toMxn(s.price_first, req.fx), unl_mxn: toMxn(s.price_unl, req.fx), lim_mxn: toMxn(s.price_lim, req.fx) })) };
       res.set('Cache-Control', 'public, max-age=600');
       if (req.query.lite === '1') {
         const { sets, ...lite } = card;
@@ -236,10 +239,11 @@ export function createYgo(ctx) {
       if (!data) throw new HttpError(502, 'No se pudieron leer las cartas de este set ahora.');
       const snap = await ctx.getYgoSnapshot().catch(() => null);
       const usage = new Map([...(snap?.cards?.main || []), ...(snap?.cards?.extra || []), ...(snap?.cards?.side || [])].map(c => [normName(c.name), c.pct]));
+      const cards = await priceSets(data.cards, { codeField: 'code', budgetMs: 8000 });
       res.set('Cache-Control', 'public, max-age=1800');
       res.json({ set, updated_at: data.updated_at, fx: fxInfo(req.fx),
-        cards: data.cards.map(c => ({ ...c, price_mxn: toMxn(c.price_usd, req.fx), meta_pct: usage.get(normName(c.name)) || 0 })),
-        rarities: rarityStats(data.cards).map(r => ({ ...r, avg_mxn: toMxn(r.avg_usd, req.fx) })) });
+        cards: cards.map(c => ({ ...c, price_mxn: toMxn(c.price_usd, req.fx), meta_pct: usage.get(normName(c.name)) || 0 })),
+        rarities: rarityStats(cards).map(r => ({ ...r, avg_mxn: toMxn(r.avg_usd, req.fx) })) });
     });
   }
 

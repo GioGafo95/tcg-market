@@ -63,7 +63,7 @@ export async function fetchCardDetail(id) {
     image_url: c.card_images?.[0]?.image_url || '', image_small: c.card_images?.[0]?.image_url_small || '',
     alt_ids: (c.card_images || []).map(i => String(i.id)).filter(x => x !== String(c.id)).slice(0, 10),
     price_usd: num(c.card_prices?.[0]?.tcgplayer_price),
-    sets: (c.card_sets || []).slice(0, 80).map(s => ({ set_name: s.set_name, set_code: s.set_code, rarity: s.set_rarity, rarity_code: s.set_rarity_code || '', price_usd: num(s.set_price) })),
+    sets: (c.card_sets || []).slice(0, 80).map(s => ({ set_name: String(s.set_name || '').replace(/&apos;/g, "'").replace(/&amp;/g, '&'), set_code: s.set_code, rarity: s.set_rarity, rarity_code: s.set_rarity_code || '', price_usd: num(s.set_price) })),
   };
 }
 
