@@ -3690,6 +3690,8 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
   return `${ygo ? ygoListSummary(list) : ''}<div class="ev-list${ygo ? ' ygo' : ''}">${groups.map(([c, label]) => {
     const cards = list.filter(x => x[2] === c);
     if (!cards.length) return '';
+    // Yu-Gi-Oh!: como la lee un jugador: más copias primero y, en monstruos, el motor antes que las hand traps
+    if (ygo) cards.sort((a, b) => (c === 'm' ? (a[5]?.ht || 0) - (b[5]?.ht || 0) : 0) || b[0] - a[0] || a[1].localeCompare(b[1]));
     return `<div class="ev-group"><h3>${label} <span>${cards.reduce((a, x) => a + x[0], 0)}</span></h3>
       <div class="ev-cards">${cards.map(([n, name, , img, id, inf]) => {
         // Yu-Gi-Oh!: al tocar la carta se abre su detalle (como en el resto del sitio); la imagen es la grande
@@ -3729,12 +3731,12 @@ function mountYgoListTools(body, list, deckName, who) {
   const bar = document.createElement('div');
   bar.className = 'ls-bar';
   bar.innerHTML = `<div class="ls-actions" role="group" aria-label="Acciones de la lista">
-      <button type="button" class="ls-btn main" data-act="copy">${iconSVG('books')}<span>Copiar a mis decks</span></button>
-      <button type="button" class="ls-btn" data-act="ydk">${iconSVG('download')}<span>Exportar .ydk</span></button>
       <button type="button" class="ls-btn" data-act="cmp" aria-expanded="false">${iconSVG('sliders')}<span>Comparar con la lista promedio</span></button>
+      <button type="button" class="ls-btn" data-act="ydk">${iconSVG('download')}<span>Exportar .ydk</span></button>
+      <button type="button" class="ls-btn main" data-act="copy">${iconSVG('books')}<span>Copiar a mis decks</span></button>
     </div>
     ${usd ? '<span class="ls-cost" title="Main + Extra, precio más bajo de TCGplayer"><small>Costo aprox.</small><b>…</b></span>' : ''}`;
-  (body.querySelector('.ls-summary') || body.firstElementChild).after(bar);
+  body.append(bar);
   const closeCmp = btn => { card.querySelector('.ev-cmp')?.remove(); btn?.setAttribute('aria-expanded', 'false'); btn?.classList.remove('on'); };
   closeCmp();
   if (usd) {
