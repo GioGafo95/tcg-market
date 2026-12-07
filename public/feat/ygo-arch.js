@@ -44,6 +44,8 @@ const SORTS = {
   torneos: ['Torneos', (x, y) => (y.events?.points ?? -1) - (x.events?.points ?? -1) || (y.events?.wins ?? 0) - (x.events?.wins ?? 0) || y.power - x.power],
 };
 const RANK_VISIBLE = 10;
+// Gráfica de uso semanal en la ladder: apagada por ahora (para probar la página sin ella); true la vuelve a mostrar
+const SHOW_WEEKLY = false;
 
 export async function viewTierList(c, params = new URLSearchParams()) {
   ctx = c;
@@ -83,16 +85,18 @@ export async function viewTierList(c, params = new URLSearchParams()) {
         <div class="rank-tools"><div class="segmented" id="rankSort" role="group" aria-label="Ordenar por">${Object.entries(SORTS).map(([k, [t]]) => `<button type="button" data-sort="${k}">${t}</button>`).join('')}</div>
         <input type="search" id="deckFilter" class="mini-search" placeholder="Filtrar…" aria-label="Filtrar arquetipo"></div></div>
       <p class="card-meta" id="rankNote"></p>
-      <div class="table-wrap"><table class="meta-table rtable rank-table"><thead><tr><th>#</th><th>Arquetipo</th><th>Poder</th><th>Tier</th>
-        <th title="% de las partidas en la ladder TCG de Omega y su cambio en 2 semanas">Ladder</th><th title="Win rate esperado (intervalo 95 %) · juego 1 yendo primero / segundo">Win rate</th>
-        <th title="Partidas en la ladder">Partidas</th><th title="Listas en el top de torneos oficiales recientes">Torneos</th></tr></thead><tbody id="rankBody"></tbody></table></div>
+      <div class="ledger" role="table" aria-label="Ranking de arquetipos">
+        <div class="lg-head" role="row"><span role="columnheader">#</span><span role="columnheader">Arquetipo</span><span role="columnheader">Tier</span><span role="columnheader">Poder</span>
+          <span role="columnheader" title="% de las partidas en la ladder TCG de Omega y su cambio en 2 semanas">Ladder</span><span role="columnheader" title="Win rate esperado · juego 1 yendo primero / segundo">Win rate</span>
+          <span role="columnheader" title="Partidas en la ladder">Partidas</span><span role="columnheader" title="Listas en el top de torneos oficiales recientes">Torneos</span></div>
+        <div id="rankBody" role="rowgroup"></div></div>
       <button type="button" class="btn small rank-toggle" id="rankToggle" hidden></button>
       <details class="card-meta"><summary>¿Cómo se calcula el poder?</summary><p>50 % resultados en torneos oficiales (1.º = 4 puntos, 2.º = 3, top 4 = 2.5, top 8 = 2, otro lugar = 1; los torneos grandes y recientes pesan más),
         30 % uso en la ladder TCG de YGO Omega y 20 % su win rate (46 % = 0, 54 % o más = 100). Tier 0: el primero si le saca 35 % al segundo y pasa de 85; Tier 1: 55 o más; Tier 2: 30; Tier 3: 15.</p></details>
       <p class="card-meta source-note">Fuentes: <a href="https://omega.duelistsunite.org/statistics?ladder=tcg" target="_blank" rel="noopener">estadísticas de YGO Omega</a>${ladder_at ? ` (calculadas el ${new Date(ladder_at).toLocaleDateString('es-MX')})` : ''}
         y <a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks" target="_blank" rel="noopener">listas de torneo de YGOPRODeck</a>${events_lists ? ` (${events_lists} listas)` : ''}.</p>
     </section>
-    ${weeks.length >= 2 && om.some(a => a.omega.weekly?.some(v => v > 0)) ? `<section class="panel">
+    ${SHOW_WEEKLY && weeks.length >= 2 && om.some(a => a.omega.weekly?.some(v => v > 0)) ? `<section class="panel">
       <div class="panel-title"><h2>📈 Uso semanal en la ladder</h2>
         <label class="chart-follow"><span>Seguir un deck</span><select id="followDeck" aria-label="Agregar un deck a la gráfica"><option value="">— Solo los 5 más jugados —</option></select></label></div>
       <p class="card-meta chart-note">% de las partidas por semana en la ladder TCG de YGO Omega (temporada actual). Elige un deck para resaltarlo; si no está entre los 5 más jugados se agrega a la gráfica.</p>
@@ -103,17 +107,22 @@ export async function viewTierList(c, params = new URLSearchParams()) {
   const body = document.getElementById('rankBody'), toggle = document.getElementById('rankToggle'), filter = document.getElementById('deckFilter');
   let expanded = false;
   const NOTES = { poder: 'Puntaje combinado de 0 a 100 (torneos + ladder + win rate).', ladder: 'Los más jugados en la ladder TCG de YGO Omega.', torneos: 'Los que más resultados tienen en torneos oficiales recientes (lugares ponderados).' };
-  const row = (a, i) => `<tr data-name="${e(a.name.toLowerCase())}"><td class="rank" data-label="#">${i + 1}</td>
-      <td class="rt-main"><a class="deck-cell" href="${archHref(a.name)}">${face(a.face, img, a.name)}<b>${e(a.name)}</b></a></td>
-      <td class="share-cell" data-label="Poder"><span class="share-bar"><i style="width:${a.power}%"></i></span>${Math.round(a.power)}</td>
-      <td data-label="Tier">${a.tier != null ? `<span class="tier t${a.tier}">${TIER_TXT[a.tier]}</span>` : '—'}</td>
-      <td data-label="Ladder">${a.omega ? `${pctf(a.omega.share)} ${ctx.trendBadge(a.omega.trend)}` : '—'}</td>
-      <td data-label="Win rate">${a.omega?.winrate != null ? `<b>${pctf(a.omega.winrate)}</b>${a.omega.wr_lo != null ? `<small class="muted"> (${a.omega.wr_lo}–${a.omega.wr_hi})</small>` : ''}${a.omega.first_wr != null ? `<small class="wr-split">1.º ${pctf(a.omega.first_wr, 0)} · 2.º ${pctf(a.omega.second_wr, 0)}</small>` : ''}` : '—'}</td>
-      <td data-label="Partidas">${a.omega?.games ? Number(a.omega.games).toLocaleString('es-MX') : '—'}</td>
-      <td data-label="Torneos">${a.events ? `${a.events.lists} listas<small class="wr-split">${a.events.top4} top 4 · ${a.events.wins} 🏆</small>` : '—'}</td></tr>`;
+  const trendTxt = t => (t == null ? '' : Math.abs(t) < 0.5 ? `<i class="lg-trend flat" title="Sin cambio relevante en 2 semanas">≈</i>`
+    : `<i class="lg-trend ${t > 0 ? 'up' : 'down'}" title="Cambio de uso en 2 semanas">${t > 0 ? '▲' : '▼'} ${Math.abs(t).toFixed(1)}</i>`);
+  const crest = t => (t != null ? `<span class="crest t${t}" title="Tier ${t} · ${TIER_LORE[t][0]}">${iconSVG(TIER_LORE[t][1])}<b>${t}</b></span>` : '<span class="crest none">—</span>');
+  const row = (a, i) => `<a class="lg-row ${a.tier != null ? `t${a.tier}` : ''}" role="row" href="${archHref(a.name)}" data-name="${e(a.name.toLowerCase())}">
+      <span class="lg-rank ${i < 3 ? `top${i + 1}` : ''}" role="cell">${i + 1}</span>
+      <span class="lg-arch" role="cell">${face(a.face, img, a.name)}<b>${e(a.name)}</b></span>
+      <span class="lg-tier" role="cell" data-label="Tier">${crest(a.tier)}</span>
+      <span class="lg-power" role="cell" data-label="Poder" style="--tc:${['var(--yg-crimson)', 'var(--yg-gold-2)', '#7d8790', '#9a5f34'][a.tier] || '#8a7f6a'}">${seal(a.power, 'sm')}</span>
+      <span class="lg-stats"><span class="lg-num" role="cell" data-label="Ladder">${a.omega ? `<b>${pctf(a.omega.share)}</b>${trendTxt(a.omega.trend)}` : '<em>—</em>'}</span>
+      <span class="lg-num" role="cell" data-label="Win rate" ${a.omega?.wr_lo != null ? `title="Intervalo 95 %: ${a.omega.wr_lo}–${a.omega.wr_hi} %"` : ''}>${a.omega?.winrate != null
+        ? `<b class="${a.omega.winrate >= 52 ? 'good' : a.omega.winrate < 49 ? 'bad' : ''}">${pctf(a.omega.winrate)}</b>${a.omega.first_wr != null ? `<small>1.º ${Math.round(a.omega.first_wr)} · 2.º ${Math.round(a.omega.second_wr)}</small>` : ''}` : '<em>—</em>'}</span>
+      <span class="lg-num" role="cell" data-label="Partidas">${a.omega?.games ? `<b>${Number(a.omega.games).toLocaleString('es-MX')}</b>` : '<em>—</em>'}</span>
+      <span class="lg-num" role="cell" data-label="Torneos">${a.events ? `<b>${a.events.lists} listas</b><small>${a.events.top4} top 4 · ${a.events.wins} 🏆</small>` : '<em>—</em>'}</span></span></a>`;
   const apply = () => {
     const q = filter.value.trim().toLowerCase();
-    body.querySelectorAll('tr').forEach((tr, i) => { tr.hidden = q ? !tr.dataset.name.includes(q) : (!expanded && i >= RANK_VISIBLE); });
+    body.querySelectorAll('.lg-row').forEach((tr, i) => { tr.hidden = q ? !tr.dataset.name.includes(q) : (!expanded && i >= RANK_VISIBLE); });
     const n = body.children.length;
     toggle.hidden = !!q || n <= RANK_VISIBLE;
     toggle.textContent = expanded ? `Ver solo el top ${RANK_VISIBLE}` : `Ver los ${n}`;
