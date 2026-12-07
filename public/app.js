@@ -3610,7 +3610,8 @@ function bindEventPicks() {
     // (al crecer la lista el navegador mantiene a la vista las filas: por eso se vuelve a llamar cuando termina de cargar)
     const showList = () => { const r = wrap.getBoundingClientRect(); if (r.top < 70 || r.top > innerHeight - 120) wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     const paintList = v => { body.innerHTML = champListHTML(Array.isArray(v) ? v : v.list, 'Este jugador no publicó su lista.')
-      + (v.url ? `<a class="ev-ext ev-list-ext" href="${esc(v.url)}" target="_blank" rel="noopener">Ver la lista en YGOPRODeck ↗</a>` : ''); };
+      + (v.url ? `<a class="ev-ext ev-list-ext" href="${esc(v.url)}" target="_blank" rel="noopener">Ver la lista en YGOPRODeck ↗</a>` : '');
+      if (src === 'ygo' && v.list) mountYgoListTools(body, v.list, row.dataset.deck, row.dataset.who); };
     if (deckListCache.has(key)) { paintList(deckListCache.get(key)); if (!auto) showList(); return; }
     body.innerHTML = '<div class="ev-list ev-loading" aria-busy="true"><span></span><span></span><span></span><p>Cargando la lista…</p></div>';
     if (!auto) showList();
@@ -3651,6 +3652,7 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
           <span class="card-meta">${ev.date ? `📅 ${fmtShort(ev.date)}` : ''}${ev.date && ev.players ? ' · ' : ''}${ev.players ? `👥 ${Number(ev.players).toLocaleString('es-MX')} jugadores` : ''}</span></div>
         ${ev.url ? `<a class="ev-ext" href="${esc(ev.url)}" target="_blank" rel="noopener">Resultados ↗</a>` : ''}
       </header>
+      ${ev.topbar || ''}
       <div class="ev-body">
           ${champ ? `<div class="ev-champ ${champ.ref || ev.champion_list?.length ? `ev-pick${lead === champ ? ' is-active' : ''}` : ''}${focus?.(champ) ? ' ev-match' : ''}" ${pick(champ, lead === champ)}>
             <span class="ev-crown">🏆 Campeón</span>
@@ -3670,9 +3672,8 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 }
 
 // Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
-// Cartas de Yu-Gi-Oh!: la miniatura (168 px) en pantallas normales y la imagen grande (421 px) en pantallas de alta
-// densidad o al ampliarla con el mouse, para que no se vea pixeleada.
-const ygoSrcset = img => { const m = /^\/img\/ygo\/small\/(\d+)\.jpg$/.exec(img || ''); return m ? ` srcset="${img} 168w, /img/ygo/full/${m[1]}.jpg 421w" sizes="90px"` : ''; };
+// Cartas de Yu-Gi-Oh! en las listas: siempre la imagen grande (421 px), para que se vean nítidas en cualquier pantalla
+const ygoFull = img => (img || '').replace(/^\/img\/ygo\/small\//, '/img/ygo/full/');
 // Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
 document.addEventListener('error', e => {
   const im = e.target;
@@ -3681,25 +3682,115 @@ document.addEventListener('error', e => {
   fig.classList.add('noimg');
   im.replaceWith(Object.assign(document.createElement('span'), { className: 'ci-fallback', textContent: im.alt || '' }));
 }, true);
-// Al pasar el mouse por una carta que se amplía, se pide la imagen grande
-document.addEventListener('mouseover', e => {
-  const im = e.target instanceof HTMLImageElement && e.target.srcset && e.target.closest('.ev-cardimg, .vcard') ? e.target : null;
-  if (im && im.sizes !== '420px') im.sizes = '420px';
-}, { passive: true });
 
 function champListHTML(list, emptyMsg = 'La lista del campeón aún no está publicada.') {
   if (!list?.length) return `<div class="ev-list empty small">${emptyMsg}</div>`;
   const ygo = list.some(x => ['m', 's', 'x', 'd'].includes(x[2]));
   const groups = ygo ? [['m', 'Monstruos'], ['s', 'Mágicas'], ['t', 'Trampas'], ['x', 'Extra Deck'], ['d', 'Side Deck']]
     : [['p', 'Pokémon'], ['t', 'Entrenadores'], ['e', 'Energía']];
-  return `<div class="ev-list">${groups.map(([c, label]) => {
+  return `${ygo ? ygoListSummary(list) : ''}<div class="ev-list${ygo ? ' ygo' : ''}">${groups.map(([c, label]) => {
     const cards = list.filter(x => x[2] === c);
     if (!cards.length) return '';
     return `<div class="ev-group"><h3>${label} <span>${cards.reduce((a, x) => a + x[0], 0)}</span></h3>
-      <div class="ev-cards">${cards.map(([n, name, , img, id]) => { const y = id ? ` data-ygo="${esc(id)}" data-ygo-link` : ` title="${n}× ${esc(name)}"`; return img
-        ? `<figure class="ev-cardimg"${y}><img src="${esc(img)}"${ygoSrcset(img)} alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
-        : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span><b>${n}</b></figure>`; }).join('')}</div></div>`;
+      <div class="ev-cards">${cards.map(([n, name, , img, id, inf]) => {
+        // Yu-Gi-Oh!: al tocar la carta se abre su detalle (como en el resto del sitio); la imagen es la grande
+        const y = id ? ` data-ygo="${esc(id)}" data-ygo-link title="${n}× ${esc(name)}"` : ` title="${n}× ${esc(name)}"`;
+        const ban = inf && inf.l < 3 ? banBadge(inf.l, true) : '';
+        return img
+          ? `<figure class="ev-cardimg"${y}><img src="${esc(ygo ? ygoFull(img) : img)}" alt="${esc(name)}" loading="lazy" decoding="async">${ban}<b>${n}</b></figure>`
+          : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span>${ban}<b>${n}</b></figure>`; }).join('')}</div></div>`;
   }).join('')}</div>`;
+}
+
+// Resumen de una lista de Yu-Gi-Oh!: tamaño de cada parte, hand traps y cartas de la banlist
+function ygoListSummary(list) {
+  const sum = cats => list.filter(x => cats.includes(x[2])).reduce((a, x) => a + x[0], 0);
+  const ht = list.filter(x => x[5]?.ht && x[2] !== 'x').reduce((a, x) => a + x[0], 0);
+  const htMain = list.filter(x => x[5]?.ht && 'mst'.includes(x[2])).reduce((a, x) => a + x[0], 0);
+  const banned = list.filter(x => x[5] && x[5].l < 3);
+  const chip = (label, v, cls = '') => (v ? `<span class="ls-chip ${cls}"><b>${v}</b>${label}</span>` : '');
+  return `<div class="ls-summary">
+    ${chip('Main', sum('mst'))}${chip('monstruos', sum('m'), 'k-monster')}${chip('mágicas', sum('s'), 'k-spell')}${chip('trampas', sum('t'), 'k-trap')}
+    ${chip('Extra', sum('x'), 'k-extra')}${sum('d') ? chip('Side', sum('d')) : ''}
+    ${ht ? `<span class="ls-chip ht" title="Hand traps: ${htMain} en el Main y ${ht - htMain} en el Side"><b>${htMain}</b>hand traps${ht > htMain ? ` <small>+${ht - htMain} side</small>` : ''}</span>` : ''}
+    ${banned.length ? `<span class="ls-chip ban" title="${esc(banned.map(x => x[1]).join(', '))}"><b>${banned.length}</b>limitada${banned.length === 1 ? '' : 's'}</span>` : ''}
+  </div>`;
+}
+
+// Botones de una lista de Yu-Gi-Oh!: copiar a mis decks, exportar .ydk, qué me falta y comparar con la lista promedio
+let fxRateP = null;
+function mountYgoListTools(body, list, deckName, who) {
+  const cards = list.filter(x => x[4]);
+  if (!cards.length || !cards.some(x => ['m', 's', 'x'].includes(x[2]))) return;
+  const section = c => (c === 'x' ? 'extra' : c === 'd' ? 'side' : 'main');
+  const usd = cards.filter(x => x[2] !== 'd').reduce((a, x) => a + (x[5]?.p || 0) * x[0], 0);
+  const box = document.createElement('div');
+  box.className = 'ls-tools';
+  box.innerHTML = `<div class="ls-actions">
+      <button type="button" class="btn small primary" data-act="copy">📚 Copiar a mis decks</button>
+      <button type="button" class="btn small" data-act="ydk">📥 Exportar .ydk</button>
+      <button type="button" class="btn small" data-act="need">🛒 Qué me falta</button>
+      <button type="button" class="btn small" data-act="cmp">⚖️ Comparar con la lista promedio</button>
+      ${usd ? '<span class="ls-cost" title="Main + Extra, precio más bajo de TCGplayer">Costo aprox. <b>…</b></span>' : ''}
+    </div><div class="ls-out"></div>`;
+  body.querySelector('.ev-list').after(box);
+  const out = box.querySelector('.ls-out');
+  if (usd) {
+    fxRateP ??= api('/api/fx').then(r => r.fx?.rate || 0).catch(() => 0);
+    fxRateP.then(rate => { box.querySelector('.ls-cost b').textContent = rate ? money(Math.round(usd * rate)) : `US$${usd.toFixed(0)}`; });
+  }
+  box.querySelector('.ls-actions').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'copy') {
+      if (!currentUser) return go('#/login');
+      b.disabled = true;
+      try {
+        const deck = await deckFromIds(`${deckName} · ${who}`, cards.map(x => ({ id: x[5]?.c || x[4], qty: x[0], section: section(x[2]) })));
+        toast('Deck creado'); go(`#/decks/${deck.id}/editar`);
+      } catch (err) { toast(err.message); b.disabled = false; }
+    } else if (act === 'ydk') {
+      const ids = c => cards.filter(x => section(x[2]) === c).flatMap(x => Array(x[0]).fill(x[5]?.c || x[4])).join('\n');
+      const txt = `#created by Macai TCG\n#main\n${ids('main')}\n#extra\n${ids('extra')}\n!side\n${ids('side')}\n`;
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([txt], { type: 'text/plain' })), download: `${`${deckName} ${who}`.replace(/[^\w\- ]+/g, '').trim() || 'deck'}.ydk` });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast('Lista exportada: ábrela en YGO Omega, Master Duel o EDOPro');
+    } else if (act === 'need') {
+      b.disabled = true;
+      const { renderNeeds } = await import('./feat/deck-tools.js');
+      await renderNeeds(featCtx(), out, cards.filter(x => x[2] !== 'd').map(x => ({ id: x[4], name: x[1], kind: x[5]?.k || '', qty: x[0], price_usd: x[5]?.p || 0 })));
+      b.disabled = false;
+    } else if (act === 'cmp') {
+      b.disabled = true;
+      out.innerHTML = '<p class="muted">Comparando con las listas de torneo de este arquetipo…</p>';
+      try {
+        const { archetype: A } = await api(`/api/meta/yugioh/archetype?name=${encodeURIComponent(deckName)}`);
+        out.innerHTML = compareHTML(cards, A);
+      } catch (err) { out.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
+      b.disabled = false;
+    }
+  });
+}
+
+// Qué trae esta lista que la mayoría no juega (techs) y qué deja fuera del núcleo del arquetipo
+function compareHTML(cards, A) {
+  const ref = [...(A.cards?.main || []), ...(A.cards?.extra || [])];
+  if (!ref.length) return '<p class="muted">Este arquetipo no tiene suficientes listas recientes para comparar.</p>';
+  const byName = new Map(ref.map(c => [c.name.toLowerCase(), c]));
+  const mine = cards.filter(x => x[2] !== 'd');
+  const mineNames = new Set(mine.map(x => x[1].toLowerCase()));
+  const techs = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ r }) => !r || r.pct < 30)
+    .sort((a, b) => (a.r?.pct || 0) - (b.r?.pct || 0));
+  const cut = ref.filter(c => c.pct >= 65 && !mineNames.has(c.name.toLowerCase())).sort((a, b) => b.pct - a.pct);
+  const copies = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ x, r }) => r?.pct >= 65 && r.dist && x[0] !== r.dist.indexOf(Math.max(...r.dist)) + 1);
+  const item = (id, name, note) => `<li data-ygo="${esc(id)}" data-ygo-link><b>${esc(name)}</b><small>${note}</small></li>`;
+  const col = (title, hint, items) => `<div class="cmp-col"><h4>${title}</h4><p class="muted">${hint}</p>${items.length ? `<ul class="cmp-list">${items.join('')}</ul>` : '<p class="cmp-none">Ninguna</p>'}</div>`;
+  return `<div class="cmp-box"><p class="cmp-head">Contra <b>${A.cards?.lists || ''}</b> listas de torneo recientes de <a href="#/competitivo/yugioh/deck/${encodeURIComponent(A.name)}">${esc(A.name)}</a></p>
+    <div class="cmp-grid">
+      ${col('🎯 Sus techs', 'Cartas que pocas listas juegan', techs.map(({ x, r }) => item(x[4], x[1], `×${x[0]} · ${r ? `solo el ${Math.round(r.pct)} % la juega` : 'nadie más la juega'}`)))}
+      ${col('🚫 Lo que dejó fuera', 'Cartas que la mayoría sí juega', cut.map(c => item(c.id, c.name, `el ${Math.round(c.pct)} % la juega`)))}
+      ${col('🔄 Copias distintas', 'Del núcleo, pero con otro número de copias', copies.map(({ x, r }) => item(x[4], x[1], `×${x[0]} · lo común es ×${r.dist.indexOf(Math.max(...r.dist)) + 1}`)))}
+    </div></div>`;
 }
 
 // ---------- Próximos torneos (League Challenges y Cups en México) ----------
@@ -3849,8 +3940,9 @@ async function loadCards(game) {
 }
 
 // Imagen de una carta de Yu-Gi-Oh! (guardada en nuestro almacenamiento) o una inicial si aún no está
-const ygoFace = (id, images, name = '?') => (id && images?.[id]
-  ? `<img class="ygo-face" src="${esc(images[id])}" alt="" loading="lazy" data-ygo="${esc(id)}">`
+// Miniatura de un deck: el arte recortado de su carta principal (624 px, nítido a cualquier tamaño)
+const ygoFace = (id, images, name = '?') => (id && (images?.[id] || /^\d{1,10}$/.test(String(id)))
+  ? `<img class="ygo-face" src="${/^\d{1,10}$/.test(String(id)) ? `/img/ygo/art/${esc(id)}.jpg` : esc(images[id])}" alt="" loading="lazy" decoding="async" data-ygo="${esc(id)}">`
   : `<span class="deck-ico fallback" ${id ? `data-ygo="${esc(id)}"` : ''}>${esc(String(name)[0] || '?')}</span>`);
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
@@ -3861,7 +3953,10 @@ const ygoEvType = name => YGO_EV_TYPES.find(([, , re]) => re.test(name || ''))[0
 const YGO_EV_SIZES = [['', 'Cualquier tamaño'], ['100', '100+ jugadores'], ['300', '300+'], ['1000', '1,000+']];
 
 async function viewYgoEvents(params = new URLSearchParams()) {
-  const m = await loadYgo();
+  const [m, archs] = await Promise.all([loadYgo(), api('/api/meta/yugioh/archetypes').catch(() => ({ list: [] }))]);
+  // Tier de cada arquetipo (con sus nombres de YGOPRODeck) para colorear el resumen del top
+  const tierOf = new Map();
+  for (const a of archs.list || []) for (const n of [a.name, ...(a.ygopro || [])]) if (a.tier != null && !tierOf.has(n)) tierOf.set(n, a.tier);
   const img = m.images || {};
   const T = m.tournaments || { list: [] };
   // Mismo formato que los torneos de Pokémon: el campeón con su lista y el resto del top tocable
@@ -3884,6 +3979,16 @@ async function viewYgoEvents(params = new URLSearchParams()) {
     archStats.set(k, a);
   }
   const archList = [...archStats.values()].sort((a, b) => b.tops - a.tops || b.wins - a.wins);
+  // Resumen del top de cada torneo: cada arquetipo con cuántos lugares tuvo, coloreado por su tier
+  for (const ev of events) {
+    const cnt = new Map();
+    for (const x of ev.top) if (x.deck.name) { const c = cnt.get(x.deck.name) || { d: x.deck, n: 0, best: 99 }; c.n++; c.best = Math.min(c.best, x.place_n || 99); cnt.set(x.deck.name, c); }
+    const parts = [...cnt.values()].sort((a, b) => b.n - a.n || a.best - b.best);
+    const total = parts.reduce((a, c) => a + c.n, 0) || 1;
+    ev.topbar = `<div class="ev-topbar" aria-label="Arquetipos del top">
+      <div class="etb-bar">${parts.map(c => `<i class="t${tierOf.get(c.d.name) ?? 'x'}" style="flex:${c.n}" title="${esc(c.d.name)}: ${c.n} de ${total}"></i>`).join('')}</div>
+      <div class="etb-legend">${parts.map(c => `<span class="etb-item t${tierOf.get(c.d.name) ?? 'x'}">${icon(c.d)}<b>${esc(c.d.name)}</b>${c.n > 1 ? `<small>×${c.n}</small>` : ''}</span>`).join('')}</div></div>`;
+  }
   const typeCount = Object.fromEntries(YGO_EV_TYPES.map(([k]) => [k, events.filter(ev => ev.type === k).length]));
   const f = { deck: params.get('deck') || '', tipo: params.get('tipo') || '', min: params.get('min') || '' };
 
@@ -3915,7 +4020,15 @@ async function viewYgoEvents(params = new URLSearchParams()) {
     // Con arquetipo: cuántas veces quedó en el top y cuántos torneos ganó dentro de lo filtrado
     const hits = focus ? list.flatMap(ev => ev.top.filter(focus)) : [];
     count.innerHTML = list.length ? `<b>${list.length}</b> torneo${list.length === 1 ? '' : 's'}${focus ? ` con <b>${esc(f.deck)}</b> en el top · ${hits.length} lugar${hits.length === 1 ? '' : 'es'} en el top · ${hits.filter(x => x.place_n === 1).length} 🏆` : ''}${f.deck || f.tipo || f.min ? ' · <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}` : '';
-    feed.innerHTML = list.map((ev, i) => eventCard(ev, {}, i >= VISIBLE, 'ygo', icon, focus)).join('')
+    // Agrupados por semana (las fechas de YGOPRODeck son aproximadas: el día en que se publicó la lista)
+    let lastWeek = null;
+    const weekLabel = d => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return `Semana del ${t.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}`; };
+    feed.innerHTML = list.map((ev, i) => {
+      const w = ev.date ? week(ev.date) : null;
+      const head = w !== lastWeek && ev.date ? `<h3 class="ev-week" ${i >= VISIBLE ? 'hidden' : ''}>${weekLabel(ev.date)}</h3>` : '';
+      lastWeek = w;
+      return head + eventCard(ev, {}, i >= VISIBLE, 'ygo', icon, focus);
+    }).join('')
       + (list.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${list.length - VISIBLE} torneos más</button>` : '')
       || `<div class="empty">Ningún torneo reciente coincide con esos filtros.${f.deck || f.tipo || f.min ? ' <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}</div>`;
     document.querySelectorAll('#evType [data-t]').forEach(b => { const on = b.dataset.t === f.tipo; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
@@ -3924,6 +4037,7 @@ async function viewYgoEvents(params = new URLSearchParams()) {
     history.replaceState(null, '', `#/competitivo/yugioh/torneos${p.toString() ? `?${p}` : ''}`);
     bindEventPicks();
     document.getElementById('evMore')?.addEventListener('click', e => {
+      feed.querySelectorAll('.ev-week[hidden]').forEach(h => { h.hidden = false; });
       feed.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
       e.currentTarget.remove();
     });

@@ -1468,7 +1468,7 @@ main { z-index: 1; }
 .game-switch a.active.yg { color: #fff; background: linear-gradient(135deg, #b794ff, var(--yugioh)); }
 @media (max-width: 760px) { .comp-top { gap: .5rem; } .comp-top .comp-nav { width: 100%; } }
 
-.ygo-face { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; object-position: center 22%; flex: none; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.ygo-face { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; object-position: center 30%; flex: none; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .stat-tile .ygo-face { width: 30px; height: 30px; }
 .tier { display: inline-block; font-weight: 900; font-size: .78rem; padding: .08rem .55rem; border-radius: 999px; color: var(--ink-soft); background: #efe3c6; }
 .tier.t1 { color: #6b3d00; background: linear-gradient(135deg, #ffe08a, var(--gold)); }
@@ -3078,3 +3078,58 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
   .evf-row select { flex: 1 1 100%; }
   .evf-label { display: none; }
 }
+
+/* Listas de torneo de Yu-Gi-Oh!: cartas más grandes y nítidas; al tocarlas se abre su detalle (sin zoom al pasar el mouse) */
+.ev-list.ygo .ev-cards { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: .45rem; }
+.ev-list.ygo .ev-cardimg { cursor: pointer; border-radius: 6px; }
+.ev-list.ygo .ev-cardimg img { image-rendering: auto; }
+@media (hover: hover) { .ev-list.ygo .ev-cardimg:not(.noimg):hover { transform: translateY(-3px); box-shadow: 0 8px 18px rgba(0,0,0,.4), 0 0 0 2px var(--yg-gold); overflow: hidden; } }
+.ev-list.ygo .ev-cardimg .ban-badge { position: absolute; left: 3px; top: 3px; }
+@media (max-width: 700px) { .ev-list.ygo .ev-cards { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: .35rem; } }
+
+/* Resumen de la lista */
+.ls-summary { display: flex; flex-wrap: wrap; gap: .35rem; margin: .2rem 0 .7rem; }
+.ls-chip { display: inline-flex; align-items: baseline; gap: .3rem; padding: .2rem .6rem; border-radius: 999px; font-size: .8rem; color: var(--ink-soft);
+  background: rgba(255,250,235,.75); box-shadow: inset 0 0 0 1px rgba(90,64,30,.22); }
+.ls-chip b { font-family: var(--font-title); font-size: .95rem; color: var(--ink); }
+.ls-chip.k-monster b { color: #b3561f; } .ls-chip.k-spell b { color: #157a68; } .ls-chip.k-trap b { color: #9c3a6c; } .ls-chip.k-extra b { color: #5b3f8f; }
+.ls-chip.ht { box-shadow: inset 0 0 0 1px rgba(184,134,43,.6); background: #fff3d1; }
+.ls-chip.ban { box-shadow: inset 0 0 0 1px rgba(176,48,63,.45); background: #ffe8ea; } .ls-chip.ban b { color: #b0303f; }
+.ls-chip small { font-size: .72rem; }
+
+/* Botones de la lista y comparación con la lista promedio */
+.ls-tools { margin-top: .9rem; }
+.ls-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.ls-cost { margin-left: auto; color: var(--ink-soft); font-size: .88rem; }
+.ls-cost b { font-family: var(--font-title); font-size: 1.05rem; color: #0f7a52; }
+.ls-out:not(:empty) { margin-top: .8rem; }
+.cmp-box { padding: .9rem 1rem; border-radius: 12px; background: rgba(255,250,235,.7); box-shadow: inset 0 0 0 1px rgba(90,64,30,.22); }
+.cmp-head { margin: 0 0 .7rem; color: var(--ink-soft); }
+.cmp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.cmp-col h4 { margin: 0; font-family: var(--font-title); font-size: 1rem; color: var(--ink); }
+.cmp-col > p.muted { margin: .1rem 0 .5rem; font-size: .8rem; color: var(--ink-soft); }
+.cmp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.cmp-list li { display: grid; padding: .35rem .6rem; border-radius: 8px; background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.15); cursor: pointer; }
+.cmp-list li:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
+.cmp-list b { font-size: .9rem; color: var(--ink); } .cmp-list small { font-size: .76rem; color: var(--ink-soft); }
+.cmp-none { color: var(--ink-soft); font-style: italic; margin: 0; }
+@media (max-width: 800px) { .cmp-grid { grid-template-columns: minmax(0, 1fr); } .ls-cost { margin-left: 0; width: 100%; } }
+
+/* Resumen del top de cada torneo: barra por arquetipo con el color de su tier */
+.ev-topbar { margin: -.2rem 0 1rem; }
+.etb-bar { display: flex; gap: 2px; height: 8px; border-radius: 99px; overflow: hidden; margin-bottom: .5rem; }
+.etb-bar i { display: block; min-width: 6px; }
+.etb-bar i.t0, .etb-item.t0 { --c: var(--yg-crimson); } .etb-bar i.t1, .etb-item.t1 { --c: var(--yg-gold); }
+.etb-bar i.t2, .etb-item.t2 { --c: #9aa4ad; } .etb-bar i.t3, .etb-item.t3 { --c: #b47744; } .etb-bar i.tx, .etb-item.tx { --c: #7c6a8f; }
+.etb-bar i { background: var(--c); }
+.etb-legend { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.etb-item { display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; color: var(--ink); padding-right: .2rem; }
+.etb-item::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.etb-item .ygo-face, .etb-item .deck-ico { width: 20px; height: 20px; border-radius: 50%; box-shadow: none; }
+.etb-item b { font-weight: 700; } .etb-item small { color: var(--ink-soft); }
+
+/* Separador por semana */
+.ev-week[hidden] { display: none !important; }
+.ev-week { margin: .6rem 0 -.4rem; font-family: var(--font-title); font-size: 1rem; letter-spacing: .06em; color: var(--yg-gold); display: flex; align-items: center; gap: .7rem; }
+.ev-week::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(226,184,80,.5), transparent); }
+.ev-feed > .ev-week:first-child { margin-top: 0; }

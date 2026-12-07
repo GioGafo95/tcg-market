@@ -1423,8 +1423,15 @@ app.get('/api/meta/decklist', async (req, res) => {
       await repo.putKV(key, d).catch(() => {});
     }
     const imgOf = id => { const v = d.img_map?.[id] ?? String(id || ''); return /^\d{1,10}$/.test(v) ? `/img/ygo/small/${v}.jpg` : ''; };
-    res.set('Cache-Control', d.img_v2 ? 'public, max-age=86400' : 'no-store');
-    return res.json({ list: d.list.map(([n, name, cat, id]) => [n, name, cat, imgOf(id), id]), url: d.url || null });
+    // Datos de cada carta para el resumen y los botones de la lista: precio (USD), copias permitidas en la banlist y si es hand trap
+    const [db, ban] = await Promise.all([ygoDb.load().catch(() => null), banById().catch(() => ({}))]);
+    const info = (id, name) => {
+      const c = db?.byId?.get(String(d.img_map?.[id] || id)) || db?.byName?.get(String(name).toLowerCase());
+      const cid = c ? String(c.id) : String(id);
+      return { c: cid, p: c?.p || 0, l: ban[cid] ?? ban[String(id)] ?? 3, ht: HAND_TRAPS.has(String(name).toLowerCase()) ? 1 : 0, k: c?.k || '' };
+    };
+    res.set('Cache-Control', d.img_v2 ? 'public, max-age=3600' : 'no-store');
+    return res.json({ list: d.list.map(([n, name, cat, id]) => [n, name, cat, imgOf(id), id, info(id, name)]), url: d.url || null });
   }
   const src = req.query.src === 'online' ? 'online' : 'official';
   const snap = await getMetaSnapshot().catch(() => null);
@@ -1453,6 +1460,13 @@ app.get('/api/meta/decklist', async (req, res) => {
   if (!lists[ref]?.length) throw new HttpError(404, 'Este jugador no publicó su lista.');
   res.json({ list: lists[ref] });
 });
+
+// Hand traps más comunes (se activan desde la mano en el turno del rival); para el resumen de cada lista
+const HAND_TRAPS = new Set(['ash blossom & joyous spring', 'maxx "c"', 'effect veiler', 'ghost ogre & snow rabbit', 'ghost belle & haunted mansion',
+  'ghost mourner & moonlit chill', 'droll & lock bird', 'nibiru, the primal being', 'd.d. crow', 'psy-framegear gamma', 'infinite impermanence',
+  'mulcharmy purulia', 'mulcharmy fuwalos', 'mulcharmy meowls', 'dimension shifter', 'artifact lancea', 'skull meister', 'contact "c"',
+  'retaliating "c"', 'bystial magnamhut', 'bystial druiswurm', 'dominus impulse', 'dominus purge', 'fantastical dragon phantazmay',
+  'ghost sister & spooky dogwood', 'gnomaterial', 'herald of orange light', 'token collector']);
 
 // Cartas de las listas del top de los torneos recientes de Yu-Gi-Oh! (se calcula una vez por foto del metajuego)
 let tournamentIdsMemo = { at: null, ids: [] };
@@ -1483,7 +1497,9 @@ app.post('/api/meta/refresh', async (req, res) => {
     const snap = await getYgoSnapshot().catch(() => null);
     const faces = snap ? buildArchetypes(snap).map(a => String(a.face || '')).filter(id => /^\d+$/.test(id)) : [];
     const deckIds = snap ? await tournamentCardIds(snap) : [];
-    const items = [...faces.flatMap(id => [['art', id], ['small', id]]), ...deckIds.map(id => ['small', id]), ...deckIds.map(id => ['full', id])];
+    // Portadas de los decks del top (se muestran recortadas en círculo: se usa el arte)
+    const covers = snap ? [...new Set((snap.tournaments?.list || []).flatMap(ev => (ev.top || []).map(x => String(x.cover || ''))).filter(id => /^\d+$/.test(id)))] : [];
+    const items = [...faces.flatMap(id => [['art', id], ['small', id]]), ...covers.map(id => ['art', id]), ...deckIds.map(id => ['small', id]), ...deckIds.map(id => ['full', id])];
     const { failed_ids, ...r } = await ygoDb.prewarm(items, 20000);
     return res.json({ ok: true, part: 'ygoart', archetypes: faces.length, deck_cards: deckIds.length, ...r });
   }
