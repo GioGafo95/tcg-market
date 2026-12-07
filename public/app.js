@@ -3632,11 +3632,12 @@ function bindEventPicks() {
 }
 
 // Un torneo: encabezado, campeón con su lista completa y el resto del top 8
-function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)) {
+function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites), focus = null) {
   const champ = ev.top.find(x => x.placing === 1);
   const rest = ev.top.filter(x => x.placing !== 1);
   // Sin campeón publicado: la lista que se muestra de entrada es la del mejor lugar que sí tiene lista
-  const lead = champ || rest.find(x => x.ref) || null;
+  // Con un filtro de arquetipo (focus), la lista que se abre es la del jugador mejor colocado con ese arquetipo
+  const lead = (focus && (ev.top.find(x => focus(x) && (x.ref || (x === champ && ev.champion_list?.length))))) || champ || rest.find(x => x.ref) || null;
   const rec = r => (r ? ` · ${r.wins}-${r.losses}-${r.ties}` : '');
   if (champ && ev.champion_list?.length) deckListCache.set(`${src}:${ev.id}:${champ.ref || ''}`, ev.champion_list);
   // Atributos para que la fila se pueda tocar (solo si hay una lista que pedir)
@@ -3651,13 +3652,13 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
         ${ev.url ? `<a class="ev-ext" href="${esc(ev.url)}" target="_blank" rel="noopener">Resultados ↗</a>` : ''}
       </header>
       <div class="ev-body">
-          ${champ ? `<div class="ev-champ ${champ.ref || ev.champion_list?.length ? 'ev-pick is-active' : ''}" ${pick(champ, true)}>
+          ${champ ? `<div class="ev-champ ${champ.ref || ev.champion_list?.length ? `ev-pick${lead === champ ? ' is-active' : ''}` : ''}${focus?.(champ) ? ' ev-match' : ''}" ${pick(champ, lead === champ)}>
             <span class="ev-crown">🏆 Campeón</span>
             <div class="ev-champ-deck">${iconOf(champ.deck)}<div><b>${esc(champ.deck.name)}</b>
               <small>${esc(champ.name)}${rec(champ.record)}</small></div></div>
           </div>` : ''}
           ${rest.length ? `<ol class="ev-rest">${rest.map(x => `
-            <li class="${x.ref ? `ev-pick${x === lead ? ' is-active' : ''}` : 'no-list'}" ${pick(x, x === lead)}><span class="place">${x.placing}</span>${iconOf(x.deck)}
+            <li class="${x.ref ? `ev-pick${x === lead ? ' is-active' : ''}` : 'no-list'}${focus?.(x) ? ' ev-match' : ''}" ${pick(x, x === lead)}><span class="place">${x.placing}</span>${iconOf(x.deck)}
               <span class="one-line"><b>${esc(x.deck.name)}</b><small>${esc(x.name)}${rec(x.record)}</small></span></li>`).join('')}</ol>` : ''}
         <div class="ev-list-wrap" data-ev="${esc(String(ev.id))}" data-src="${src}">
           ${lead ? `<div class="ev-list-head"><span>Lista de</span> <b>${esc(lead.name)}</b> · ${esc(lead.deck.name)}</div>` : '<div class="ev-list-head"></div>'}
@@ -3853,32 +3854,90 @@ const ygoFace = (id, images, name = '?') => (id && images?.[id]
   : `<span class="deck-ico fallback" ${id ? `data-ygo="${esc(id)}"` : ''}>${esc(String(name)[0] || '?')}</span>`);
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
-async function viewYgoEvents() {
+// Tipo de torneo según su nombre (YGOPRODeck no lo da por separado)
+const YGO_EV_TYPES = [['ycs', 'YCS', /\bYCS\b|Yu-Gi-Oh! Championship Series/i], ['nacional', 'Nacionales', /National|Nacional|\bWCQ\b(?!.*Regional)/i],
+  ['regional', 'Regionales', /Regional/i], ['otros', 'Otros', /./]];
+const ygoEvType = name => YGO_EV_TYPES.find(([, , re]) => re.test(name || ''))[0];
+const YGO_EV_SIZES = [['', 'Cualquier tamaño'], ['100', '100+ jugadores'], ['300', '300+'], ['1000', '1,000+']];
+
+async function viewYgoEvents(params = new URLSearchParams()) {
   const m = await loadYgo();
   const img = m.images || {};
   const T = m.tournaments || { list: [] };
   // Mismo formato que los torneos de Pokémon: el campeón con su lista y el resto del top tocable
   const events = (T.list || []).filter(ev => ev.top?.length).map(ev => ({
-    id: ev.id, name: ev.name, date: ev.date, players: ev.players,
-    top: ev.top.map(x => ({ ref: x.ref, name: x.name || 'Jugador', placing: x.place_n === 1 ? 1 : x.place_n === 2 ? 2 : `T${x.place_n}`, deck: { name: x.archetype, cover: x.cover } })),
+    id: ev.id, name: ev.name, date: ev.date, players: ev.players, type: ygoEvType(ev.name),
+    top: ev.top.map(x => ({ ref: x.ref, name: x.name || 'Jugador', placing: x.place_n === 1 ? 1 : x.place_n === 2 ? 2 : `T${x.place_n}`, place_n: x.place_n, deck: { name: x.archetype, cover: x.cover } })),
   }));
   // Las fechas son aproximadas: se ordena por semana (la más reciente primero) y dentro de la semana, por tamaño del torneo
   const week = d => (d ? Math.floor((Date.parse(d) / 86400e3 + 3) / 7) : 0);
   events.sort((a, b) => week(b.date) - week(a.date) || (b.players || 0) - (a.players || 0));
   const VISIBLE = 6;
   const icon = d => ygoFace(d.cover, img, d.name);
+
+  // Arquetipos que aparecen en los tops: cuántas veces y cuántos torneos ganaron (para los accesos rápidos)
+  const archStats = new Map();
+  for (const ev of events) for (const x of ev.top) {
+    const k = x.deck.name; if (!k) continue;
+    const a = archStats.get(k) || { name: k, cover: x.deck.cover, tops: 0, wins: 0 };
+    a.tops++; if (x.place_n === 1) a.wins++;
+    archStats.set(k, a);
+  }
+  const archList = [...archStats.values()].sort((a, b) => b.tops - a.tops || b.wins - a.wins);
+  const typeCount = Object.fromEntries(YGO_EV_TYPES.map(([k]) => [k, events.filter(ev => ev.type === k).length]));
+  const f = { deck: params.get('deck') || '', tipo: params.get('tipo') || '', min: params.get('min') || '' };
+
   $app.innerHTML = `
     ${compNav('resultados', 'yugioh')}
     <div class="page-head"><div><h1>🏟️ Resultados de Yu-Gi-Oh!</h1>
       <p class="muted">Tops de torneos oficiales recientes (YCS, WCQ Regionales y más). Toca a cualquier jugador para ver su lista: main, Extra y Side Deck.</p></div></div>
-    <div class="ev-feed">${events.map((ev, i) => eventCard(ev, {}, i >= VISIBLE, 'ygo', icon)).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
-    ${events.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${events.length - VISIBLE} torneos más</button>` : ''}
+    <section class="panel ev-filters" aria-label="Filtrar torneos">
+      <div class="evf-row">
+        <label class="evf-search">🔎<input type="search" id="evDeck" list="evDeckList" value="${esc(f.deck)}" placeholder="Buscar arquetipo (p. ej. Snake-Eye)…" aria-label="Arquetipo"></label>
+        <datalist id="evDeckList">${archList.map(a => `<option value="${esc(a.name)}">`).join('')}</datalist>
+        <div class="segmented" id="evType" role="group" aria-label="Tipo de torneo"><button type="button" data-t="">Todos <small>${events.length}</small></button>${YGO_EV_TYPES.filter(([k]) => typeCount[k]).map(([k, t]) => `<button type="button" data-t="${k}">${t} <small>${typeCount[k]}</small></button>`).join('')}</div>
+        <select id="evMin" aria-label="Tamaño del torneo">${YGO_EV_SIZES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
+      </div>
+      <div class="evf-archs" id="evArchs"><span class="evf-label">Más vistos en los tops:</span>${archList.slice(0, 12).map(a => `<button type="button" class="evf-arch" data-deck="${esc(a.name)}">${icon(a)}<b>${esc(a.name)}</b><small>${a.tops}${a.wins ? ` · ${a.wins} 🏆` : ''}</small></button>`).join('')}</div>
+    </section>
+    <p class="ev-count" id="evCount" aria-live="polite"></p>
+    <div class="ev-feed" id="evFeed"></div>
     <p class="card-meta source-note">Fuente: <a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks" target="_blank" rel="noopener">Tournament Meta Decks de YGOPRODeck</a> (las fechas son aproximadas: el día en que se publicó la lista).</p>`;
-  bindEventPicks();
-  document.getElementById('evMore')?.addEventListener('click', e => {
-    $app.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
-    e.currentTarget.remove();
+
+  const feed = document.getElementById('evFeed'), count = document.getElementById('evCount');
+  const deckIn = document.getElementById('evDeck'), minSel = document.getElementById('evMin');
+  minSel.value = f.min;
+  const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const render = () => {
+    const q = norm(f.deck);
+    const focus = q ? x => norm(x.deck.name).includes(q) : null;
+    const list = events.filter(ev => (!f.tipo || ev.type === f.tipo) && (!f.min || (ev.players || 0) >= Number(f.min)) && (!focus || ev.top.some(focus)));
+    // Con arquetipo: cuántas veces quedó en el top y cuántos torneos ganó dentro de lo filtrado
+    const hits = focus ? list.flatMap(ev => ev.top.filter(focus)) : [];
+    count.innerHTML = list.length ? `<b>${list.length}</b> torneo${list.length === 1 ? '' : 's'}${focus ? ` con <b>${esc(f.deck)}</b> en el top · ${hits.length} lugar${hits.length === 1 ? '' : 'es'} en el top · ${hits.filter(x => x.place_n === 1).length} 🏆` : ''}${f.deck || f.tipo || f.min ? ' · <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}` : '';
+    feed.innerHTML = list.map((ev, i) => eventCard(ev, {}, i >= VISIBLE, 'ygo', icon, focus)).join('')
+      + (list.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${list.length - VISIBLE} torneos más</button>` : '')
+      || `<div class="empty">Ningún torneo reciente coincide con esos filtros.${f.deck || f.tipo || f.min ? ' <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}</div>`;
+    document.querySelectorAll('#evType [data-t]').forEach(b => { const on = b.dataset.t === f.tipo; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('#evArchs [data-deck]').forEach(b => b.classList.toggle('active', norm(b.dataset.deck) === q));
+    const p = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    history.replaceState(null, '', `#/competitivo/yugioh/torneos${p.toString() ? `?${p}` : ''}`);
+    bindEventPicks();
+    document.getElementById('evMore')?.addEventListener('click', e => {
+      feed.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
+      e.currentTarget.remove();
+    });
+    document.querySelectorAll('#evClear').forEach(b => b.addEventListener('click', () => { f.deck = f.tipo = f.min = ''; deckIn.value = ''; minSel.value = ''; render(); }));
+  };
+  let t;
+  deckIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { f.deck = deckIn.value.trim(); render(); }, 250); });
+  minSel.addEventListener('change', () => { f.min = minSel.value; render(); });
+  document.getElementById('evType').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { f.tipo = b.dataset.t; render(); } });
+  document.getElementById('evArchs').addEventListener('click', e => {
+    const b = e.target.closest('[data-deck]'); if (!b) return;
+    f.deck = norm(b.dataset.deck) === norm(f.deck) ? '' : b.dataset.deck; deckIn.value = f.deck; render();
   });
+  render();
 }
 
 // Cartas más usadas: staples, side deck y techs, en general o por arquetipo
@@ -4594,7 +4653,7 @@ async function route(parts, params) {
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
           // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
-          return parts[2] === 'torneos' ? await viewYgoEvents() : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
+          return parts[2] === 'torneos' ? await viewYgoEvents(params) : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
         }
         if (parts[1] === 'enfrentamientos') return await viewMatchups(params);
         if (parts[1] === 'cartas') return await viewCardUsage(params);
