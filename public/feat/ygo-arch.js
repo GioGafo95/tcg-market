@@ -209,7 +209,7 @@ export async function viewArchetype(c, name) {
       </div>
       <div class="sug-list">${[['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']].map(([k, t]) => sug[k].length ? `<div><h3>${t} <small>${sug[k].reduce((n, x) => n + x.qty, 0)}</small></h3>
         <div class="vdeck">${sug[k].map(x => `<button type="button" class="vcard k-${e(x.kind || '')}" data-ygo="${e(x.id)}" title="${e(x.name)}">
-          ${img[x.id] ? `<img src="${e(img[x.id])}" alt="${e(x.name)}" loading="lazy">` : `<span class="vc-name">${e(x.name)}</span>`}
+          ${img[x.id] ? `<img src="${e(img[x.id])}"${/^\/img\/ygo\/small\/\d+\.jpg$/.test(img[x.id]) ? ` srcset="${e(img[x.id])} 168w, /img/ygo/full/${e(x.id)}.jpg 421w" sizes="110px"` : ''} alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
           <span class="vc-qty">×${x.qty}</span>${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</button>`).join('')}</div></div>` : '').join('')}</div>
       <div id="needBox"></div>
     </section>

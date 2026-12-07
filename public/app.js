@@ -3669,6 +3669,23 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 }
 
 // Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
+// Cartas de Yu-Gi-Oh!: la miniatura (168 px) en pantallas normales y la imagen grande (421 px) en pantallas de alta
+// densidad o al ampliarla con el mouse, para que no se vea pixeleada.
+const ygoSrcset = img => { const m = /^\/img\/ygo\/small\/(\d+)\.jpg$/.exec(img || ''); return m ? ` srcset="${img} 168w, /img/ygo/full/${m[1]}.jpg 421w" sizes="90px"` : ''; };
+// Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
+document.addEventListener('error', e => {
+  const im = e.target;
+  if (!(im instanceof HTMLImageElement) || !im.closest('.ev-cardimg, .vcard')) return;
+  const fig = im.parentNode;
+  fig.classList.add('noimg');
+  im.replaceWith(Object.assign(document.createElement('span'), { className: 'ci-fallback', textContent: im.alt || '' }));
+}, true);
+// Al pasar el mouse por una carta que se amplía, se pide la imagen grande
+document.addEventListener('mouseover', e => {
+  const im = e.target instanceof HTMLImageElement && e.target.srcset && e.target.closest('.ev-cardimg, .vcard') ? e.target : null;
+  if (im && im.sizes !== '420px') im.sizes = '420px';
+}, { passive: true });
+
 function champListHTML(list, emptyMsg = 'La lista del campeón aún no está publicada.') {
   if (!list?.length) return `<div class="ev-list empty small">${emptyMsg}</div>`;
   const ygo = list.some(x => ['m', 's', 'x', 'd'].includes(x[2]));
@@ -3679,7 +3696,7 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
     if (!cards.length) return '';
     return `<div class="ev-group"><h3>${label} <span>${cards.reduce((a, x) => a + x[0], 0)}</span></h3>
       <div class="ev-cards">${cards.map(([n, name, , img, id]) => { const y = id ? ` data-ygo="${esc(id)}" data-ygo-link` : ` title="${n}× ${esc(name)}"`; return img
-        ? `<figure class="ev-cardimg"${y}><img src="${esc(img)}" alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
+        ? `<figure class="ev-cardimg"${y}><img src="${esc(img)}"${ygoSrcset(img)} alt="${esc(name)}" loading="lazy" decoding="async"><b>${n}</b></figure>`
         : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span><b>${n}</b></figure>`; }).join('')}</div></div>`;
   }).join('')}</div>`;
 }

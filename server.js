@@ -11,7 +11,7 @@ import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructur
 import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
-import { buildYgoSnapshot, ensureImages } from './ygo-meta.js';
+import { buildYgoSnapshot } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
@@ -1403,14 +1403,28 @@ app.get('/api/meta/decklist', async (req, res) => {
     const key = `ygo-deck-${ref}`;
     const d = await repo.getKV(key).catch(() => null);
     if (!d?.list?.length) throw new HttpError(404, 'Esta lista aún no está disponible; intenta después de la próxima actualización.');
-    if (!d.images_done) {
-      const imgs = await ensureImages(d.list.map(x => x[3]), snap.images || {}, 70).catch(() => ({}));
-      d.list = d.list.map(([n, name, cat, id, img]) => [n, name, cat, id, imgs[id] || img || '']);
-      d.images_done = d.list.every(x => x[4]);
+    // Imágenes: la pequeña y la grande de cada carta se guardan en nuestro almacenamiento antes de responder
+    // (pedirlas todas a la vez desde el navegador rebasa el límite de YGOPRODeck y algunas no cargaban).
+    // Si YGOPRODeck no tiene la imagen con esa id, se busca la carta por nombre en la base completa.
+    if (!d.img_v2) {
+      const ids = [...new Set(d.list.map(x => String(x[3] || '')).filter(id => /^\d{1,10}$/.test(id)))];
+      const r = await ygoDb.prewarm(ids.flatMap(id => [['small', id], ['full', id]]), 9000);
+      const bad = new Set(r.failed_ids.filter(k => k.startsWith('small/')).map(k => k.slice(6)));
+      const map = { ...(d.img_map || {}) };
+      let pending = 0;
+      for (const [, name, , id] of d.list) {
+        if (!bad.has(String(id))) continue;
+        const alt = await ygoDb.idByName(name).catch(() => null);
+        if (alt && alt !== String(id) && (await ygoDb.prewarm([['small', alt], ['full', alt]], 3000)).failed === 0) map[id] = alt;
+        else pending++;   // se vuelve a intentar la próxima vez que alguien abra la lista
+      }
+      d.img_map = map;
+      d.img_v2 = r.done && !pending;
       await repo.putKV(key, d).catch(() => {});
     }
-    res.set('Cache-Control', d.images_done ? 'public, max-age=86400' : 'no-store');
-    return res.json({ list: d.list.map(([n, name, cat, id, img]) => [n, name, cat, img, id]), url: d.url || null });
+    const imgOf = id => { const v = d.img_map?.[id] ?? String(id || ''); return /^\d{1,10}$/.test(v) ? `/img/ygo/small/${v}.jpg` : ''; };
+    res.set('Cache-Control', d.img_v2 ? 'public, max-age=86400' : 'no-store');
+    return res.json({ list: d.list.map(([n, name, cat, id]) => [n, name, cat, imgOf(id), id]), url: d.url || null });
   }
   const src = req.query.src === 'online' ? 'online' : 'official';
   const snap = await getMetaSnapshot().catch(() => null);
@@ -1440,17 +1454,38 @@ app.get('/api/meta/decklist', async (req, res) => {
   res.json({ list: lists[ref] });
 });
 
+// Cartas de las listas del top de los torneos recientes de Yu-Gi-Oh! (se calcula una vez por foto del metajuego)
+let tournamentIdsMemo = { at: null, ids: [] };
+async function tournamentCardIds(snap) {
+  if (tournamentIdsMemo.at === snap.updated_at) return tournamentIdsMemo.ids;
+  const refs = [...new Set((snap.tournaments?.list || []).flatMap(ev => (ev.top || []).map(x => x.ref)).filter(r => /^\d{1,12}$/.test(String(r || ''))))];
+  const ids = new Set();
+  let i = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (i < refs.length) {
+      const d = await repo.getKV(`ygo-deck-${refs[i++]}`).catch(() => null);
+      for (const x of d?.list || []) { const id = String(d.img_map?.[x[3]] || x[3] || ''); if (/^\d{1,10}$/.test(id)) ids.add(id); }
+    }
+  }));
+  tournamentIdsMemo = { at: snap.updated_at, ids: [...ids] };
+  return tournamentIdsMemo.ids;
+}
+
 // Rehace la foto si tiene más de 5 h (cualquiera puede llamarlo: como mucho provoca una actualización cada 5 h).
 // Un administrador puede forzarla con ?force=1.
 // ?part=pokemon (por defecto) o ?part=yugioh: cada parte se actualiza por separado (la función tiene 30 s)
 app.post('/api/meta/refresh', async (req, res) => {
   // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
-  // Arte de cada arquetipo de la tier list (y su miniatura): se guarda antes de que alguien lo pida
+  // Arte de cada arquetipo de la tier list y las imágenes (pequeña y grande) de las listas de los torneos recientes:
+  // se guardan antes de que alguien las pida. Avanza ~20 s por llamada hasta done = true.
   if (req.query.part === 'ygoart') {
     const snap = await getYgoSnapshot().catch(() => null);
     const faces = snap ? buildArchetypes(snap).map(a => String(a.face || '')).filter(id => /^\d+$/.test(id)) : [];
-    return res.json({ ok: true, part: 'ygoart', archetypes: faces.length, ...(await ygoDb.prewarm(faces.flatMap(id => [['art', id], ['small', id]]), 20000)) });
+    const deckIds = snap ? await tournamentCardIds(snap) : [];
+    const items = [...faces.flatMap(id => [['art', id], ['small', id]]), ...deckIds.map(id => ['small', id]), ...deckIds.map(id => ['full', id])];
+    const { failed_ids, ...r } = await ygoDb.prewarm(items, 20000);
+    return res.json({ ok: true, part: 'ygoart', archetypes: faces.length, deck_cards: deckIds.length, ...r });
   }
   if (req.query.part === 'techs') {
     // Si ya está todo descargado, como mucho una vez por hora (cualquiera puede llamarlo)

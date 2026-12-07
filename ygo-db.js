@@ -40,7 +40,8 @@ export function createYgoDb({ files, HttpError }) {
 
   // ---------- Imágenes ----------
   let active = 0; const queue = [];
-  const slot = () => new Promise(r => { if (active < 6) { active++; r(); } else queue.push(r); });
+  // Como mucho 5 descargas a la vez: YGOPRODeck permite 20 peticiones por segundo
+  const slot = () => new Promise(r => { if (active < 5) { active++; r(); } else queue.push(r); });
   const release = () => { active--; const n = queue.shift(); if (n) { active++; n(); } };
   const inflight = new Map();
   // Copia en memoria de las imágenes más pedidas (arte de la tier list): así una instancia caliente no vuelve a leer S3
@@ -75,18 +76,29 @@ export function createYgoDb({ files, HttpError }) {
 
   // Deja guardadas de antemano las imágenes que se van a pedir (p. ej. el arte de cada arquetipo de la tier list),
   // para que ninguna visita espere a que se bajen de YGOPRODeck. Avanza hasta budgetMs; done = false si faltaron.
+  const saved = new Set();   // imágenes que ya sabemos guardadas (para no revisarlas otra vez en cada llamada)
   async function prewarm(items, budgetMs = 20000) {
     const t0 = Date.now(), todo = [...new Set(items.map(([k, id]) => `${k}/${id}`))];
-    let fetched = 0, stored = 0, failed = 0;
-    await Promise.all(Array.from({ length: 6 }, async () => {
+    let fetched = 0, stored = 0;
+    const failed = [];
+    // 10 a la vez para revisar lo que ya está guardado; las descargas siguen limitadas a 5 por image()
+    await Promise.all(Array.from({ length: 10 }, async () => {
       while (todo.length && Date.now() - t0 < budgetMs) {
         const [kind, id] = todo.shift().split('/');
         if (!IMG_DIR[kind] || !/^\d{1,10}$/.test(id)) continue;
-        if (fileExists && await fileExists(`ygo-img/${kind}/${id}.jpg`).catch(() => false)) { stored++; continue; }
-        if (await image(kind, id).catch(() => null)) fetched++; else failed++;
+        const key = `ygo-img/${kind}/${id}.jpg`;
+        if (saved.has(key) || (fileExists && await fileExists(key).catch(() => false))) { saved.add(key); stored++; continue; }
+        if (await image(kind, id).catch(() => null)) { saved.add(key); fetched++; } else failed.push(`${kind}/${id}`);
       }
     }));
-    return { fetched, stored, failed, left: todo.length, done: !todo.length };
+    return { fetched, stored, failed: failed.length, failed_ids: failed, left: todo.length, done: !todo.length };
+  }
+
+  // Id de la carta según su nombre en la base completa (para listas que traen una id que YGOPRODeck no reconoce)
+  async function idByName(name) {
+    const db = await load().catch(() => null);
+    const c = db?.byName?.get(String(name || '').toLowerCase());
+    return c ? String(c.id) : null;
   }
 
   // ---------- Base de datos ----------
@@ -102,6 +114,7 @@ export function createYgoDb({ files, HttpError }) {
   function prepare(db) {
     for (const c of db.cards) c._q = normTxt(`${c.n} ${c.es || ''}`);
     db.byId = new Map(db.cards.map(c => [String(c.id), c]));
+    db.byName = new Map(db.cards.map(c => [String(c.n).toLowerCase(), c]));
     return db;
   }
   const getJSON = async url => {
@@ -213,5 +226,5 @@ export function createYgoDb({ files, HttpError }) {
         archetypes: count(c => c.ar) });
     });
   }
-  return { mount, refresh, load, searchNames, out, image, prewarm };
+  return { mount, refresh, load, searchNames, out, image, prewarm, idByName };
 }

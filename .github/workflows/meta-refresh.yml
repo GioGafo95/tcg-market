@@ -13,17 +13,18 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - name: Actualizar Pokémon (Limitless)
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=pokemon"
       - name: Actualizar Yu-Gi-Oh! (Omega y YGOPRODeck)
         if: always()
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=yugioh"
-      - name: Arte de la tier list de Yu-Gi-Oh! (se guarda antes de que alguien lo pida)
+      - name: Imágenes de Yu-Gi-Oh! (arte de la tier list y cartas de las listas de torneo, antes de que alguien las pida)
         if: always()
+        # Cada llamada avanza ~20 s; las que ya están guardadas solo se revisan
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5 6 7 8 9 10; do
             out=$(curl -sS --max-time 40 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ygoart" || true)
             echo "$out"
             case "$out" in *'"done":true'*) break;; esac
