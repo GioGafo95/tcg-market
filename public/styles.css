@@ -3097,23 +3097,60 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .ls-chip.ban { box-shadow: inset 0 0 0 1px rgba(176,48,63,.45); background: #ffe8ea; } .ls-chip.ban b { color: #b0303f; }
 .ls-chip small { font-size: .72rem; }
 
-/* Botones de la lista y comparación con la lista promedio */
-.ls-tools { margin-top: .9rem; }
-.ls-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.ls-cost { margin-left: auto; color: var(--ink-soft); font-size: .88rem; }
-.ls-cost b { font-family: var(--font-title); font-size: 1.05rem; color: #0f7a52; }
-.ls-out:not(:empty) { margin-top: .8rem; }
-.cmp-box { padding: .9rem 1rem; border-radius: 12px; background: rgba(255,250,235,.7); box-shadow: inset 0 0 0 1px rgba(90,64,30,.22); }
-.cmp-head { margin: 0 0 .7rem; color: var(--ink-soft); }
+/* Barra de la lista: botones unidos en un solo grupo y el costo a la derecha */
+.ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin: 0 0 .9rem; padding: .5rem; border-radius: 12px;
+  background: rgba(255,250,235,.6); box-shadow: inset 0 0 0 1px rgba(90,64,30,.18); }
+.ls-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ls-btn { display: inline-flex; align-items: center; gap: .45rem; padding: .5rem .9rem; border: 0; border-radius: 9px; cursor: pointer;
+  font-family: var(--font-title); font-weight: 600; font-size: .82rem; letter-spacing: .02em; color: var(--ink);
+  background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.28), 0 1px 2px rgba(60,40,10,.12); transition: background .15s, box-shadow .15s, transform .15s; }
+.ls-btn .ic { width: 17px; height: 17px; flex: none; }
+.ls-btn:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px var(--yg-gold-2), 0 4px 10px rgba(60,40,10,.15); }
+.ls-btn:focus-visible { outline: 2px solid var(--yg-gold-2); outline-offset: 2px; }
+.ls-btn:disabled { opacity: .6; cursor: wait; }
+.ls-btn.main { color: #fff; background: linear-gradient(135deg, #e0894a, #b5541f); box-shadow: 0 2px 6px rgba(150,70,20,.35); }
+.ls-btn.main:hover { box-shadow: 0 5px 14px rgba(150,70,20,.4); }
+.ls-btn.on { color: #3a2804; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
+.ls-cost { margin-left: auto; display: grid; justify-items: end; line-height: 1.1; padding-right: .3rem; }
+.ls-cost small { font-size: .72rem; color: var(--ink-soft); }
+.ls-cost b { font-family: var(--font-title); font-size: 1.15rem; color: #0f7a52; }
+
+/* Comparación con la lista promedio: ocupa todo el ancho de la tarjeta del torneo */
+.ev-cmp { margin-top: 1.2rem; padding-top: 1.1rem; border-top: 1px solid rgba(90,64,30,.2); animation: cmp-in .25s ease; }
+@keyframes cmp-in { from { opacity: 0; transform: translateY(6px); } }
+.cmp-wait { color: var(--ink-soft); margin: 0; }
+.cmp-top { display: flex; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
+.cmp-top > div { flex: 1; }
+.cmp-top h3 { margin: 0; font-family: var(--font-title); font-size: 1.2rem; color: var(--ink); }
+.cmp-top p { margin: .2rem 0 0; color: var(--ink-soft); }
+.cmp-close { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer; font-size: 1rem; color: var(--ink);
+  background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.28); }
+.cmp-close:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
 .cmp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.cmp-col h4 { margin: 0; font-family: var(--font-title); font-size: 1rem; color: var(--ink); }
-.cmp-col > p.muted { margin: .1rem 0 .5rem; font-size: .8rem; color: var(--ink-soft); }
-.cmp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
-.cmp-list li { display: grid; padding: .35rem .6rem; border-radius: 8px; background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.15); cursor: pointer; }
-.cmp-list li:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
-.cmp-list b { font-size: .9rem; color: var(--ink); } .cmp-list small { font-size: .76rem; color: var(--ink-soft); }
-.cmp-none { color: var(--ink-soft); font-style: italic; margin: 0; }
-@media (max-width: 800px) { .cmp-grid { grid-template-columns: minmax(0, 1fr); } .ls-cost { margin-left: 0; width: 100%; } }
+.cmp-col { --cc: var(--yg-gold-2); padding: .9rem; border-radius: 14px; background: rgba(255,250,235,.75);
+  box-shadow: inset 0 3px 0 var(--cc), inset 0 0 0 1px rgba(90,64,30,.18); }
+.cmp-col.techs { --cc: #b8862b; } .cmp-col.cut { --cc: #b0303f; } .cmp-col.copies { --cc: #6a4fa3; }
+.cmp-col > header { display: flex; gap: .6rem; align-items: flex-start; margin-bottom: .7rem; }
+.cmp-col > header .ic { width: 22px; height: 22px; color: var(--cc); flex: none; margin-top: .15rem; }
+.cmp-col h4 { margin: 0; font-family: var(--font-title); font-size: 1.02rem; color: var(--ink); }
+.cmp-col h4 span { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 .35rem; margin-left: .2rem; border-radius: 99px;
+  font-size: .78rem; color: #fff; background: var(--cc); vertical-align: .1em; }
+.cmp-col header p { margin: .1rem 0 0; font-size: .8rem; color: var(--ink-soft); }
+.cmp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.cmp-list li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .4rem .55rem .4rem .4rem; border-radius: 10px;
+  background: #fffdf7; box-shadow: inset 0 0 0 1px rgba(90,64,30,.14); cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.cmp-list li:hover { transform: translateX(2px); box-shadow: inset 0 0 0 1px var(--cc); }
+.cmp-list img { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; box-shadow: 0 1px 3px rgba(40,25,5,.3); background: #e9dcc0; }
+.cmp-list b { display: block; font-size: .9rem; line-height: 1.2; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-list small { font-size: .75rem; color: var(--ink-soft); }
+.cmp-tag { font-family: var(--font-title); font-weight: 700; font-size: .82rem; color: var(--cc); white-space: nowrap; }
+.cmp-none { margin: 0; color: var(--ink-soft); font-style: italic; font-size: .88rem; }
+@media (max-width: 900px) { .cmp-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .ls-actions { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .ls-btn { justify-content: center; white-space: nowrap; }
+  .ls-cost { margin-left: 0; justify-items: start; }
+}
 
 /* Resumen del top de cada torneo: barra por arquetipo con el color de su tier */
 .ev-topbar { margin: -.2rem 0 1rem; }

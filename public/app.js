@@ -3609,8 +3609,7 @@ function bindEventPicks() {
     // En el teléfono la lista queda arriba de la fila tocada: se lleva a la vista
     // (al crecer la lista el navegador mantiene a la vista las filas: por eso se vuelve a llamar cuando termina de cargar)
     const showList = () => { const r = wrap.getBoundingClientRect(); if (r.top < 70 || r.top > innerHeight - 120) wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-    const paintList = v => { body.innerHTML = champListHTML(Array.isArray(v) ? v : v.list, 'Este jugador no publicó su lista.')
-      + (v.url ? `<a class="ev-ext ev-list-ext" href="${esc(v.url)}" target="_blank" rel="noopener">Ver la lista en YGOPRODeck ↗</a>` : '');
+    const paintList = v => { body.innerHTML = champListHTML(Array.isArray(v) ? v : v.list, 'Este jugador no publicó su lista.');
       if (src === 'ygo' && v.list) mountYgoListTools(body, v.list, row.dataset.deck, row.dataset.who); };
     if (deckListCache.has(key)) { paintList(deckListCache.get(key)); if (!auto) showList(); return; }
     body.innerHTML = '<div class="ev-list ev-loading" aria-busy="true"><span></span><span></span><span></span><p>Cargando la lista…</p></div>';
@@ -3717,80 +3716,88 @@ function ygoListSummary(list) {
   </div>`;
 }
 
-// Botones de una lista de Yu-Gi-Oh!: copiar a mis decks, exportar .ydk, qué me falta y comparar con la lista promedio
+// Barra de una lista de Yu-Gi-Oh!: copiar a mis decks, exportar .ydk y comparar con la lista promedio del arquetipo.
+// La comparación ocupa todo el ancho de la tarjeta del torneo, debajo del top y la lista.
 let fxRateP = null;
 function mountYgoListTools(body, list, deckName, who) {
   const cards = list.filter(x => x[4]);
   if (!cards.length || !cards.some(x => ['m', 's', 'x'].includes(x[2]))) return;
+  const card = body.closest('.ev-card');
   const section = c => (c === 'x' ? 'extra' : c === 'd' ? 'side' : 'main');
+  const cid = x => x[5]?.c || x[4];
   const usd = cards.filter(x => x[2] !== 'd').reduce((a, x) => a + (x[5]?.p || 0) * x[0], 0);
-  const box = document.createElement('div');
-  box.className = 'ls-tools';
-  box.innerHTML = `<div class="ls-actions">
-      <button type="button" class="btn small primary" data-act="copy">📚 Copiar a mis decks</button>
-      <button type="button" class="btn small" data-act="ydk">📥 Exportar .ydk</button>
-      <button type="button" class="btn small" data-act="need">🛒 Qué me falta</button>
-      <button type="button" class="btn small" data-act="cmp">⚖️ Comparar con la lista promedio</button>
-      ${usd ? '<span class="ls-cost" title="Main + Extra, precio más bajo de TCGplayer">Costo aprox. <b>…</b></span>' : ''}
-    </div><div class="ls-out"></div>`;
-  body.querySelector('.ev-list').after(box);
-  const out = box.querySelector('.ls-out');
+  const bar = document.createElement('div');
+  bar.className = 'ls-bar';
+  bar.innerHTML = `<div class="ls-actions" role="group" aria-label="Acciones de la lista">
+      <button type="button" class="ls-btn main" data-act="copy">${iconSVG('books')}<span>Copiar a mis decks</span></button>
+      <button type="button" class="ls-btn" data-act="ydk">${iconSVG('download')}<span>Exportar .ydk</span></button>
+      <button type="button" class="ls-btn" data-act="cmp" aria-expanded="false">${iconSVG('sliders')}<span>Comparar con la lista promedio</span></button>
+    </div>
+    ${usd ? '<span class="ls-cost" title="Main + Extra, precio más bajo de TCGplayer"><small>Costo aprox.</small><b>…</b></span>' : ''}`;
+  (body.querySelector('.ls-summary') || body.firstElementChild).after(bar);
+  const closeCmp = btn => { card.querySelector('.ev-cmp')?.remove(); btn?.setAttribute('aria-expanded', 'false'); btn?.classList.remove('on'); };
+  closeCmp();
   if (usd) {
     fxRateP ??= api('/api/fx').then(r => r.fx?.rate || 0).catch(() => 0);
-    fxRateP.then(rate => { box.querySelector('.ls-cost b').textContent = rate ? money(Math.round(usd * rate)) : `US$${usd.toFixed(0)}`; });
+    fxRateP.then(rate => { bar.querySelector('.ls-cost b').textContent = rate ? money(Math.round(usd * rate)) : `US$${usd.toFixed(0)}`; });
   }
-  box.querySelector('.ls-actions').addEventListener('click', async ev => {
+  bar.querySelector('.ls-actions').addEventListener('click', async ev => {
     const b = ev.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act;
     if (act === 'copy') {
       if (!currentUser) return go('#/login');
       b.disabled = true;
       try {
-        const deck = await deckFromIds(`${deckName} · ${who}`, cards.map(x => ({ id: x[5]?.c || x[4], qty: x[0], section: section(x[2]) })));
+        const deck = await deckFromIds(`${deckName} · ${who}`, cards.map(x => ({ id: cid(x), qty: x[0], section: section(x[2]) })));
         toast('Deck creado'); go(`#/decks/${deck.id}/editar`);
       } catch (err) { toast(err.message); b.disabled = false; }
     } else if (act === 'ydk') {
-      const ids = c => cards.filter(x => section(x[2]) === c).flatMap(x => Array(x[0]).fill(x[5]?.c || x[4])).join('\n');
+      const ids = c => cards.filter(x => section(x[2]) === c).flatMap(x => Array(x[0]).fill(cid(x))).join('\n');
       const txt = `#created by Macai TCG\n#main\n${ids('main')}\n#extra\n${ids('extra')}\n!side\n${ids('side')}\n`;
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([txt], { type: 'text/plain' })), download: `${`${deckName} ${who}`.replace(/[^\w\- ]+/g, '').trim() || 'deck'}.ydk` });
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       toast('Lista exportada: ábrela en YGO Omega, Master Duel o EDOPro');
-    } else if (act === 'need') {
-      b.disabled = true;
-      const { renderNeeds } = await import('./feat/deck-tools.js');
-      await renderNeeds(featCtx(), out, cards.filter(x => x[2] !== 'd').map(x => ({ id: x[4], name: x[1], kind: x[5]?.k || '', qty: x[0], price_usd: x[5]?.p || 0 })));
-      b.disabled = false;
     } else if (act === 'cmp') {
-      b.disabled = true;
-      out.innerHTML = '<p class="muted">Comparando con las listas de torneo de este arquetipo…</p>';
+      // Segundo toque: se cierra
+      if (card.querySelector('.ev-cmp')) return closeCmp(b);
+      const box = document.createElement('section');
+      box.className = 'ev-cmp';
+      box.innerHTML = '<p class="cmp-wait">Comparando con las listas de torneo de este arquetipo…</p>';
+      card.querySelector('.ev-body').after(box);
+      b.setAttribute('aria-expanded', 'true'); b.classList.add('on');
       try {
         const { archetype: A } = await api(`/api/meta/yugioh/archetype?name=${encodeURIComponent(deckName)}`);
-        out.innerHTML = compareHTML(cards, A);
-      } catch (err) { out.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
-      b.disabled = false;
+        box.innerHTML = compareHTML(cards, A, who);
+      } catch (err) { box.innerHTML = `<p class="cmp-wait">${esc(err.message)}</p>`; }
+      box.querySelector('[data-cmp-close]')?.addEventListener('click', () => closeCmp(b));
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   });
 }
 
-// Qué trae esta lista que la mayoría no juega (techs) y qué deja fuera del núcleo del arquetipo
-function compareHTML(cards, A) {
+// Qué trae esta lista que la mayoría no juega (techs), qué deja fuera del núcleo y dónde cambia el número de copias
+function compareHTML(cards, A, who) {
   const ref = [...(A.cards?.main || []), ...(A.cards?.extra || [])];
-  if (!ref.length) return '<p class="muted">Este arquetipo no tiene suficientes listas recientes para comparar.</p>';
+  if (!ref.length) return '<p class="cmp-wait">Este arquetipo no tiene suficientes listas recientes para comparar.</p>';
   const byName = new Map(ref.map(c => [c.name.toLowerCase(), c]));
   const mine = cards.filter(x => x[2] !== 'd');
   const mineNames = new Set(mine.map(x => x[1].toLowerCase()));
-  const techs = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ r }) => !r || r.pct < 30)
-    .sort((a, b) => (a.r?.pct || 0) - (b.r?.pct || 0));
+  const mode = r => r.dist.indexOf(Math.max(...r.dist)) + 1;
+  const techs = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ r }) => !r || r.pct < 30).sort((a, b) => (a.r?.pct || 0) - (b.r?.pct || 0));
   const cut = ref.filter(c => c.pct >= 65 && !mineNames.has(c.name.toLowerCase())).sort((a, b) => b.pct - a.pct);
-  const copies = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ x, r }) => r?.pct >= 65 && r.dist && x[0] !== r.dist.indexOf(Math.max(...r.dist)) + 1);
-  const item = (id, name, note) => `<li data-ygo="${esc(id)}" data-ygo-link><b>${esc(name)}</b><small>${note}</small></li>`;
-  const col = (title, hint, items) => `<div class="cmp-col"><h4>${title}</h4><p class="muted">${hint}</p>${items.length ? `<ul class="cmp-list">${items.join('')}</ul>` : '<p class="cmp-none">Ninguna</p>'}</div>`;
-  return `<div class="cmp-box"><p class="cmp-head">Contra <b>${A.cards?.lists || ''}</b> listas de torneo recientes de <a href="#/competitivo/yugioh/deck/${encodeURIComponent(A.name)}">${esc(A.name)}</a></p>
+  const copies = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ x, r }) => r?.pct >= 65 && r.dist && x[0] !== mode(r));
+  const item = (id, name, tag, note) => `<li data-ygo="${esc(id)}" data-ygo-link><img src="/img/ygo/art/${esc(id)}.jpg" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+    <div><b>${esc(name)}</b><small>${note}</small></div><span class="cmp-tag">${tag}</span></li>`;
+  const col = (cls, icon, title, hint, items) => `<div class="cmp-col ${cls}"><header>${iconSVG(icon)}<div><h4>${title} <span>${items.length}</span></h4><p>${hint}</p></div></header>
+    ${items.length ? `<ul class="cmp-list">${items.join('')}</ul>` : '<p class="cmp-none">Ninguna: aquí coincide con lo normal.</p>'}</div>`;
+  return `<header class="cmp-top"><div><h3>Lista de ${esc(who)} contra la lista promedio</h3>
+      <p>Comparada con <b>${A.cards?.lists || 'las'}</b> listas de torneo recientes de <a href="#/competitivo/yugioh/deck/${encodeURIComponent(A.name)}">${esc(A.name)}</a></p></div>
+      <button type="button" class="cmp-close" data-cmp-close aria-label="Cerrar la comparación">✕</button></header>
     <div class="cmp-grid">
-      ${col('🎯 Sus techs', 'Cartas que pocas listas juegan', techs.map(({ x, r }) => item(x[4], x[1], `×${x[0]} · ${r ? `solo el ${Math.round(r.pct)} % la juega` : 'nadie más la juega'}`)))}
-      ${col('🚫 Lo que dejó fuera', 'Cartas que la mayoría sí juega', cut.map(c => item(c.id, c.name, `el ${Math.round(c.pct)} % la juega`)))}
-      ${col('🔄 Copias distintas', 'Del núcleo, pero con otro número de copias', copies.map(({ x, r }) => item(x[4], x[1], `×${x[0]} · lo común es ×${r.dist.indexOf(Math.max(...r.dist)) + 1}`)))}
-    </div></div>`;
+      ${col('techs', 'target', 'Sus techs', 'Cartas que pocas listas juegan', techs.map(({ x, r }) => item(x[5]?.c || x[4], x[1], `×${x[0]}`, r ? `solo el ${Math.round(r.pct)} % la juega` : 'nadie más la juega')))}
+      ${col('cut', 'forbid', 'Lo que dejó fuera', 'Cartas que la mayoría sí juega', cut.map(c => item(c.id, c.name, `${Math.round(c.pct)} %`, 'de las listas la juegan')))}
+      ${col('copies', 'refresh', 'Copias distintas', 'Del núcleo, con otro número de copias', copies.map(({ x, r }) => item(x[5]?.c || x[4], x[1], `×${x[0]}`, `lo común es ×${mode(r)}`)))}
+    </div>`;
 }
 
 // ---------- Próximos torneos (League Challenges y Cups en México) ----------
