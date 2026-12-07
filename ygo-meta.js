@@ -158,6 +158,30 @@ async function fetchYgoproDecks() {
 const placeNum = p => { const s = String(p).toLowerCase(); if (/winner|1st|champ/.test(s)) return 1; if (/2nd|finalist|runner/.test(s)) return 2;
   const t = /top\s*(\d+)/.exec(s); if (t) return Number(t[1]); const n = parseInt(s, 10); return Number.isFinite(n) ? n : 99; };
 
+// La portada de una lista la elige quien la sube y a veces es una carta genérica (Ash Blossom, Maxx "C"…).
+// Genérica = la juegan listas de 3 o más arquetipos, o es portada en 2 o más arquetipos.
+// Esas portadas se cambian por la carta más representativa del arquetipo.
+function fixCovers(decks) {
+  const playedBy = new Map(), coverOf = new Map();
+  const add = (m, id, a) => { if (!id) return; if (!m.has(id)) m.set(id, new Set()); m.get(id).add(a); };
+  for (const d of decks) { for (const id of new Set([...d.main, ...d.extra])) add(playedBy, id, d.archetype); add(coverOf, d.cover, d.archetype); }
+  const generic = id => !id || (playedBy.get(id)?.size || 0) >= 3 || (coverOf.get(id)?.size || 0) >= 2;
+  const groups = new Map();
+  for (const d of decks) { if (!groups.has(d.archetype)) groups.set(d.archetype, []); groups.get(d.archetype).push(d); }
+  for (const l of groups.values()) {
+    const votes = new Map();
+    for (const d of l) if (!generic(d.cover)) votes.set(d.cover, (votes.get(d.cover) || 0) + 1);
+    let face = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!face) {
+      // Nadie puso una portada propia: la carta exclusiva del arquetipo que más listas juegan
+      const n = new Map();
+      for (const d of l) for (const id of new Set(d.main)) if ((playedBy.get(id)?.size || 0) === 1) n.set(id, (n.get(id) || 0) + 1);
+      face = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+    }
+    if (face) for (const d of l) if (generic(d.cover)) d.cover = face;
+  }
+}
+
 function ygoArchetypes(decks) {
   const n = decks.length || 1;
   const half = Math.floor(decks.length / 2);          // las listas vienen de la más nueva a la más vieja
@@ -430,6 +454,7 @@ export async function buildYgoSnapshot(previous = null) {
     for (const id of allIds) { const nm = info[id]?.name; if (nm && !byName.has(nm)) byName.set(nm, info[id].canon || id); }
     const canon = id => (info[id] ? byName.get(info[id].name) || info[id].canon || id : id);
     for (const d of decks) { d.main = d.main.map(canon); d.extra = d.extra.map(canon); d.side = d.side.map(canon); d.cover = canon(d.cover); }
+    fixCovers(decks);
     const usage = ygoCardUsage(decks);
     const named = list => list.map(c => ({ ...c, name: info[c.id]?.name || `Carta ${c.id}`, kind: info[c.id]?.kind || '', price: info[c.id]?.price || 0 }));
     cards = { lists: usage.lists, main: named(usage.main), extra: named(usage.extra), side: named(usage.side),
