@@ -95,8 +95,15 @@ export async function viewYgoCard(c, id) {
 // ---------- Sets ----------
 // Imagen del producto (caja, sobre o tin). Si no hay, una tapa con el código del set.
 // (Se intenta aunque YGOPRODeck no la marque en su lista: a veces sí la tiene. Si falla por saturación, se reintenta.)
-const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" alt="" loading="lazy" decoding="async"
-  onload="this.parentNode.classList.add('ok')" onerror="ygoImgRetry(this)">` : ''}</span>`;
+const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" data-code="${e(s.code)}" alt="" loading="lazy" decoding="async"
+  onload="this.parentNode.classList.add('ok')" onerror="ygoSetImgFail(this)">` : ''}</span>`;
+// Sin imagen del producto: se reintenta una vez y luego se usa el arte de una carta del set
+window.ygoSetImgFail ??= im => {
+  const n = Number(im.dataset.retry || 0);
+  if (n === 0) { im.dataset.retry = 1; setTimeout(() => { im.src = `${im.src.split('?')[0]}?r=1`; }, 2500); return; }
+  if (n === 1 && im.dataset.code) { im.dataset.retry = 2; im.parentNode.classList.add('art'); im.src = `/img/ygo/setart/${im.dataset.code}.jpg`; return; }
+  im.parentNode.classList.add('fail');
+};
 export async function viewSets(c, params) {
   ctx = c;
   const { sets } = await ctx.api('/api/ygo/sets');

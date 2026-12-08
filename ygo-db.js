@@ -198,6 +198,18 @@ export function createYgoDb({ files, HttpError }) {
 
   function mount(app, { banMap }) {
     // Imágenes propias
+    // Respaldo para los sets sin imagen del producto en YGOPRODeck: el arte de una carta del set
+    // (la de más ATK entre los monstruos; si no hay, la primera). 404 si ninguna carta de la base es de ese set.
+    app.get('/img/ygo/setart/:file', async (req, res) => {
+      const m = /^([A-Z0-9]{2,10})\.jpg$/.exec(req.params.file);
+      const db = m && await load().catch(() => null);
+      const inSet = db ? db.cards.filter(c => (c.s || []).includes(m[1])) : [];
+      if (!inSet.length) { res.set('Cache-Control', 'public, max-age=3600'); return res.status(404).end(); }
+      const pick = inSet.reduce((a, c) => ((c.atk ?? -1) > (a.atk ?? -1) ? c : a), inSet[0]);
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.redirect(302, `/img/ygo/art/${pick.id}.jpg`);
+    });
+
     app.get('/img/ygo/:kind/:file', async (req, res) => {
       const kind = req.params.kind, m = IMG_DIR[kind] && IMG_ID(kind).exec(req.params.file);
       if (!m) return res.status(404).end();
