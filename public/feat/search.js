@@ -5,7 +5,7 @@ const e = v => ctx.esc(v);
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const PAGES = [
-  ['Banlist de Yu-Gi-Oh!', '#/yugioh/banlist', '🚫'], ['Tier list de Yu-Gi-Oh!', '#/competitivo/yugioh', '📊'], ['Sets y valor esperado', '#/yugioh/sets', '📦'],
+  ['Banlist de Yu-Gi-Oh!', '#/yugioh/cartas?ban=0,1,2', '🚫'], ['Tier list de Yu-Gi-Oh!', '#/competitivo/yugioh', '📊'], ['Sets y valor esperado', '#/yugioh/sets', '📦'],
   ['Eventos de Yu-Gi-Oh! en México', '#/competitivo/yugioh/eventos', '📅'], ['Ranking de jugadores', '#/ranking', '🏅'], ['Mi colección', '#/coleccion', '📒'],
   ['Calculadora de probabilidades', '#/herramientas/probabilidad', '🎲'], ['Decks de la comunidad', '#/decks/comunidad', '🌐'], ['Mis decks', '#/decks', '📚'],
   ['Mis partidas', '#/partidas', '📝'], ['Torneos locales', '#/torneos', '⚔️'], ['Metajuego de Pokémon', '#/competitivo', '📊'], ['Vender una carta', '#/vender', '🏷️'],

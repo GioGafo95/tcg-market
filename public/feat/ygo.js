@@ -40,7 +40,7 @@ export async function viewYgoCard(c, id) {
         ${statLine ? `<p class="ycp-stats">${e(statLine)}</p>` : ''}
         <div class="ycp-desc">${e(k.desc).replace(/\n/g, '<br>')}</div>
         <p class="card-meta">${k.tcg_date ? `Salió en el TCG el ${new Date(k.tcg_date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}` : ''}
-          ${k.limit < 3 ? ` · <b>${['Prohibida', 'Limitada (1 copia)', 'Semilimitada (2 copias)'][k.limit]}</b> en la <a href="#/yugioh/banlist">banlist TCG</a>` : ''}</p>
+          ${k.limit < 3 ? ` · <b>${['Prohibida', 'Limitada (1 copia)', 'Semilimitada (2 copias)'][k.limit]}</b> en la <a href="#/yugioh/cartas?ban=0,1,2">banlist TCG</a>` : ''}</p>
         <div class="ycp-actions">
           <a class="btn primary small" href="#/busco/nueva?game=yugioh&name=${encodeURIComponent(k.name)}">🔎 La busco</a>
           <a class="btn small" href="#/vender?game=yugioh&q=${encodeURIComponent(k.name)}">🏷️ Vender la mía</a>
@@ -92,59 +92,6 @@ export async function viewYgoCard(c, id) {
 }
 
 // ---------- Banlist TCG ----------
-const FROM_TO = l => ['Prohibida', 'Limitada', 'Semilimitada', 'Sin límite'][l];
-export async function viewBanlist(c, params) {
-  ctx = c;
-  const { YI } = await import('./ygo-icons.js');
-  const d = await ctx.api('/api/ygo/banlist');
-  const LIM = [['0', 'Prohibidas', 'No se pueden jugar'], ['1', 'Limitadas', '1 copia'], ['2', 'Semilimitadas', '2 copias']];
-  const KINDS = [['monster', 'Monstruo'], ['extra', 'Extra Deck'], ['spell', 'Mágica'], ['trap', 'Trampa']];
-  const st = { q: params.get('q') || '', kind: (params.get('tipo') || '').split(',').filter(Boolean), lim: params.get('lim') || '' };
-  const imgOf = x => x.image || `/img/ygo/small/${x.id}.jpg`;
-  const tile = x => `<button type="button" class="ban-card k-${e(x.kind || '')}" data-ygo="${e(x.id)}" data-ygo-link data-name="${e(x.name.toLowerCase())}" data-kind="${e(x.kind || '')}" title="${e(x.name)}">
-      <span class="dbc-img"><img src="${e(imgOf(x))}" alt="" loading="lazy" decoding="async" onload="this.parentNode.classList.add('ok')" onerror="ygoImgRetry(this)">${banBadge(x.limit, true)}</span>
-      <b class="one-line">${e(x.name)}</b><small>${KIND_LABEL[x.kind] || ''}</small></button>`;
-  const count = l => d.cards.filter(x => x.limit === Number(l)).length;
-
-  ctx.$app.innerHTML = `
-    ${ctx.compNav('banlist', 'yugioh')}
-    <div class="page-head"><div><h1>🚫 Banlist TCG</h1>
-      <p class="muted">Lista de cartas prohibidas y limitadas vigente · revisada ${new Date(d.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}${d.stale ? ' · <span class="warn-text">no se pudo actualizar</span>' : ''}.
-      El constructor de decks y los torneos de la app la usan para validar las listas.</p></div></div>
-    ${d.changes.length ? `<section class="panel"><div class="panel-title"><h2>🔄 Últimos cambios</h2><span class="card-meta">Detectados por Macai desde el ${new Date(d.since + 'T12:00:00').toLocaleDateString('es-MX')}</span></div>
-      ${d.changes.slice(0, 4).map(ch => `<details class="ban-change" ${ch === d.changes[0] ? 'open' : ''}><summary><b>${new Date(ch.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}</b> · ${ch.items.length} cambios</summary>
-        <ul>${ch.items.map(it => `<li data-ygo="${e(it.id)}" data-ygo-link><b>${e(it.name)}</b> <span class="${it.to < it.from ? 'down' : 'up'}">${FROM_TO(it.from)} → ${FROM_TO(it.to)}</span></li>`).join('')}</ul></details>`).join('')}
-    </section>` : ''}
-    <section class="panel yf-panel bl-panel">
-      <div class="yf-top">
-        <label class="yf-search">${YI.search}<input type="search" id="banQ" value="${e(st.q)}" placeholder="Buscar en la banlist…" aria-label="Buscar en la banlist"></label>
-        <div class="bl-lims" role="tablist" aria-label="Estado">${[['', 'Todas', '', d.cards.length], ...LIM.map(([v, t, s]) => [v, t, s, count(v)])].map(([v, t, s, n]) => `<button type="button" role="tab" class="bl-lim l${v || 'all'} ${st.lim === v ? 'on' : ''}" aria-selected="${st.lim === v}" data-lim="${v}">
-          ${v ? `<i>${v}</i>` : `<i class="all">${YI.ban}</i>`}<span><b>${t}</b><small>${n} carta${n === 1 ? '' : 's'}</small></span></button>`).join('')}</div>
-      </div>
-      <div class="yf-rule"></div>
-      <div class="bl-kinds"><span class="bl-kt">${YI.cardtype}</span>${KINDS.map(([k, t]) => `<button type="button" class="yf-opt k-${k} ${st.kind.includes(k) ? 'on' : ''}" data-k="${k}" aria-pressed="${st.kind.includes(k)}">${t}</button>`).join('')}</div>
-    </section>
-    <div id="banBody"></div>
-    <p class="card-meta source-note">Fuente: <a href="https://ygoprodeck.com/banlist/" target="_blank" rel="noopener">YGOPRODeck</a> (banlist oficial de KONAMI para el TCG).</p>`;
-
-  const body = document.getElementById('banBody');
-  const paint = () => {
-    const q = st.q.trim().toLowerCase();
-    const cards = d.cards.filter(x => (!q || x.name.toLowerCase().includes(q)) && (!st.kind.length || st.kind.includes(x.kind)) && (!st.lim || x.limit === Number(st.lim)));
-    body.innerHTML = LIM.map(([l, t, s]) => { const g = cards.filter(x => x.limit === Number(l)); return g.length ? `<section class="ban-section"><h2>${banBadge(Number(l))} ${t} <small>${g.length} · ${s}</small></h2>
-      <div class="ban-grid">${g.map(tile).join('')}</div></section>` : ''; }).join('') || '<div class="empty">Ninguna carta coincide.</div>';
-    const p = new URLSearchParams({ ...(st.q ? { q: st.q } : {}), ...(st.kind.length ? { tipo: st.kind.join(',') } : {}), ...(st.lim ? { lim: st.lim } : {}) });
-    history.replaceState(null, '', `#/yugioh/banlist${p.toString() ? `?${p}` : ''}`);
-  };
-  let t;
-  document.getElementById('banQ').addEventListener('input', ev => { st.q = ev.target.value; clearTimeout(t); t = setTimeout(paint, 200); });
-  ctx.$app.querySelector('.bl-lims').addEventListener('click', ev => { const b = ev.target.closest('[data-lim]'); if (!b) return; st.lim = b.dataset.lim;
-    ctx.$app.querySelectorAll('.bl-lim').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); }); paint(); });
-  ctx.$app.querySelector('.bl-kinds').addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
-    st.kind = st.kind.includes(k) ? st.kind.filter(x => x !== k) : [...st.kind, k]; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); paint(); });
-  paint();
-}
-
 // ---------- Sets ----------
 export async function viewSets(c, params) {
   ctx = c;

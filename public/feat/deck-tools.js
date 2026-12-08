@@ -148,6 +148,8 @@ export function handProbability(N, n, groups) {
   return total ? p / total : 0;
 }
 
+export function mountProb(c, box, deck) { ctx = c; renderProb(box, deck); }
+
 const GROUPS = [['starter', '🚀 Starters', 'Cartas que por sí solas arrancan tu jugada'], ['handtrap', '✋ Hand traps / interrupciones', 'Lo que quieres tener yendo segundo'], ['brick', '🧱 Bricks', 'Cartas que no quieres abrir']];
 function renderProb(box, deck) {
   const ygo = deck.game === 'yugioh';

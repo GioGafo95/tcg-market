@@ -3467,3 +3467,9 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
   .bl-lims { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
   #banBody .ban-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
 }
+
+/* Probabilidades dentro del constructor de decks */
+.db-prob { margin-top: 1rem; border-top: 1px solid rgba(90,64,30,.2); padding-top: .6rem; }
+.db-prob[hidden] { display: none !important; }
+.db-prob > summary { cursor: pointer; font: 700 1rem var(--font-title); padding: .3rem 0; }
+.db-prob > summary small { font: 400 .78rem var(--font-body); opacity: .7; margin-left: .3rem; }

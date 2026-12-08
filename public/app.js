@@ -2409,6 +2409,7 @@ async function viewDeckEditor(id) {
         <section class="db-deck panel" id="dbDeck" aria-label="Tu deck">
           <div id="dSummary"></div>
           <div id="dList" class="db-list"></div>
+          <details class="db-prob" id="dProb" hidden><summary>🎲 Probabilidades de tu mano inicial <small>starters, hand traps y bricks</small></summary><div id="dProbBody"></div></details>
         </section>
         <aside class="db-search panel" id="dbSearch" aria-label="Buscar cartas">
           <form id="dSearch" class="db-search-form">
@@ -2545,7 +2546,16 @@ async function viewDeckEditor(id) {
   const cardImg = (c) => (safeImg(c.image) ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy" draggable="false" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'db-noimg',textContent:this.alt}))">`
     : `<span class="db-noimg">${esc(c.name)}</span>`);
 
+  // Probabilidades de la mano inicial (solo Yu-Gi-Oh!): se recalculan con el deck que estás armando
+  const $prob = document.getElementById('dProb');
+  const paintProb = () => {
+    $prob.hidden = game !== 'yugioh';
+    if ($prob.hidden || !$prob.open) return;
+    import('./feat/deck-tools.js').then(m => m.mountProb(featCtx(), document.getElementById('dProbBody'), { id: deck.id || 'nuevo', game, cards }));
+  };
+  $prob.addEventListener('toggle', paintProb);
   function paint() {
+    paintProb();
     const s = deckSummary(game, cards, { banlist: game === 'yugioh' ? banMap : null });
     if (fx && s.value_usd) s.value_mxn = Math.round(s.value_usd * fx.rate * 100) / 100;
     $sum.innerHTML = summaryBox(game, s, fx);
@@ -2965,8 +2975,7 @@ async function loadMeta() {
 const YGO_NAV = [
   ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos']]],
-  ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['banlist', 'Banlist', '#/yugioh/banlist'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion'],
-    ['probabilidad', 'Probabilidades', '#/herramientas/probabilidad']]],
+  ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
     ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
   ['decksg', '📚 Decks', [['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'], ['misdecks', 'Mis decks', '#/decks']]],
@@ -4864,7 +4873,8 @@ async function route(parts, params) {
         const m = await import('./feat/ygo.js');
         if (parts[1] === 'carta') return await m.viewYgoCard(featCtx(), parts[2]);
         if (parts[1] === 'cartas') return await (await import('./feat/ygo-db.js')).viewCardDb(featCtx(), params);
-        if (parts[1] === 'banlist') return await m.viewBanlist(featCtx(), params);
+        // La banlist vive en la base de datos (filtro Banlist)
+        if (parts[1] === 'banlist') return location.replace('#/yugioh/cartas?ban=0,1,2');
         if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
         break;
       }
