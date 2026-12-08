@@ -1,5 +1,5 @@
 // Yu-Gi-Oh!: tier list combinada (Omega + torneos oficiales) y ficha de cada arquetipo con su lista promedio,
-// proporciones de copias, costo en pesos, qué te falta según tu colección y dónde comprarlo en el mercado.
+// cartas que juega (núcleo, flexibles y techs, con sus copias), costo en pesos, enfrentamientos y cómo ganarle.
 import { archHref, artUrl } from './ygo.js';
 import { iconSVG } from '../icons.js';
 
@@ -174,11 +174,20 @@ export async function viewArchetype(c, name) {
   const { archetype: a, cost, images: img, updated_at } = await ctx.api(`/api/meta/yugioh/archetype?name=${encodeURIComponent(name)}`);
   const user = ctx.user();
   const sug = a.suggested;
-  const usageRow = (x, sec) => `<li data-ygo="${e(x.id)}" data-ygo-link>
-      ${img[x.id] ? `<img src="${e(img[x.id])}" alt="" loading="lazy">` : '<span class="no-img"></span>'}
-      <div><b class="one-line">${e(x.name)}</b><small>${distTxt(x)}</small></div>
-      <span class="uc-role ${x.role} inline">${ROLE[x.role]}</span><b class="pct">${pctf(x.pct, 0)}</b></li>`;
-  const section = (title, list, sec) => (list?.length ? `<div class="arch-sec"><h3>${title}</h3><ul class="arch-cards">${list.map(x => usageRow(x, sec)).join('')}</ul></div>` : '');
+  // Cartas del deck: cada una con su % de listas, rol (núcleo/flexible/tech), copias más jugadas y precio
+  const ROLE_TIP = { core: 'en 85 % o más de las listas', flex: 'en 30-85 % de las listas', tech: 'en menos del 30 %: opción para el meta o el side' };
+  const copies = x => { if (!x.dist) return `×${x.avg}`; const n = x.dist.reduce((s, v) => s + v, 0) || 1; const k = x.dist.indexOf(Math.max(...x.dist)) + 1;
+    return `<span title="${distTxt(x)}">×${k} en el ${Math.round(x.dist[k - 1] / n * 100)} %</span>`; };
+  const ucard = (x, i) => `<article class="usage-card ygo" data-kind="${e(x.kind || '')}">
+      <button type="button" class="uc-img" data-ygo="${e(x.id)}" data-ygo-link>
+        <img src="${e(img[x.id] || `/img/ygo/small/${x.id}.jpg`)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">
+        <span class="uc-seal">${i + 1}</span>${x.role ? `<span class="uc-ribbon ${x.role}" title="${ROLE_TIP[x.role]}">${ROLE[x.role]}</span>` : ''}</button>
+      <b class="one-line" title="${e(x.name)}">${e(x.name)}</b>
+      <div class="uc-bar"><i style="width:${Math.min(100, x.pct)}%"></i></div>
+      <div class="uc-stats"><span><b>${Math.round(x.pct)} %</b> de las listas</span>${copies(x)}</div>
+      ${x.price ? `<div class="uc-sub"><span class="uc-price" data-usd="${x.price}">US$${Number(x.price).toFixed(2)}</span></div>` : ''}
+    </article>`;
+  const CSECS = [['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']].filter(([k]) => a.cards?.[k]?.length);
   const best = a.matchups.slice(0, 4), worst = a.matchups.slice(-4).reverse();
   ctx.$app.innerHTML = `
     ${ctx.compNav('tier', 'yugioh')}
@@ -204,17 +213,21 @@ export async function viewArchetype(c, name) {
         <span class="card-meta">Armada con las cartas que más se juegan y sus copias más comunes (${a.cards.lists} listas de torneo)</span></div>
       <div class="arch-actions">
         ${user ? '<button type="button" class="btn primary small" id="copyDeck">📚 Copiar a mis decks</button>' : '<a class="btn primary small" href="#/login">Entra para copiarla a tus decks</a>'}
-        <button type="button" class="btn small" id="needBtn">🛒 Qué me falta y dónde comprarlo</button>
         <button type="button" class="btn small" id="copyTxt">📋 Copiar en texto</button>
       </div>
       <div class="sug-list">${[['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']].map(([k, t]) => sug[k].length ? `<div><h3>${t} <small>${sug[k].reduce((n, x) => n + x.qty, 0)}</small></h3>
         <div class="vdeck">${sug[k].map(x => `<button type="button" class="vcard k-${e(x.kind || '')}" data-ygo="${e(x.id)}" title="${e(x.name)}">
           ${img[x.id] ? `<img src="${e(String(img[x.id]).replace(/^\/img\/ygo\/small\//, '/img/ygo/full/'))}" alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
           <span class="vc-qty">×${x.qty}</span>${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</button>`).join('')}</div></div>` : '').join('')}</div>
-      <div id="needBox"></div>
-    </section>
-    <section class="panel"><div class="panel-title"><h2>🃏 Proporciones</h2><span class="card-meta">% de listas que juegan la carta y con cuántas copias</span></div>
-      <div class="arch-grid">${section('Main Deck', a.cards.main, 'main')}${section('Extra Deck', a.cards.extra, 'extra')}${section('Side Deck', a.cards.side, 'side')}</div></section>` : ''}
+    </section>` : ''}
+    ${CSECS.length ? `<section class="panel" id="archCards"><div class="panel-title"><h2>🃏 Cartas que juega</h2><span class="card-meta">En ${a.cards.lists} listas de torneo recientes · % de listas y copias más jugadas</span></div>
+      <div class="cu-row">
+        <div class="cu-tabs" role="tablist" aria-label="Sección del deck">${CSECS.map(([k, t], i) => `<button type="button" role="tab" class="cu-tab ${i ? '' : 'on'}" aria-selected="${!i}" data-sec="${k}">${t}<small>${a.cards[k].length}</small></button>`).join('')}</div>
+        <div class="cu-kinds" role="group" aria-label="Tipo de carta">${[['', 'Todas'], ['monster', 'Monstruos'], ['spell', 'Mágicas'], ['trap', 'Trampas']].map(([k, t], i) => `<button type="button" class="cu-kind k-${k || 'all'} ${i ? '' : 'on'}" data-tipo="${k}">${t}</button>`).join('')}</div>
+      </div>
+      <div class="cu-legend">${Object.entries(ROLE).map(([k, t]) => `<span><span class="uc-ribbon ${k} inline">${t}</span> ${ROLE_TIP[k]}</span>`).join('')}</div>
+      ${CSECS.map(([k], i) => `<div class="usage-grid ygo" data-sec-grid="${k}" ${i ? 'hidden' : ''}>${a.cards[k].map(ucard).join('')}</div>`).join('')}
+    </section>` : ''}
 
     ${a.matchups.length ? `<section class="panel"><div class="panel-title"><h2>⚔️ Enfrentamientos</h2><span class="card-meta">Ladder TCG de YGO Omega</span></div>
       <div class="mu-split"><div><h3>Mejores</h3><ul class="mu-list">${best.map(m => `<li><a href="${archHref(m.vs)}">${e(m.vs)}</a><b class="wr good">${pctf(m.wr)}</b><small>${m.games} partidas</small></li>`).join('')}</ul></div>
@@ -230,6 +243,21 @@ export async function viewArchetype(c, name) {
       <p><a href="#/competitivo/yugioh/torneos">Ver las listas completas →</a></p></section>` : ''}`;
 
   revealArt(ctx.$app);
+  // Cartas que juega: pestañas de sección y filtro por tipo (solo en el Main)
+  const cardsBox = document.getElementById('archCards');
+  if (cardsBox) {
+    let csec = CSECS[0][0], ckind = '';
+    const applyCards = () => {
+      cardsBox.querySelectorAll('[data-sec-grid]').forEach(g => { g.hidden = g.dataset.secGrid !== csec; });
+      cardsBox.querySelector('.cu-kinds').hidden = csec !== 'main';
+      cardsBox.querySelectorAll(`[data-sec-grid="${csec}"] .usage-card`).forEach(c => { c.hidden = csec === 'main' && !!ckind && c.dataset.kind !== ckind; });
+    };
+    cardsBox.querySelector('.cu-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-sec]'); if (!b) return; csec = b.dataset.sec;
+      cardsBox.querySelectorAll('.cu-tab').forEach(t => { t.classList.toggle('on', t === b); t.setAttribute('aria-selected', t === b); }); applyCards(); });
+    cardsBox.querySelector('.cu-kinds').addEventListener('click', ev => { const b = ev.target.closest('[data-tipo]'); if (!b) return; ckind = b.dataset.tipo;
+      cardsBox.querySelectorAll('.cu-kind').forEach(t => t.classList.toggle('on', t === b)); applyCards(); });
+    ctx.api('/api/fx').then(r => { const rate = r.fx?.rate; if (rate) cardsBox.querySelectorAll('.uc-price').forEach(s => { s.textContent = ctx.money(Math.round(Number(s.dataset.usd) * rate * 100) / 100); }); }).catch(() => {});
+  }
   const chart = document.getElementById('archChart');
   if (chart) chart.innerHTML = ctx.lineChart('archLine', { labels: a.weeks.map(ctx.fmtShort), series: [{ name: a.name, values: a.omega.weekly }], height: 220 });
   if (!sug) return;
@@ -244,10 +272,5 @@ export async function viewArchetype(c, name) {
       const deck = await ctx.deckFromIds(`${a.name} (lista promedio)`, all);
       ctx.toast('Deck creado'); ctx.go(`#/decks/${deck.id}/editar`);
     } catch (err) { ctx.toast(err.message); ev.currentTarget.disabled = false; }
-  });
-  document.getElementById('needBtn').addEventListener('click', async ev => {
-    ev.currentTarget.disabled = true;
-    const { renderNeeds } = await import('./deck-tools.js');
-    await renderNeeds(ctx, document.getElementById('needBox'), all.filter(x => x.section !== 'side').map(x => ({ id: x.id, name: x.name, kind: x.kind, qty: x.qty, price_usd: x.price })));
   });
 }

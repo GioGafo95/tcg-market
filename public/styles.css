@@ -3330,3 +3330,37 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 /* Reverso de carta detrás de la imagen (mientras carga o si falla) */
 .usage-card.ygo .uc-img { background: radial-gradient(ellipse at 50% 50%, #3a2412 0 18%, transparent 19%),
   repeating-conic-gradient(from 0deg at 50% 50%, #2a170b 0 12deg, #4a2a12 12deg 24deg), #2a170b; box-shadow: inset 0 0 0 4px #6b4520, 0 2px 6px rgba(40,25,5,.35); }
+
+/* Staples del formato (Enfrentamientos y techs) */
+.st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.st-col { padding: .9rem; border-radius: 14px; background: rgba(255,250,235,.75); box-shadow: inset 0 3px 0 var(--sc, var(--yg-gold-2)), inset 0 0 0 1px rgba(90,64,30,.18); }
+.st-col.main { --sc: #b8862b; } .st-col.side { --sc: #6a4fa3; } .st-col.extra { --sc: #3a6fa0; }
+.st-col h3 { margin: 0; font-family: var(--font-title); font-size: 1.05rem; color: var(--ink); }
+.st-col > p { margin: .1rem 0 .6rem; }
+.st-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.st-col li { display: grid; grid-template-columns: 34px minmax(0, 1fr) 70px; align-items: center; gap: .6rem; padding: .3rem .5rem .3rem .3rem; border-radius: 9px;
+  background: #fffdf7; box-shadow: inset 0 0 0 1px rgba(90,64,30,.12); cursor: pointer; transition: box-shadow .15s; }
+.st-col li:hover { box-shadow: inset 0 0 0 1px var(--sc); }
+.st-img { width: 34px; height: 48px; border-radius: 4px; overflow: hidden; background: #3a2412; }
+.st-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.st-name { min-width: 0; display: grid; line-height: 1.2; }
+.st-name b { font-size: .88rem; color: var(--ink); }
+.st-name small { font-size: .74rem; color: var(--ink-soft); }
+.st-pct { display: grid; gap: .2rem; text-align: right; }
+.st-pct b { font: 700 .9rem var(--font-title); color: var(--ink); }
+.st-pct i { height: 4px; border-radius: 2px; background: linear-gradient(90deg, rgba(90,64,30,.15) var(--w), transparent var(--w)), rgba(90,64,30,.12);
+  background: linear-gradient(90deg, var(--sc) var(--w), rgba(90,64,30,.12) var(--w)); }
+.st-foot { margin: .9rem 0 0; }
+
+.usage-grid.ygo[hidden], .cu-kinds[hidden], .usage-card.ygo[hidden] { display: none !important; }
+#archCards .usage-grid.ygo { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
+@media (max-width: 600px) {
+  #archCards .usage-grid.ygo { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+  #archCards .usage-card.ygo { padding: .3rem; gap: .2rem; }
+  #archCards .usage-card.ygo > b { font-size: .72rem; }
+  #archCards .uc-stats { font-size: .66rem; flex-direction: column; gap: 0; }
+  #archCards .uc-sub { font-size: .66rem; }
+  #archCards .uc-seal { min-width: 22px; height: 22px; font-size: .7rem; }
+  #archCards .uc-ribbon { font-size: .56rem; padding: .12rem .35rem .12rem .5rem; top: 6px; }
+}
+#archCards .cu-legend { color: var(--ink-soft); margin: .8rem 0; }

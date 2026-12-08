@@ -2964,7 +2964,7 @@ async function loadMeta() {
 // Yu-Gi-Oh!: 4 grupos (Meta · Cartas · Jugar · Decks), cada uno con sus subpestañas
 const YGO_NAV = [
   ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
-    ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos'], ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=yugioh']]],
+    ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos']]],
   ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['banlist', 'Banlist', '#/yugioh/banlist'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion'],
     ['probabilidad', 'Probabilidades', '#/herramientas/probabilidad']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
@@ -3476,11 +3476,21 @@ async function viewMatchups(params) {
 // Enfrentamientos y techs de Yu-Gi-Oh! (ladder de YGO Omega)
 // Techs: cartas que, cuando el rival las tiene, le bajan el % de victorias al arquetipo elegido.
 async function viewYgoMatchups() {
-  const [m, techs] = await Promise.all([loadYgo(), api('/api/meta/yugioh/techs').catch(() => null)]);
-  const img = { ...(m.images || {}), ...(techs?.images || {}) };
+  const [m, techs, usage] = await Promise.all([loadYgo(), api('/api/meta/yugioh/techs').catch(() => null), loadCards('yugioh').catch(() => null)]);
+  const img = { ...(m.images || {}), ...(techs?.images || {}), ...(usage?.images || {}) };
   const L = m.omega_ladder || {};
   const tdecks = techs?.decks || [];
   const info = techs?.card_info || {};
+  // Staples del formato (todas las listas de torneo): lo que juegan muchos arquetipos en el main, el side y el Extra
+  const staples = usage ? [
+    ['main', 'Main Deck', 'Las que juegan muchos arquetipos distintos', (usage.main || []).filter(c => c.staple).slice(0, 10)],
+    ['side', 'Side Deck', 'Lo que más se mete en el side', (usage.side || []).slice(0, 10)],
+    ['extra', 'Extra Deck', 'Monstruos genéricos que van en cualquier Extra', (usage.extra || []).filter(c => c.staple).slice(0, 10)],
+  ].filter(x => x[3].length) : [];
+  const stapleRow = c => `<li data-ygo="${esc(c.id)}" data-ygo-link>
+      <span class="st-img"><img src="${esc(img[c.id] || `/img/ygo/small/${c.id}.jpg`)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'"></span>
+      <span class="st-name"><b class="one-line">${esc(c.name)}</b><small>${c.archetypes ? `${c.archetypes} arquetipos · ` : ''}×${c.avg}</small></span>
+      <span class="st-pct"><b>${Math.round(c.pct)} %</b><i style="--w:${Math.min(100, c.pct)}%"></i></span></li>`;
   const ladder = new Map((L.decks || []).map(d => [d.name, d]));
   const cells = L.matchups?.cells || {};
   // % de A contra B (dato directo o el complemento del rival)
@@ -3531,6 +3541,12 @@ async function viewYgoMatchups() {
             ${c.backfires.map(({ d, lift }) => `<button type="button" class="ms-deck bad" data-go-rival="${esc(d.name)}" title="Contra ${esc(d.name)} no sirve: gana ${Math.abs(lift).toFixed(1)} pts más cuando la tienes">${ygoFace(d.face, img, d.name)}<span>✕</span></button>`).join('')}</div>
           ${tourney(c.id)}
         </div></article>`).join('')}</div>
+    </section>` : ''}
+
+    ${staples.length ? `<section class="panel st-panel" id="staples">
+      <div class="panel-title"><h2>📜 Staples del formato</h2><span class="card-meta">En las ${usage.lists} listas de torneo recientes de YGOPRODeck · % de listas que la juegan</span></div>
+      <div class="st-grid">${staples.map(([k, t, hint, list]) => `<div class="st-col ${k}"><h3>${t}</h3><p class="card-meta">${hint}</p><ul>${list.map(stapleRow).join('')}</ul></div>`).join('')}</div>
+      <p class="card-meta st-foot">Las cartas de cada deck (núcleo, flexibles y techs) están en su página: elígelo en la <a href="#/competitivo/yugioh">tier list</a>.</p>
     </section>` : ''}
 
     ${tdecks.length ? `<section class="panel tech-panel" id="techPanel">
@@ -4147,98 +4163,11 @@ async function viewYgoEvents(params = new URLSearchParams()) {
 
 // Cartas más usadas: staples, side deck y techs, en general o por arquetipo
 const ROLE_LABEL = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
-// ---------- Cartas más usadas de Yu-Gi-Oh! (diseño propio, estilo grimorio) ----------
-const YGO_KIND_TABS = [['', 'Todas'], ['monster', 'Monstruos'], ['spell', 'Mágicas'], ['trap', 'Trampas']];
-async function viewYgoCardUsage(params, data) {
-  const m = await loadYgo().catch(() => ({}));
-  const coverOf = new Map((m.tournaments?.decks || []).map(d => [d.name, d.cover]));
-  const archetypes = data.archetypes || [];
-  const arch = params.get('deck') || '';
-  const A = archetypes.find(a => a.name === arch) || null;
-  const SECS = [['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']];
-  const sec = SECS.some(([k]) => k === params.get('sec')) ? params.get('sec') : 'main';
-  const src = A || data;
-  const kind = sec === 'main' && YGO_KIND_TABS.some(([k]) => k === params.get('tipo')) ? params.get('tipo') || '' : '';
-  const all = (src[sec] || []).filter(c => !kind || c.kind === kind);
-  const SHOW = 35;
-  const total = A ? A.lists : data.lists;
-  const image = c => data.images?.[c.id] || (/^\d+$/.test(String(c.id)) ? `/img/ygo/small/${c.id}.jpg` : '');
-  const ROLE = { core: ['Núcleo', 'en 85 % o más de sus listas'], flex: ['Flexible', 'en 30-85 % de sus listas'], tech: ['Tech', 'en menos del 30 %: opción para el meta o el side'] };
-  const ribbon = c => (c.role ? `<span class="uc-ribbon ${c.role}" title="${ROLE[c.role][1]}">${ROLE[c.role][0]}</span>`
-    : c.staple ? `<span class="uc-ribbon staple" title="La juegan ${c.archetypes} arquetipos distintos">Staple</span>` : '');
-  const copies = c => (c.dist ? (() => { const n = c.dist.reduce((a, x) => a + x, 0) || 1; const mode = c.dist.indexOf(Math.max(...c.dist)) + 1;
-    return `<span title="Copias: ×1 en ${c.dist[0]}, ×2 en ${c.dist[1]}, ×3 en ${c.dist[2]} listas">×${mode} en el ${Math.round(c.dist[mode - 1] / n * 100)} %</span>`; })()
-    : `<span title="Copias promedio cuando la juegan">×${c.avg}</span>`);
-  const count = k => (src[k] || []).length;
-  const tile = (c, i) => `<article class="usage-card ygo" data-name="${esc(c.name.toLowerCase())}">
-      <button type="button" class="uc-img" data-ygo="${esc(c.id)}" data-ygo-link>
-        ${image(c) ? `<img src="${esc(image(c))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}
-        <span class="uc-seal">${i + 1}</span>${ribbon(c)}
-      </button>
-      <b class="one-line" title="${esc(c.name)}">${esc(c.name)}</b>
-      <div class="uc-bar"><i style="width:${Math.min(100, c.pct)}%"></i></div>
-      <div class="uc-stats"><span><b>${Math.round(c.pct)} %</b> de las listas</span>${copies(c)}</div>
-      ${!A && c.archetypes ? `<div class="uc-sub">${c.archetypes} arquetipo${c.archetypes === 1 ? '' : 's'}${c.price ? ` · <span class="uc-price" data-usd="${c.price}">US$${c.price.toFixed(2)}</span>` : ''}</div>`
-        : c.price ? `<div class="uc-sub"><span class="uc-price" data-usd="${c.price}">US$${c.price.toFixed(2)}</span></div>` : ''}
-    </article>`;
-
-  $app.innerHTML = `
-    ${compNav('cartas', 'yugioh')}
-    <div class="page-head"><div><h1>🃏 Cartas más usadas</h1>
-      <p class="muted">${A ? `En las <b>${A.lists}</b> listas de torneo recientes de <b>${esc(A.name)}</b>` : `En las <b>${total}</b> listas de torneo recientes de todos los decks`} · Tournament Meta Decks de YGOPRODeck</p></div></div>
-
-    <section class="panel cu-panel">
-      <div class="cu-row">
-        <div class="cu-tabs" role="tablist" aria-label="Sección del deck">${SECS.map(([k, t]) => `<button type="button" role="tab" class="cu-tab ${sec === k ? 'on' : ''}" aria-selected="${sec === k}" data-sec="${k}">${t}<small>${count(k)}</small></button>`).join('')}</div>
-        <label class="cu-search">${iconSVG('search')}<input type="search" id="cardFilter" placeholder="Buscar una carta…" aria-label="Buscar una carta"></label>
-      </div>
-      ${sec === 'main' ? `<div class="cu-kinds" role="group" aria-label="Tipo de carta">${YGO_KIND_TABS.map(([k, t]) => `<button type="button" class="cu-kind k-${k || 'all'} ${kind === k ? 'on' : ''}" data-tipo="${k}">${t}</button>`).join('')}</div>` : ''}
-      <div class="cu-arch-head"><span>Deck</span><small>${A ? 'Núcleo, flexibles y techs de ese arquetipo' : 'Elige un arquetipo para ver su núcleo y sus techs'}</small></div>
-      <nav class="cu-archs" aria-label="Arquetipo">
-        <button type="button" class="cu-arch ${A ? '' : 'on'}" data-deck=""><span class="cu-all">✦</span><span><b>Todos los decks</b><small>${data.lists} listas · staples</small></span></button>
-        ${archetypes.map((a, i) => `<button type="button" class="cu-arch ${A === a ? 'on' : ''}${i >= 9 && A !== a ? ' extra' : ''}" data-deck="${esc(a.name)}">${ygoFace(coverOf.get(a.name) || a.main?.[0]?.id, m.images || {}, a.name)}<span><b class="one-line">${esc(a.name)}</b><small>${a.lists} listas</small></span></button>`).join('')}
-      </nav>
-      ${archetypes.length > 9 ? `<button type="button" class="cu-archmore" id="cuArchMore" aria-expanded="false">Ver los ${archetypes.length} decks ▾</button>` : ''}
-    </section>
-
-    <div class="cu-legend">${A ? Object.entries(ROLE).map(([k, [t, d]]) => `<span><span class="uc-ribbon ${k} inline">${t}</span> ${d}</span>`).join('')
-      : `<span><span class="uc-ribbon staple inline">Staple</span> la juegan muchos arquetipos distintos</span><span><b>×</b> copias promedio cuando la juegan</span>`}</div>
-    <div class="usage-grid ygo" id="ucGrid">${all.length ? all.map((c, i) => tile(c, i)).join('') : '<div class="empty small">Sin cartas para este filtro.</div>'}</div>
-    ${all.length > SHOW ? `<div class="cu-more"><button type="button" class="btn" id="ucMore">Ver las ${all.length} cartas</button></div>` : ''}
-    <p class="card-meta source-note">Fuente: <a href="https://ygoprodeck.com" target="_blank" rel="noopener">YGOPRODeck</a> (listas de torneo) · precio más bajo de TCGplayer.</p>`;
-
-  const grid = document.getElementById('ucGrid');
-  const cards = [...grid.querySelectorAll('.usage-card')];
-  let expanded = false;
-  const apply = () => {
-    const q = document.getElementById('cardFilter').value.trim().toLowerCase();
-    cards.forEach((c, i) => { c.hidden = q ? !c.dataset.name.includes(q) : !expanded && i >= SHOW; });
-    document.getElementById('ucMore')?.toggleAttribute('hidden', expanded || !!q);
-  };
-  apply();
-  document.getElementById('ucMore')?.addEventListener('click', () => { expanded = true; apply(); });
-  document.getElementById('cardFilter').addEventListener('input', apply);
-  const nav = patch => {
-    const q = new URLSearchParams({ juego: 'yugioh', ...(arch ? { deck: arch } : {}), sec, ...(kind ? { tipo: kind } : {}), ...patch });
-    for (const [k, v] of [...q]) if (!v || (k === 'sec' && v === 'main')) q.delete(k);
-    go(`#/competitivo/cartas?${q}`);
-  };
-  $app.querySelector('.cu-tabs').addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (b) nav({ sec: b.dataset.sec, tipo: '' }); });
-  $app.querySelector('.cu-kinds')?.addEventListener('click', e => { const b = e.target.closest('[data-tipo]'); if (b) nav({ tipo: b.dataset.tipo }); });
-  $app.querySelector('.cu-archs').addEventListener('click', e => { const b = e.target.closest('[data-deck]'); if (b) nav({ deck: b.dataset.deck }); });
-  document.getElementById('cuArchMore')?.addEventListener('click', e => {
-    const open = $app.querySelector('.cu-archs').classList.toggle('all');
-    e.currentTarget.setAttribute('aria-expanded', open); e.currentTarget.textContent = open ? 'Ver menos ▴' : `Ver los ${archetypes.length} decks ▾`;
-  });
-  // Precios en pesos
-  fxRateP ??= api('/api/fx').then(r => r.fx?.rate || 0).catch(() => 0);
-  fxRateP.then(rate => { if (rate) $app.querySelectorAll('.uc-price').forEach(s => { s.textContent = money(Math.round(Number(s.dataset.usd) * rate * 100) / 100); }); });
-}
-
 async function viewCardUsage(params) {
   const game = params.get('juego') === 'yugioh' ? 'yugioh' : 'pokemon';
+  // Yu-Gi-Oh!: las cartas de cada deck están en su página; los staples del formato, en Enfrentamientos y techs
+  if (game === 'yugioh') { location.replace(params.get('deck') ? `#/competitivo/yugioh/deck/${encodeURIComponent(params.get('deck'))}` : '#/competitivo/yugioh/enfrentamientos'); return; }
   const data = await loadCards(game);
-  if (game === 'yugioh') return viewYgoCardUsage(params, data);
   const arch = params.get('deck') || '';
   const archetypes = data.archetypes || [];
   const A = archetypes.find(a => (a.key || a.name) === arch) || null;
