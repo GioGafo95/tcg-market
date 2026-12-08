@@ -1,13 +1,38 @@
-// Base de datos de cartas de Yu-Gi-Oh!: todas las cartas con filtros (tipo, atributo, nivel, ATK/DEF, arquetipo,
-// banlist) y búsqueda en inglés o español. Los filtros viven en la URL para poder compartir la búsqueda.
+// Base de datos de cartas de Yu-Gi-Oh!: todas las cartas con un panel de filtros por íconos (tipo de carta, marco,
+// tipo de monstruo, habilidad, atributo, nivel/rango, Link, escala, ATK, DEF, ícono de Mágica/Trampa, banlist y otros)
+// y búsqueda en inglés o español. Cada filtro admite varias opciones; todo vive en la URL para compartir la búsqueda.
+import { YI, ATTRS, attrOrb } from './ygo-icons.js';
+
 let ctx, facets = null;
 const e = v => ctx.esc(v);
-const KINDS = [['monster', 'Monstruos'], ['extra', 'Extra Deck'], ['spell', 'Mágicas'], ['trap', 'Trampas']];
 const FRAME_ES = { normal: 'Normal', effect: 'Efecto', ritual: 'Ritual', fusion: 'Fusión', synchro: 'Synchro', xyz: 'Xyz', link: 'Link',
   spell: 'Mágica', trap: 'Trampa', token: 'Ficha', skill: 'Habilidad' };
-const ATTR_ES = { DARK: 'OSCURIDAD', LIGHT: 'LUZ', FIRE: 'FUEGO', WATER: 'AGUA', EARTH: 'TIERRA', WIND: 'VIENTO', DIVINE: 'DIVINIDAD' };
-const SORTS = [['', 'Relevancia / nombre'], ['new', 'Más nuevas'], ['atk', 'ATK'], ['def', 'DEF'], ['level', 'Nivel / Rango / Link'], ['price', 'Precio']];
-const FIELDS = ['q', 'kind', 'frame', 'attr', 'race', 'arch', 'set', 'ban', 'lv_min', 'lv_max', 'atk_min', 'atk_max', 'def_min', 'def_max', 'pend', 'sort'];
+const ATTR_ES = Object.fromEntries(ATTRS.map(([k, t]) => [k, t.toUpperCase()]));
+const RACE_ES = { Aqua: 'Aqua', Beast: 'Bestia', 'Beast-Warrior': 'Guerrero-Bestia', 'Creator-God': 'Dios Creador', Cyberse: 'Ciberso', Dinosaur: 'Dinosaurio',
+  'Divine-Beast': 'Bestia Divina', Dragon: 'Dragón', Fairy: 'Hada', Fiend: 'Demonio', Fish: 'Pez', Illusion: 'Ilusión', Insect: 'Insecto', Machine: 'Máquina',
+  Plant: 'Planta', Psychic: 'Psíquico', Pyro: 'Piro', Reptile: 'Reptil', Rock: 'Roca', 'Sea Serpent': 'Serpiente Marina', Spellcaster: 'Lanzador de Conjuros',
+  Thunder: 'Trueno', Warrior: 'Guerrero', 'Winged Beast': 'Bestia Alada', Wyrm: 'Wyrm', Zombie: 'Zombi' };
+const SORTS = [['', 'Relevancia / nombre'], ['new', 'Más nuevas'], ['atk', 'ATK más alto'], ['def', 'DEF más alto'], ['level', 'Nivel / Rango / Link'], ['price', 'Precio más alto']];
+const num = n => Array.from({ length: n }, (_, i) => i + 1);
+
+// Categorías del panel: clave, nombre, ícono, parámetro de la URL y opciones [valor, texto, adorno]
+const CATS = [
+  { k: 'kind', t: 'Tipo de carta', i: 'cardtype', opts: [['monster', 'Monstruo', 'k-monster'], ['extra', 'Extra Deck', 'k-extra'], ['spell', 'Mágica', 'k-spell'], ['trap', 'Trampa', 'k-trap']] },
+  { k: 'frame', t: 'Marco', i: 'frame', opts: [['normal', 'Normal'], ['effect', 'Efecto'], ['ritual', 'Ritual'], ['fusion', 'Fusión'], ['synchro', 'Synchro'], ['xyz', 'Xyz'], ['pendulum', 'Péndulo'], ['link', 'Link']].map(([v, t]) => [v, t, `fr fr-${v}`]) },
+  { k: 'race', t: 'Tipo de monstruo', i: 'race', opts: Object.entries(RACE_ES).map(([v, t]) => [v, t]) },
+  { k: 'ab', t: 'Habilidad', i: 'ability', opts: [['Tuner', 'Cantante'], ['Flip', 'Volteo'], ['Gemini', 'Géminis'], ['Spirit', 'Espíritu'], ['Toon', 'Toon'], ['Union', 'Unión']] },
+  { k: 'attr', t: 'Atributo', i: 'attribute', opts: ATTRS.map(([v, t, c]) => [v, t, '', attrOrb(c, t[0])]) },
+  { k: 'lv', t: 'Nivel / Rango', i: 'level', opts: num(13).map(n => [String(n), String(n)]), grid: 'nums' },
+  { k: 'lk', t: 'Link', i: 'link', opts: num(6).map(n => [String(n), `LINK-${n}`]), grid: 'nums' },
+  { k: 'sc', t: 'Escala', i: 'scale', opts: [0, ...num(13)].map(n => [String(n), String(n)]), grid: 'nums' },
+  { k: 'atk', t: 'ATK', i: 'atk', range: ['atk_min', 'atk_max'], presets: [['3000', '', '3000 o más'], ['2500', '', '2500 o más'], ['', '1500', '1500 o menos'], ['0', '0', '0']] },
+  { k: 'def', t: 'DEF', i: 'def', range: ['def_min', 'def_max'], presets: [['3000', '', '3000 o más'], ['2500', '', '2500 o más'], ['', '1500', '1500 o menos'], ['0', '0', '0']] },
+  { k: 'icon', t: 'Ícono M/T', i: 'icon', opts: [['Normal', 'Normal'], ['Quick-Play', 'Rápida'], ['Continuous', 'Continua'], ['Equip', 'Equipo'], ['Field', 'Campo'], ['Ritual', 'Ritual'], ['Counter', 'Contraefecto']] },
+  { k: 'ban', t: 'Banlist', i: 'ban', opts: [['0', 'Prohibida', 'b0'], ['1', 'Limitada', 'b1'], ['2', 'Semilimitada', 'b2']] },
+  { k: 'other', t: 'Otros', i: 'other', fields: [['arch', 'Arquetipo', 'ej. Snake-Eye'], ['set', 'Set (código)', 'ej. LEDE']] },
+];
+const MULTI = CATS.filter(c => c.opts).map(c => c.k);
+const FIELDS = ['q', 'sort', ...MULTI, 'atk_min', 'atk_max', 'def_min', 'def_max', 'arch', 'set'];
 
 const stat = c => (c.kind === 'spell' || c.kind === 'trap') ? e(c.race || '')
   : [c.linkval != null ? `LINK-${c.linkval}` : c.level != null ? `${c.frame === 'xyz' ? 'Rango' : 'Nv.'} ${c.level}` : '', c.attribute ? ATTR_ES[c.attribute] || c.attribute : '',
@@ -19,53 +44,84 @@ const tile = c => `<button type="button" class="dbcard fr-${e(c.frame)}" data-yg
 
 export async function viewCardDb(c, params) {
   ctx = c;
-  const f = Object.fromEntries(FIELDS.map(k => [k, params.get(k) || '']));
+  // Estado de los filtros (sale de la URL)
+  const st = Object.fromEntries(FIELDS.map(k => [k, MULTI.includes(k) ? (params.get(k) || '').split(',').filter(Boolean) : params.get(k) || '']));
+  const activeIn = cat => (cat.opts ? st[cat.k].length : cat.range ? cat.range.filter(k => st[k] !== '').length && 1 : cat.fields.filter(([k]) => st[k]).length);
+  let open = '';
+
   ctx.$app.innerHTML = `
     ${ctx.compNav('db', 'yugioh')}
     <div class="page-head"><div><h1>🃏 Base de datos de cartas</h1>
-      <p class="muted">Todas las cartas de Yu-Gi-Oh! con su estado en la banlist TCG. Busca en inglés o en español y filtra como quieras.</p></div></div>
-    <form class="panel db-filters" id="dbF" autocomplete="off">
-      <div class="dbf-search"><input type="search" name="q" value="${e(f.q)}" placeholder="Nombre de la carta (inglés o español)…" aria-label="Buscar carta">
-        <select name="sort" aria-label="Ordenar">${SORTS.map(([v, t]) => `<option value="${v}" ${f.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="chips" id="dbKind">${KINDS.map(([k, t]) => `<button type="button" class="chip k-${k} ${f.kind.split(',').includes(k) ? 'active' : ''}" data-k="${k}">${t}</button>`).join('')}
-        <button type="button" class="chip ${f.ban ? 'active' : ''}" data-ban>🚫 En la banlist</button>
-        <button type="button" class="link-btn" id="dbMore" aria-expanded="false">Más filtros ▾</button></div>
-      <div class="dbf-more" id="dbMoreBox" hidden><div class="dbf-grid">
-        <label>Marco <select name="frame"><option value="">Todos</option></select></label>
-        <label>Atributo <select name="attr"><option value="">Todos</option></select></label>
-        <label>Tipo <select name="race"><option value="">Todos</option></select></label>
-        <label>Arquetipo <input name="arch" list="dbArchList" value="${e(f.arch)}" placeholder="ej. Snake-Eye"><datalist id="dbArchList"></datalist></label>
-        <label>Set (código) <input name="set" value="${e(f.set)}" placeholder="ej. LEDE" maxlength="6"></label>
-        <label>Banlist <select name="ban">${[['', 'Cualquiera'], ['any', 'Prohibidas o limitadas'], ['0', 'Prohibidas'], ['1', 'Limitadas'], ['2', 'Semilimitadas']].map(([v, t]) => `<option value="${v}" ${f.ban === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label>Nivel / Rango / Link <span class="range"><input type="number" name="lv_min" min="0" max="13" value="${e(f.lv_min)}" placeholder="de"><input type="number" name="lv_max" min="0" max="13" value="${e(f.lv_max)}" placeholder="a"></span></label>
-        <label>ATK <span class="range"><input type="number" name="atk_min" min="0" max="5000" step="100" value="${e(f.atk_min)}" placeholder="de"><input type="number" name="atk_max" min="0" max="5000" step="100" value="${e(f.atk_max)}" placeholder="a"></span></label>
-        <label>DEF <span class="range"><input type="number" name="def_min" min="0" max="5000" step="100" value="${e(f.def_min)}" placeholder="de"><input type="number" name="def_max" min="0" max="5000" step="100" value="${e(f.def_max)}" placeholder="a"></span></label>
-        <label class="chk"><input type="checkbox" name="pend" value="1" ${f.pend ? 'checked' : ''}> Solo Péndulo</label>
-      </div><button type="button" class="btn small ghost" id="dbClear">Limpiar filtros</button></div>
-    </form>
+      <p class="muted">Todas las cartas de Yu-Gi-Oh! con su estado en la banlist TCG. Busca en inglés o en español y combina los filtros de abajo.</p></div></div>
+    <section class="panel yf-panel">
+      <div class="yf-top">
+        <label class="yf-search">${YI.search}<input type="search" id="yfQ" value="${e(st.q)}" placeholder="Nombre de la carta (inglés o español)…" aria-label="Buscar carta"></label>
+        <label class="yf-sort"><span>Ordenar</span><select id="yfSort">${SORTS.map(([v, t]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <button type="button" class="yf-reset" id="yfReset">${YI.reset}<span>Restablecer</span></button>
+      </div>
+      <div class="yf-rule"></div>
+      <div class="yf-bar" role="toolbar" aria-label="Filtros">${CATS.map(cat => `<button type="button" class="yf-cat" data-cat="${cat.k}" aria-expanded="false" aria-controls="yfDrawer" title="${cat.t}">
+          ${YI[cat.i]}<span class="yf-cat-t">${cat.t}</span><b class="yf-count" hidden></b></button>`).join('')}</div>
+      <div class="yf-drawer" id="yfDrawer" hidden></div>
+      <div class="yf-rule"></div>
+      <div class="yf-active" id="yfActive"></div>
+    </section>
     <div id="dbInfo" class="db-info muted"></div>
     <div id="dbGrid" class="db-grid"></div>
     <div class="db-more-row"><button type="button" class="btn" id="dbNext" hidden>Cargar más</button></div>`;
 
-  const form = document.getElementById('dbF'), grid = document.getElementById('dbGrid'), info = document.getElementById('dbInfo'), next = document.getElementById('dbNext');
-  const moreBox = document.getElementById('dbMoreBox');
-  if (['frame', 'attr', 'race', 'arch', 'set', 'lv_min', 'lv_max', 'atk_min', 'atk_max', 'def_min', 'def_max', 'pend'].some(k => f[k])) { moreBox.hidden = false; document.getElementById('dbMore').setAttribute('aria-expanded', 'true'); }
+  const grid = document.getElementById('dbGrid'), info = document.getElementById('dbInfo'), next = document.getElementById('dbNext');
+  const drawer = document.getElementById('yfDrawer'), activeBox = document.getElementById('yfActive');
 
-  // Opciones de los filtros
+  // Arquetipos para el autocompletado
   (facets ? Promise.resolve(facets) : ctx.api('/api/ygo/db/facets').then(r => (facets = r))).then(fc => {
-    const fill = (name, list, label = v => v) => { const s = form[name]; s.insertAdjacentHTML('beforeend', list.map(x => `<option value="${e(x.v)}" ${f[name] === x.v ? 'selected' : ''}>${e(label(x.v))} (${x.n})</option>`).join('')); };
-    fill('frame', fc.frames, v => FRAME_ES[v] || v); fill('attr', fc.attributes, v => ATTR_ES[v] || v); fill('race', fc.races);
-    document.getElementById('dbArchList').innerHTML = fc.archetypes.map(x => `<option value="${e(x.v)}">`).join('');
+    const dl = document.getElementById('yfArchList'); if (dl) dl.innerHTML = fc.archetypes.map(x => `<option value="${e(x.v)}">`).join('');
   }).catch(() => {});
 
-  const state = () => {
-    const fd = new FormData(form), p = new URLSearchParams();
-    for (const k of FIELDS) { const v = k === 'kind' ? [...document.querySelectorAll('#dbKind [data-k].active')].map(b => b.dataset.k).join(',') : String(fd.get(k) || '').trim(); if (v) p.set(k, v); }
+  const labelOf = (cat, v) => cat.opts.find(o => o[0] === v)?.[1] || v;
+  const drawerHTML = cat => {
+    let body;
+    if (cat.opts) body = `<div class="yf-opts ${cat.grid || ''} c-${cat.k}">${cat.opts.map(([v, t, cls = '', deco = '']) => `<button type="button" class="yf-opt ${cls} ${st[cat.k].includes(v) ? 'on' : ''}" data-v="${e(v)}" aria-pressed="${st[cat.k].includes(v)}">
+        ${deco}${cat.k === 'lv' ? `<i class="yf-star">★</i>` : ''}<span>${e(t)}</span></button>`).join('')}</div>`;
+    else if (cat.range) body = `<div class="yf-range"><label>Desde<input type="number" inputmode="numeric" min="0" max="5000" step="100" data-f="${cat.range[0]}" value="${e(st[cat.range[0]])}" placeholder="0"></label>
+        <span>—</span><label>Hasta<input type="number" inputmode="numeric" min="0" max="5000" step="100" data-f="${cat.range[1]}" value="${e(st[cat.range[1]])}" placeholder="5000"></label></div>
+        <div class="yf-opts">${cat.presets.map(([a, b, t]) => `<button type="button" class="yf-opt ${st[cat.range[0]] === a && st[cat.range[1]] === b ? 'on' : ''}" data-min="${a}" data-max="${b}">${t}</button>`).join('')}</div>`;
+    else body = `<div class="yf-fields">${cat.fields.map(([k, t, ph]) => `<label>${t}<input data-f="${k}" value="${e(st[k])}" placeholder="${ph}" ${k === 'arch' ? 'list="yfArchList"' : 'maxlength="6"'}></label>`).join('')}
+        <datalist id="yfArchList">${facets ? facets.archetypes.map(x => `<option value="${e(x.v)}">`).join('') : ''}</datalist></div>`;
+    return `<div class="yf-dhead">${YI[cat.i]}<h3>${cat.t}</h3>${cat.opts ? '<small>Puedes elegir varias</small>' : ''}
+      ${activeIn(cat) ? `<button type="button" class="yf-dclear" data-clear="${cat.k}">Quitar</button>` : ''}</div>${body}`;
+  };
+  const paintBar = () => {
+    for (const cat of CATS) {
+      const b = document.querySelector(`.yf-cat[data-cat="${cat.k}"]`), n = activeIn(cat), cnt = b.querySelector('.yf-count');
+      b.classList.toggle('has', !!n); b.classList.toggle('open', open === cat.k); b.setAttribute('aria-expanded', open === cat.k);
+      cnt.hidden = !n; cnt.textContent = n;
+    }
+    // Filtros activos como etiquetas que se quitan con un toque
+    const chips = [];
+    for (const cat of CATS) {
+      if (cat.opts) st[cat.k].forEach(v => chips.push([`${cat.k}:${v}`, `${cat.t}: ${labelOf(cat, v)}`]));
+      else if (cat.range) { const [a, b] = cat.range.map(k => st[k]); if (a !== '' || b !== '') chips.push([`${cat.k}:range`, `${cat.t}: ${a !== '' && b !== '' ? (a === b ? a : `${a}–${b}`) : a !== '' ? `${a} o más` : `${b} o menos`}`]); }
+      else cat.fields.forEach(([k, t]) => { if (st[k]) chips.push([`${k}:field`, `${t}: ${st[k]}`]); });
+    }
+    activeBox.innerHTML = chips.length ? chips.map(([id, t]) => `<button type="button" class="yf-chip" data-rm="${e(id)}">${e(t)} <span aria-hidden="true">✕</span></button>`).join('')
+      : '<span class="yf-none">Sin filtros: toca un ícono para filtrar.</span>';
+  };
+  const openCat = k => {
+    open = open === k ? '' : k;
+    const cat = CATS.find(x => x.k === open);
+    drawer.hidden = !cat; drawer.innerHTML = cat ? drawerHTML(cat) : '';
+    paintBar();
+  };
+
+  let page = 1, seq = 0;
+  const query = () => {
+    const p = new URLSearchParams();
+    for (const k of FIELDS) { const v = MULTI.includes(k) ? st[k].join(',') : String(st[k] || '').trim(); if (v) p.set(k, v); }
     return p;
   };
-  let page = 1, seq = 0;
   async function load(reset) {
-    const p = state(), my = ++seq;
+    const p = query(), my = ++seq;
     if (reset) { page = 1; history.replaceState(null, '', `#/yugioh/cartas${p.toString() ? `?${p}` : ''}`); grid.innerHTML = '<div class="sk-grid">' + '<div class="sk sk-card"></div>'.repeat(12) + '</div>'; }
     p.set('page', page);
     try {
@@ -81,17 +137,38 @@ export async function viewCardDb(c, params) {
     }
   }
   let t;
-  const soon = () => { clearTimeout(t); t = setTimeout(() => load(true), 300); };
-  form.addEventListener('input', soon);
-  form.addEventListener('change', soon);
-  form.addEventListener('submit', ev => { ev.preventDefault(); load(true); });
-  document.getElementById('dbKind').addEventListener('click', ev => {
-    const b = ev.target.closest('[data-k]');
-    if (b) { b.classList.toggle('active'); load(true); return; }
-    if (ev.target.closest('[data-ban]')) { form.ban.value = form.ban.value ? '' : 'any'; ev.target.closest('[data-ban]').classList.toggle('active', !!form.ban.value); load(true); }
+  const changed = (redraw = true) => {
+    paintBar();
+    if (redraw && open) { const cat = CATS.find(x => x.k === open); drawer.innerHTML = drawerHTML(cat); }
+    clearTimeout(t); t = setTimeout(() => load(true), 250);
+  };
+
+  document.querySelector('.yf-bar').addEventListener('click', ev => { const b = ev.target.closest('[data-cat]'); if (b) openCat(b.dataset.cat); });
+  drawer.addEventListener('click', ev => {
+    const cat = CATS.find(x => x.k === open); if (!cat) return;
+    const clr = ev.target.closest('[data-clear]');
+    if (clr) { if (cat.opts) st[cat.k] = []; else (cat.range || cat.fields.map(f => f[0])).forEach(k => { st[k] = ''; }); return changed(); }
+    const o = ev.target.closest('.yf-opt'); if (!o) return;
+    if (cat.opts) { const v = o.dataset.v; st[cat.k] = st[cat.k].includes(v) ? st[cat.k].filter(x => x !== v) : [...st[cat.k], v]; }
+    else { const [a, b] = cat.range; const same = st[a] === o.dataset.min && st[b] === o.dataset.max; st[a] = same ? '' : o.dataset.min; st[b] = same ? '' : o.dataset.max; }
+    changed();
   });
-  document.getElementById('dbMore').addEventListener('click', ev => { moreBox.hidden = !moreBox.hidden; ev.currentTarget.setAttribute('aria-expanded', String(!moreBox.hidden)); });
-  document.getElementById('dbClear').addEventListener('click', () => { ctx.go('#/yugioh/cartas'); });
+  drawer.addEventListener('input', ev => { const f = ev.target.dataset.f; if (!f) return; st[f] = ev.target.value.trim(); changed(false); });
+  activeBox.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-rm]'); if (!b) return;
+    const [k, v] = b.dataset.rm.split(':');
+    const cat = CATS.find(x => x.k === k);
+    if (cat?.opts) st[k] = st[k].filter(x => x !== v); else if (cat?.range) cat.range.forEach(f => { st[f] = ''; }); else st[k] = '';
+    changed();
+  });
+  document.getElementById('yfQ').addEventListener('input', ev => { st.q = ev.target.value; changed(false); });
+  document.getElementById('yfSort').addEventListener('change', ev => { st.sort = ev.target.value; changed(false); });
+  document.getElementById('yfReset').addEventListener('click', () => {
+    for (const k of FIELDS) st[k] = MULTI.includes(k) ? [] : '';
+    document.getElementById('yfQ').value = ''; document.getElementById('yfSort').value = '';
+    changed();
+  });
   next.addEventListener('click', () => { page++; load(false); });
+  paintBar();
   load(true);
 }

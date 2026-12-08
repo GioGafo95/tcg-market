@@ -219,15 +219,27 @@ export function createYgoDb({ files, HttpError }) {
       const nq = normTxt(Q.q);
       const num = v => (v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
       const [atkMin, atkMax, defMin, defMax, lvMin, lvMax] = ['atk_min', 'atk_max', 'def_min', 'def_max', 'lv_min', 'lv_max'].map(k => num(Q[k]));
-      const kinds = String(Q.kind || '').split(',').filter(Boolean);
+      // Cada filtro acepta varias opciones separadas por coma (se cumple si coincide con cualquiera)
+      const many = k => String(Q[k] || '').split(',').map(v => v.trim()).filter(Boolean).slice(0, 30);
+      const kinds = many('kind'), frames = many('frame'), attrs = many('attr'), races = many('race'), icons = many('icon');
+      const abil = many('ab').filter(a => ['Tuner', 'Flip', 'Gemini', 'Spirit', 'Toon', 'Union'].includes(a));
+      const lvs = many('lv').map(Number), lks = many('lk').map(Number), scs = many('sc').map(Number), banF = many('ban');
+      const isST = c => c.k === 'spell' || c.k === 'trap';
       let list = db.cards.filter(c => (!nq || c._q.includes(nq))
-        && (!kinds.length || kinds.includes(c.k)) && (!Q.frame || c.f === Q.frame) && (!Q.attr || c.a === Q.attr) && (!Q.race || c.r === Q.race)
+        && (!kinds.length || kinds.includes(c.k))
+        && (!frames.length || frames.some(f => (f === 'pendulum' ? c.pe : c.f === f)))
+        && (!attrs.length || attrs.includes(c.a)) && (!races.length || (!isST(c) && races.includes(c.r)))
+        && (!icons.length || (isST(c) && icons.some(i => (i === 'Normal' ? c.r === 'Normal' : c.r === i))))
+        && (!abil.length || abil.some(a => c.t.includes(a)))
         && (!Q.arch || c.ar === Q.arch) && (!Q.set || (c.s || []).includes(String(Q.set).toUpperCase()))
         && (Q.pend !== '1' || c.pe)
+        && (!lvs.length || (c.l != null && c.f !== 'link' && lvs.includes(c.l)))
+        && (!lks.length || (c.lk != null && lks.includes(c.lk)))
+        && (!scs.length || (c.sc != null && scs.includes(c.sc)))
         && (atkMin == null || (c.atk ?? -1) >= atkMin) && (atkMax == null || (c.atk != null && c.atk <= atkMax))
-        && (defMin == null || (c.def ?? -1) >= defMin) && (defMax == null || (c.def != null && c.def <= defMax))
+        && (defMin == null || (c.def ?? -1) >= defMin) && (defMax == null || (c.def != null && c.f !== 'link' && c.def <= defMax))
         && (lvMin == null || (c.l ?? c.lk ?? -1) >= lvMin) && (lvMax == null || ((c.l ?? c.lk) != null && (c.l ?? c.lk) <= lvMax))
-        && (Q.ban === undefined || Q.ban === '' || (Q.ban === 'any' ? (bans[String(c.id)] ?? 3) < 3 : (bans[String(c.id)] ?? 3) === Number(Q.ban))));
+        && (!banF.length || banF.some(b => (b === 'any' ? (bans[String(c.id)] ?? 3) < 3 : (bans[String(c.id)] ?? 3) === Number(b)))));
       const sorts = {
         name: (a, b) => a.n.localeCompare(b.n), atk: (a, b) => (b.atk ?? -1) - (a.atk ?? -1), def: (a, b) => (b.def ?? -1) - (a.def ?? -1),
         level: (a, b) => (b.l ?? b.lk ?? -1) - (a.l ?? a.lk ?? -1), price: (a, b) => (b.p ?? -1) - (a.p ?? -1), new: (a, b) => b.id - a.id,
