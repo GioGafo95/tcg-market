@@ -94,8 +94,9 @@ export async function viewYgoCard(c, id) {
 // ---------- Banlist TCG ----------
 // ---------- Sets ----------
 // Imagen del producto (caja, sobre o tin). Si no hay, una tapa con el código del set.
-const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.img !== false && s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" alt="" loading="lazy" decoding="async"
-  onload="this.parentNode.classList.add('ok')" onerror="this.parentNode.classList.add('fail')">` : ''}</span>`;
+// (Se intenta aunque YGOPRODeck no la marque en su lista: a veces sí la tiene. Si falla por saturación, se reintenta.)
+const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" alt="" loading="lazy" decoding="async"
+  onload="this.parentNode.classList.add('ok')" onerror="ygoImgRetry(this)">` : ''}</span>`;
 export async function viewSets(c, params) {
   ctx = c;
   const { sets } = await ctx.api('/api/ygo/sets');

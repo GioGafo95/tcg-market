@@ -89,7 +89,7 @@ export function createYgoDb({ files, HttpError }) {
     await Promise.all(Array.from({ length: 10 }, async () => {
       while (todo.length && Date.now() - t0 < budgetMs) {
         const [kind, id] = todo.shift().split('/');
-        if (!IMG_DIR[kind] || kind === 'set' || !/^\d{1,10}$/.test(id)) continue;
+        if (!IMG_DIR[kind] || !IMG_ID(kind).test(`${id}.jpg`)) continue;
         const key = `ygo-img/${kind}/${id}.jpg`;
         if (saved.has(key) || (fileExists && await fileExists(key).catch(() => false))) { saved.add(key); stored++; continue; }
         if (await image(kind, id).catch(() => null)) { saved.add(key); fetched++; } else failed.push(`${kind}/${id}`);

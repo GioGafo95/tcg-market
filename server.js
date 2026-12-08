@@ -1492,7 +1492,15 @@ async function tournamentCardIds(snap) {
 app.post('/api/meta/refresh', async (req, res) => {
   // Base completa de cartas de Yu-Gi-Oh!: un paso por llamada hasta que done = true (solo si cambió la versión)
   // Imágenes de toda la base de cartas (por partes, ~20 s por llamada)
-  if (req.query.part === 'ygoimgs') return res.json({ ok: true, part: 'ygoimgs', ...(await ygoDb.prewarmAll(20000)) });
+  if (req.query.part === 'ygoimgs') {
+    const r = await ygoDb.prewarmAll(20000);
+    // Con las cartas listas, también la imagen del producto de los 300 sets más recientes (la lista de sets)
+    if (r.done) {
+      const sets = await repo.getKV('ygo-sets-v1').catch(() => null);
+      r.sets = await ygoDb.prewarm((sets?.list || []).slice(0, 300).filter(s => s.code).map(s => ['set', s.code]), 15000);
+    }
+    return res.json({ ok: true, part: 'ygoimgs', ...r });
+  }
   // Precios por edición de Yu-Gi-Oh! (TCGplayer vía tcgcsv): una vuelta a todos los sets al día, por partes
   if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
