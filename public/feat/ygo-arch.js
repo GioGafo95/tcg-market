@@ -79,7 +79,7 @@ export async function viewTierList(c, params = new URLSearchParams()) {
       <header class="tb-head"><span class="tb-emblem">${iconSVG(TIER_LORE[g.t][1])}</span>
         <div><b>Tier ${g.t} <em>· ${TIER_LORE[g.t][0]}</em></b><span>${TIER_DESC[g.t]} · ${g.list.length} arquetipo${g.list.length === 1 ? '' : 's'}</span></div></header>
       <div class="tb-decks ${g.t <= 1 ? 'big' : ''}">${g.list.map((a, i) => archTile(a, img, g.t <= 1, g.t <= 1 || i < 4)).join('')}</div></section>`).join('')}
-      ${rest.length ? `<p class="tb-rest">También con resultados: ${rest.map(a => `<a href="${archHref(a.name)}">${e(a.name)}</a>`).join(' · ')}</p>` : ''}
+      ${rest.length ? `<p class="tb-rest"><b>Rogue</b> (menos de 15 de poder): ${rest.map(a => `<a href="${archHref(a.name)}">${e(a.name)}</a>`).join(' · ')}</p>` : ''}
     </div>
     <section class="panel" id="rankPanel"><div class="panel-title"><h2>🏆 Ranking de arquetipos</h2>
         <div class="rank-tools"><div class="segmented" id="rankSort" role="group" aria-label="Ordenar por">${Object.entries(SORTS).map(([k, [t]]) => `<button type="button" data-sort="${k}">${t}</button>`).join('')}</div>
@@ -92,7 +92,7 @@ export async function viewTierList(c, params = new URLSearchParams()) {
         <div id="rankBody" role="rowgroup"></div></div>
       <button type="button" class="btn small rank-toggle" id="rankToggle" hidden></button>
       <details class="card-meta"><summary>¿Cómo se calcula el poder?</summary><p>50 % resultados en torneos oficiales (1.º = 4 puntos, 2.º = 3, top 4 = 2.5, top 8 = 2, otro lugar = 1; los torneos grandes y recientes pesan más),
-        30 % uso en la ladder TCG de YGO Omega y 20 % su win rate (46 % = 0, 54 % o más = 100). Tier 0: el primero si le saca 35 % al segundo y pasa de 85; Tier 1: 55 o más; Tier 2: 30; Tier 3: 15.</p></details>
+        30 % uso en la ladder TCG de YGO Omega y 20 % su win rate (46 % = 0, 54 % o más = 100). Tier 0: el primero si le saca 35 % al segundo y pasa de 85; Tier 1: 55 o más; Tier 2: 30; Tier 3: 15. Con menos de 15 queda como <b>Rogue</b>: tiene resultados o uso en la ladder, pero muy poco para entrar a un tier.</p></details>
       <p class="card-meta source-note">Fuentes: <a href="https://omega.duelistsunite.org/statistics?ladder=tcg" target="_blank" rel="noopener">estadísticas de YGO Omega</a>${ladder_at ? ` (calculadas el ${new Date(ladder_at).toLocaleDateString('es-MX')})` : ''}
         y <a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks" target="_blank" rel="noopener">listas de torneo de YGOPRODeck</a>${events_lists ? ` (${events_lists} listas)` : ''}.</p>
     </section>
@@ -109,7 +109,7 @@ export async function viewTierList(c, params = new URLSearchParams()) {
   const NOTES = { poder: 'Puntaje combinado de 0 a 100 (torneos + ladder + win rate).', ladder: 'Los más jugados en la ladder TCG de YGO Omega.', torneos: 'Los que más resultados tienen en torneos oficiales recientes (lugares ponderados).' };
   const trendTxt = t => (t == null ? '' : Math.abs(t) < 0.5 ? `<i class="rk-trend flat" title="Sin cambio relevante en 2 semanas">≈</i>`
     : `<i class="rk-trend ${t > 0 ? 'up' : 'down'}" title="Cambio de uso en 2 semanas">${t > 0 ? '▲' : '▼'} ${Math.abs(t).toFixed(1)}</i>`);
-  const crest = t => (t != null ? `<span class="crest t${t}" title="Tier ${t} · ${TIER_LORE[t][0]}">${iconSVG(TIER_LORE[t][1])}<b>${t}</b></span>` : '<span class="crest none">—</span>');
+  const crest = t => (t != null ? `<span class="crest t${t}" title="Tier ${t} · ${TIER_LORE[t][0]}">${iconSVG(TIER_LORE[t][1])}<b>${t}</b></span>` : '<span class="crest rogue" title="Rogue: con resultados, pero menos de 15 de poder">R<small>Rogue</small></span>');
   const row = (a, i) => `<a class="rk-row ${a.tier != null ? `t${a.tier}` : ''}" role="row" href="${archHref(a.name)}" data-name="${e(a.name.toLowerCase())}">
       <span class="rk-rank ${i < 3 ? `top${i + 1}` : ''}" role="cell">${i + 1}</span>
       <span class="rk-arch" role="cell">${face(a.face, img, a.name)}<b>${e(a.name)}</b></span>

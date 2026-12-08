@@ -60,7 +60,9 @@ export function buildArchetypes(snap) {
   all.sort((x, y) => y.power - x.power);
   const second = all[1]?.power || 0;
   for (const [i, a] of all.entries()) {
-    a.tier = i === 0 && a.power >= 85 && a.power >= second * 1.35 ? 0 : a.power >= 55 ? 1 : a.power >= 30 ? 2 : a.power >= 15 ? 3 : null;
+    // Con el puntaje redondeado (el que se ve en el sello): un 14.6 se muestra como 15 y ya cuenta como Tier 3
+    const p = Math.round(a.power);
+    a.tier = i === 0 && p >= 85 && a.power >= second * 1.35 ? 0 : p >= 55 ? 1 : p >= 30 ? 2 : p >= 15 ? 3 : null;
   }
   return all.filter(a => a.power >= 3).slice(0, 40).map(a => ({
     name: a.name, face: a.face, power: a.power, tier: a.tier, parts: a.parts, ygopro: a.ygopro, cards_name: a.cards_name,
