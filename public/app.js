@@ -3775,6 +3775,18 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 const ygoFull = img => (img || '').replace(/^\/img\/ygo\/small\//, '/img/ygo/full/');
 // Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
 // Imagen de carta que falló por un error pasajero del servidor: se reintenta 2 veces; si sigue, queda el reverso
+// Las miniaturas de Yu-Gi-Oh! (168 px) se ven borrosas cuando la carta se muestra a buen tamaño o en pantallas de alta
+// densidad: la pequeña carga primero (vista previa rápida) y, si hace falta, se cambia por la imagen grande ya decodificada.
+document.addEventListener('load', ev => {
+  const im = ev.target;
+  if (!(im instanceof HTMLImageElement) || im.dataset.hq) return;
+  const m = /\/img\/ygo\/small\/(\d{1,10})\.jpg/.exec(im.currentSrc || im.src);
+  if (!m || im.clientWidth * (window.devicePixelRatio || 1) < 90) return;
+  im.dataset.hq = '1';
+  const hi = new Image();
+  hi.src = `/img/ygo/full/${m[1]}.jpg`;
+  hi.decode().then(() => { if (im.isConnected) im.src = hi.src; }).catch(() => {});
+}, true);
 window.ygoImgRetry = im => {
   const n = Number(im.dataset.retry || 0);
   if (n >= 2) { im.parentNode.classList.add('fail'); im.style.visibility = 'hidden'; return; }

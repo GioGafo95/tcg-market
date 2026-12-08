@@ -1497,7 +1497,14 @@ app.post('/api/meta/refresh', async (req, res) => {
     // Con las cartas listas, también la imagen del producto de los 300 sets más recientes (la lista de sets)
     if (r.done) {
       const sets = await repo.getKV('ygo-sets-v1').catch(() => null);
-      r.sets = await ygoDb.prewarm((sets?.list || []).slice(0, 300).filter(s => s.code).map(s => ['set', s.code]), 15000);
+      r.sets = await ygoDb.prewarm((sets?.list || []).slice(0, 300).filter(s => s.code).map(s => ['set', s.code]), 12000);
+    }
+    // Y la imagen grande de las cartas que se juegan en el meta (las listas de deck la muestran a buen tamaño).
+    // Solo cuando los sets ya no bajaron nada, para no pasar de los 30 s que espera CloudFront.
+    if (r.done && r.sets?.done && !r.sets.fetched) {
+      const snap = await getYgoSnapshot().catch(() => null);
+      const ids = [...new Set([...(snap?.cards?.main || []), ...(snap?.cards?.extra || []), ...(snap?.cards?.side || [])].map(c => String(c.id)))];
+      r.full = await ygoDb.prewarm(ids.filter(id => /^\d+$/.test(id)).map(id => ['full', id]), 12000);
     }
     return res.json({ ok: true, part: 'ygoimgs', ...r });
   }
