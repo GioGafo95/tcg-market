@@ -8,7 +8,9 @@
 // Se arma por páginas (num/offset) en varias llamadas para no pasar del tiempo límite de la función, y solo se rehace
 // cuando cambia la versión de la base de YGOPRODeck (checkDBVer.php).
 const API = 'https://db.ygoprodeck.com/api/v7';
-const IMG_DIR = { small: 'cards_small', full: 'cards', art: 'cards_cropped' };
+const IMG_DIR = { small: 'cards_small', full: 'cards', art: 'cards_cropped', set: 'sets' };
+// Nombre de archivo válido para cada tipo: cartas por passcode, sets (imagen del producto) por su código
+const IMG_ID = kind => (kind === 'set' ? /^([A-Z0-9]{2,10})\.jpg$/ : /^(\d{1,10})\.jpg$/);
 const UA = { 'User-Agent': 'MacaiTCG/1.0 (+catalogo de cartas)' };
 const DB_KEY = 'ygo/db-v1.json', BUILD_KEY = 'ygo/db-build-v1.json';
 const PAGE = 2500;
@@ -68,7 +70,7 @@ export function createYgoDb({ files, HttpError }) {
         if (!r.ok || !type.startsWith('image/')) throw new Error(`YGOPRODeck imagen ${r.status}`);
         const buf = Buffer.from(await r.arrayBuffer());
         if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
-        await putFile(key, buf, 'image/jpeg').catch(() => {});
+        await putFile(key, buf, type.startsWith('image/png') ? 'image/png' : 'image/jpeg').catch(() => {});
         return remember(key, buf);
       } finally { release(); }
     })().finally(() => inflight.delete(key));
@@ -87,7 +89,7 @@ export function createYgoDb({ files, HttpError }) {
     await Promise.all(Array.from({ length: 10 }, async () => {
       while (todo.length && Date.now() - t0 < budgetMs) {
         const [kind, id] = todo.shift().split('/');
-        if (!IMG_DIR[kind] || !/^\d{1,10}$/.test(id)) continue;
+        if (!IMG_DIR[kind] || kind === 'set' || !/^\d{1,10}$/.test(id)) continue;
         const key = `ygo-img/${kind}/${id}.jpg`;
         if (saved.has(key) || (fileExists && await fileExists(key).catch(() => false))) { saved.add(key); stored++; continue; }
         if (await image(kind, id).catch(() => null)) { saved.add(key); fetched++; } else failed.push(`${kind}/${id}`);
@@ -197,14 +199,14 @@ export function createYgoDb({ files, HttpError }) {
   function mount(app, { banMap }) {
     // Imágenes propias
     app.get('/img/ygo/:kind/:file', async (req, res) => {
-      const kind = req.params.kind, m = /^(\d{1,10})\.jpg$/.exec(req.params.file);
-      if (!IMG_DIR[kind] || !m) return res.status(404).end();
+      const kind = req.params.kind, m = IMG_DIR[kind] && IMG_ID(kind).exec(req.params.file);
+      if (!m) return res.status(404).end();
       let transient = false;
       const buf = await image(kind, m[1]).catch(() => { transient = true; return null; });
       // Falla pasajera (YGOPRODeck lento o saturado): sin caché, para que el navegador pueda reintentar enseguida
       if (!buf && transient) { res.set('Cache-Control', 'no-store'); return res.status(503).end(); }
       if (!buf) { res.set('Cache-Control', 'public, max-age=300'); return res.status(404).end(); }
-      res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+      res.set({ 'Content-Type': buf[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
       res.send(buf);
     });
 

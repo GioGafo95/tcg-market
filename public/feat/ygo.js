@@ -93,6 +93,9 @@ export async function viewYgoCard(c, id) {
 
 // ---------- Banlist TCG ----------
 // ---------- Sets ----------
+// Imagen del producto (caja, sobre o tin). Si no hay, una tapa con el código del set.
+const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.img !== false && s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" alt="" loading="lazy" decoding="async"
+  onload="this.parentNode.classList.add('ok')" onerror="this.parentNode.classList.add('fail')">` : ''}</span>`;
 export async function viewSets(c, params) {
   ctx = c;
   const { sets } = await ctx.api('/api/ygo/sets');
@@ -101,13 +104,16 @@ export async function viewSets(c, params) {
   const now = new Date().toISOString().slice(0, 10);
   const upcoming = list.filter(s => s.date > now).reverse();
   const released = list.filter(s => s.date <= now).slice(0, q ? 200 : 60);
-  const row = s => `<a class="set-row" href="#/yugioh/sets/${e(s.slug)}"><b>${e(s.name)}</b><span>${e(s.code)}</span><span>${s.cards} cartas</span><span>${new Date(s.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'medium' })}</span></a>`;
+  const row = s => `<a class="set-tile" href="#/yugioh/sets/${e(s.slug)}" title="${e(s.name)}">
+      ${setPic(s)}
+      <span class="set-info"><b>${e(s.name)}</b><small><span class="set-code">${e(s.code)}</span> · ${s.cards} cartas</small>
+      <small>${new Date(s.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'medium' })}</small></span></a>`;
   ctx.$app.innerHTML = `
     ${ctx.compNav('sets', 'yugioh')}
     <div class="page-head"><div><h1>📦 Sets de Yu-Gi-Oh!</h1><p class="muted">Próximos lanzamientos y sets del TCG con sus cartas, rarezas, precios y valor esperado de un sobre.</p></div>
       <input type="search" id="setQ" class="mini-search" placeholder="Buscar set o código…" value="${e(params.get('q') || '')}"></div>
-    ${upcoming.length ? `<section class="panel"><div class="panel-title"><h2>🗓️ Próximos lanzamientos</h2></div><div class="set-list">${upcoming.map(row).join('')}</div></section>` : ''}
-    <section class="panel"><div class="panel-title"><h2>${q ? 'Resultados' : 'Lanzados recientemente'}</h2></div><div class="set-list">${released.map(row).join('') || '<p class="muted">Ningún set coincide.</p>'}</div></section>`;
+    ${upcoming.length ? `<section class="panel"><div class="panel-title"><h2>🗓️ Próximos lanzamientos</h2></div><div class="set-grid">${upcoming.map(row).join('')}</div></section>` : ''}
+    <section class="panel"><div class="panel-title"><h2>${q ? 'Resultados' : 'Lanzados recientemente'}</h2></div><div class="set-grid">${released.map(row).join('') || '<p class="muted">Ningún set coincide.</p>'}</div></section>`;
   let t;
   document.getElementById('setQ').addEventListener('input', ev => { clearTimeout(t); t = setTimeout(() => ctx.go(`#/yugioh/sets${ev.target.value.trim() ? `?q=${encodeURIComponent(ev.target.value.trim())}` : ''}`), 300); });
 }
@@ -125,7 +131,7 @@ export async function viewSet(c, slug) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('sets', 'yugioh')}
     <p><a href="#/yugioh/sets">← Sets</a></p>
-    <div class="page-head"><div><h1>📦 ${e(d.set.name)}</h1><p class="muted">${e(d.set.code)} · ${d.set.cards} cartas · ${new Date(d.set.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}</p></div></div>
+    <div class="page-head set-head">${setPic(d.set)}<div><h1>📦 ${e(d.set.name)}</h1><p class="muted">${e(d.set.code)} · ${d.set.cards} cartas · ${new Date(d.set.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}</p></div></div>
     <section class="panel"><div class="panel-title"><h2>💰 Valor esperado de un sobre</h2><span class="card-meta">Precio promedio de cada rareza × cuántas salen por sobre. Ajusta las tasas según el producto (las de ejemplo son de un sobre de 9 cartas de un set principal).</span></div>
       <div class="table-wrap"><table class="mine ev-table"><thead><tr><th>Rareza</th><th>Cartas</th><th>Promedio</th><th>Por sobre</th><th>Aporta</th><th>La más cara</th></tr></thead><tbody>
         ${rar.map(r => `<tr><td><b>${e(r.rarity)}</b></td><td>${r.cards}</td><td>${r.avg_mxn ? ctx.money(r.avg_mxn) : '—'}</td>

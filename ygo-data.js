@@ -86,7 +86,7 @@ export const setSlug = s => String(s || '').toLowerCase().normalize('NFD').repla
 export async function fetchSets() {
   const data = await getJSON(`${API}/cardsets.php`, 30000);
   const list = (Array.isArray(data) ? data : []).filter(s => s.set_name && s.tcg_date)
-    .map(s => ({ name: s.set_name, code: s.set_code || '', cards: Number(s.num_of_cards) || 0, date: s.tcg_date, slug: setSlug(s.set_name) }));
+    .map(s => ({ name: s.set_name, code: s.set_code || '', cards: Number(s.num_of_cards) || 0, date: s.tcg_date, slug: setSlug(s.set_name), img: !!s.set_image }));
   list.sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
   return list;
 }

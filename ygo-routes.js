@@ -224,7 +224,7 @@ export function createYgo(ctx) {
       const s = await getSets().catch(() => null);
       if (!s) throw new HttpError(502, 'No se pudo leer la lista de sets ahora.');
       res.set('Cache-Control', 'public, max-age=3600');
-      res.json({ updated_at: s.updated_at, sets: s.list.map(({ name, code, cards, date, slug }) => ({ name, code, cards, date, slug })) });
+      res.json({ updated_at: s.updated_at, sets: s.list.map(({ name, code, cards, date, slug, img }) => ({ name, code, cards, date, slug, img: img !== false })) });
     });
     app.get('/api/ygo/sets/:slug', async (req, res) => {
       const s = await getSets().catch(() => null);
