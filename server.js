@@ -1069,7 +1069,8 @@ app.delete('/api/tournaments/:id', requireAuth, async (req, res) => {
 
 // ---------- Decks ----------
 
-const safeImageUrl = v => (typeof v === 'string' && /^https:\/\/[^\s"'<>]{4,400}$/.test(v) ? v : '');
+// Imagen de una carta del deck: https o nuestra copia de las de Yu-Gi-Oh! (/img/ygo/<tipo>/<código>.jpg)
+const safeImageUrl = v => (typeof v === 'string' && (/^https:\/\/[^\s"'<>]{4,400}$/.test(v) || /^\/img\/ygo\/(small|full|art)\/\d{1,10}\.jpg$/.test(v)) ? v : '');
 const DECK_CATEGORIES = ['pokemon', 'trainer', 'energy', 'monster', 'spell', 'trap', 'extra', ''];
 
 function validateDeck(body) {
@@ -1101,7 +1102,12 @@ function validateDeck(body) {
 function deckOut(d, fx, { withCards = true, banlist = null } = {}) {
   if (!d) return d;
   const summary = deckSummary(d.game, d.cards || [], { banlist: d.game === 'yugioh' ? banlist : null });
-  const { cards, ...rest } = d;
+  let { cards, ...rest } = d;
+  // Yu-Gi-Oh!: cartas guardadas sin imagen (p. ej. copiadas de un resultado cuando la imagen se descartaba): la del código
+  if (withCards && d.game === 'yugioh') cards = (cards || []).map(c => {
+    const id = /^(\d{1,10})(\||$)/.exec(c.ref_id || '')?.[1];
+    return c.image || !id ? c : { ...c, image: `/img/ygo/small/${id}.jpg`, image_large: c.image_large || `/img/ygo/full/${id}.jpg` };
+  });
   return {
     ...rest, ...(withCards ? { cards } : {}),
     summary: { ...summary, value_mxn: toMxn(summary.value_usd, fx), fx: summary.value_usd ? fxInfo(fx) : null },

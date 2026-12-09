@@ -140,7 +140,7 @@ const money = (n) => {
 const usd = (n) => `US${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)}`;
 // Texto del tipo de cambio usado para convertir el precio de mercado
 const fxNote = (fx) => (fx ? `tipo de cambio ${fx.rate.toFixed(2)} MXN por dólar (${esc(fx.source)}, ${esc(fx.date || '')})` : '');
-const safeImg = (url) => (/^(https?:\/\/|\/uploads\/)/i.test(url || '') ? url : '');
+const safeImg = (url) => (/^(https?:\/\/|\/uploads\/|\/img\/)/i.test(url || '') ? url : '');
 const MAX_PHOTOS = 6;
 // Fecha corta (ej. 24/11/2026). Acepta ISO con zona o 'YYYY-MM-DD HH:MM:SS' en UTC sin zona.
 const fmtDay = (v) => {
