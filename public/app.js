@@ -2973,7 +2973,7 @@ async function loadMeta() {
 
 // Yu-Gi-Oh!: 4 grupos (Meta · Cartas · Jugar · Decks), cada uno con sus subpestañas
 const YGO_NAV = [
-  ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados y listas', '#/competitivo/yugioh/torneos'],
+  ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos']]],
   ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
@@ -4078,7 +4078,6 @@ const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span
 const YGO_EV_TYPES = [['ycs', 'YCS', /\bYCS\b|Yu-Gi-Oh! Championship Series/i], ['nacional', 'Nacionales', /National|Nacional|\bWCQ\b(?!.*Regional)/i],
   ['regional', 'Regionales', /Regional/i], ['otros', 'Otros', /./]];
 const ygoEvType = name => YGO_EV_TYPES.find(([, , re]) => re.test(name || ''))[0];
-const YGO_EV_SIZES = [['', 'Cualquier tamaño'], ['100', '100+ jugadores'], ['300', '300+'], ['1000', '1,000+']];
 
 async function viewYgoEvents(params = new URLSearchParams()) {
   const [m, archs] = await Promise.all([loadYgo(), api('/api/meta/yugioh/archetypes').catch(() => ({ list: [] }))]);
@@ -4118,7 +4117,7 @@ async function viewYgoEvents(params = new URLSearchParams()) {
       <div class="etb-legend">${parts.map(c => `<span class="etb-item t${tierOf.get(c.d.name) ?? 'x'}">${icon(c.d)}<b>${esc(c.d.name)}</b>${c.n > 1 ? `<small>×${c.n}</small>` : ''}</span>`).join('')}</div></div>`;
   }
   const typeCount = Object.fromEntries(YGO_EV_TYPES.map(([k]) => [k, events.filter(ev => ev.type === k).length]));
-  const f = { deck: params.get('deck') || '', tipo: params.get('tipo') || '', min: params.get('min') || '' };
+  const f = { deck: params.get('deck') || '', tipo: params.get('tipo') || '', min: '' };
 
   $app.innerHTML = `
     ${compNav('resultados', 'yugioh')}
@@ -4129,7 +4128,6 @@ async function viewYgoEvents(params = new URLSearchParams()) {
         <label class="evf-search">🔎<input type="search" id="evDeck" list="evDeckList" value="${esc(f.deck)}" placeholder="Buscar arquetipo (p. ej. Snake-Eye)…" aria-label="Arquetipo"></label>
         <datalist id="evDeckList">${archList.map(a => `<option value="${esc(a.name)}">`).join('')}</datalist>
         <div class="segmented" id="evType" role="group" aria-label="Tipo de torneo"><button type="button" data-t="">Todos <small>${events.length}</small></button>${YGO_EV_TYPES.filter(([k]) => typeCount[k]).map(([k, t]) => `<button type="button" data-t="${k}">${t} <small>${typeCount[k]}</small></button>`).join('')}</div>
-        <select id="evMin" aria-label="Tamaño del torneo">${YGO_EV_SIZES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>
       </div>
       <div class="evf-archs" id="evArchs"><span class="evf-label">Más vistos en los tops:</span>${archList.slice(0, 12).map(a => `<button type="button" class="evf-arch" data-deck="${esc(a.name)}">${icon(a)}<b>${esc(a.name)}</b><small>${a.tops}${a.wins ? ` · ${a.wins} 🏆` : ''}</small></button>`).join('')}</div>
     </section>
@@ -4138,8 +4136,7 @@ async function viewYgoEvents(params = new URLSearchParams()) {
     <p class="card-meta source-note">Fuente: <a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks" target="_blank" rel="noopener">Tournament Meta Decks de YGOPRODeck</a> (las fechas son aproximadas: el día en que se publicó la lista).</p>`;
 
   const feed = document.getElementById('evFeed'), count = document.getElementById('evCount');
-  const deckIn = document.getElementById('evDeck'), minSel = document.getElementById('evMin');
-  minSel.value = f.min;
+  const deckIn = document.getElementById('evDeck');
   const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
   const render = () => {
     const q = norm(f.deck);
@@ -4169,11 +4166,10 @@ async function viewYgoEvents(params = new URLSearchParams()) {
       feed.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
       e.currentTarget.remove();
     });
-    document.querySelectorAll('#evClear').forEach(b => b.addEventListener('click', () => { f.deck = f.tipo = f.min = ''; deckIn.value = ''; minSel.value = ''; render(); }));
+    document.querySelectorAll('#evClear').forEach(b => b.addEventListener('click', () => { f.deck = f.tipo = f.min = ''; deckIn.value = ''; render(); }));
   };
   let t;
   deckIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { f.deck = deckIn.value.trim(); render(); }, 250); });
-  minSel.addEventListener('change', () => { f.min = minSel.value; render(); });
   document.getElementById('evType').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { f.tipo = b.dataset.t; render(); } });
   document.getElementById('evArchs').addEventListener('click', e => {
     const b = e.target.closest('[data-deck]'); if (!b) return;

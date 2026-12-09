@@ -3547,3 +3547,4 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 
 .crest.rogue { background: linear-gradient(160deg, #8a7a66, #4a3e30); color: #f3e6cc; }
 .crest.rogue small { font: 700 .5rem var(--font-title); letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
+.ev-filters + .ev-count { margin-top: .9rem; }
