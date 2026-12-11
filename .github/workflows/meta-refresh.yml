@@ -20,6 +20,9 @@ jobs:
       - name: Actualizar Yu-Gi-Oh! (Omega y YGOPRODeck)
         if: always()
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=yugioh"
+      - name: Techs de Yu-Gi-Oh! para todos los decks de la tier list (Omega + listas de torneo)
+        if: always()
+        run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ygotechs"
       - name: Imágenes de Yu-Gi-Oh! (arte de la tier list y cartas de las listas de torneo, antes de que alguien las pida)
         if: always()
         # Cada llamada avanza ~20 s; las que ya están guardadas solo se revisan

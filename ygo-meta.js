@@ -293,12 +293,12 @@ export async function ensureImages(ids, known = {}, budget = 60) {
 
 // ---------- Techs contra cada arquetipo ----------
 // Datos de juego y texto de las cartas (para explicar por qué un tech funciona contra la lista del rival)
-async function cardDetails(ids) {
+async function cardDetails(ids, maxBatches = 12) {
   const out = {};
   const todo = [...new Set(ids)].filter(id => /^\d+$/.test(id));
   const batches = [];
   for (let i = 0; i < todo.length; i += 40) batches.push(todo.slice(i, i + 40));
-  await pool(batches.slice(0, 12), 2, async b => {
+  await pool(batches.slice(0, maxBatches), maxBatches > 12 ? 3 : 2, async b => {
     const { data = [] } = await get(`${YGOPRO_API}/cardinfo.php?id=${b.join(',')}`);
     for (const c of data) {
       const d = { name: c.name, type: c.type || '', frame: String(c.frameType || '').replace(/_pendulum$/, ''), race: c.race || '', attribute: c.attribute || '', archetype: c.archetype || '', desc: String(c.desc || '').slice(0, 900) };
@@ -510,4 +510,123 @@ export async function buildYgoSnapshot(previous = null) {
     _decklists: decklists,
     partial: !ladder || !decks,
   };
+}
+
+// ---------- Techs para todos los decks de la tier list ----------
+// Combina dos fuentes:
+//  - Omega (comprobado): cartas que le bajan el % de victorias al arquetipo en la ladder (los 12 principales vienen de la
+//    foto del metajuego; aquí se leen hasta 12 más).
+//  - Su lista (sugerido): el texto de las cartas más jugadas en el side cruzado con lo que hace la lista del rival
+//    (busca en el Deck, usa el Cementerio, depende del Extra Deck…). Sirve para los decks que Omega no cubre.
+const OMEGA_EXTRA_DECKS = 12;
+const EXTRA_TTL = 20 * 3600e3;
+
+function parseOmegaArch(page) {
+  const payload = nextPayload(page);
+  const cardsOf = list => (Array.isArray(list) ? list : []).filter(c => c?.id).map(c => ({ id: String(c.id), name: decode(c.name || ''), count: Number(c.count) || 1 }));
+  const ag = (jsonArrayAfter(payload, 'against') || []).filter(c => c?.id && c.games >= 200 && c.winRate != null && c.winRateWithout != null)
+    .map(c => ({ id: String(c.id), name: decode(c.name || ''), games: c.games, rate: r1(c.rate * 100),
+      wr_with: r1(c.winRate * 100), wr_without: r1(c.winRateWithout * 100), lift: r1((c.winRateWithout - c.winRate) * 100) }));
+  const s = payload.indexOf('"sampleDeck":{');
+  let sample = null;
+  if (s >= 0) {
+    const main = cardsOf(jsonArrayAfter(payload, 'main', s)), extra = cardsOf(jsonArrayAfter(payload, 'extra', s)), side = cardsOf(jsonArrayAfter(payload, 'side', s));
+    if (main.length) sample = { main, extra, side };
+  }
+  return { against: ag, sample };
+}
+
+// Puntos débiles del deck (para la ficha): lo que el side puede castigar
+function weakPoints(P) {
+  // Qué tan marcado es cada rasgo (1 = típico de un deck que vive de eso); se muestran los 3 más fuertes
+  const all = [
+    { k: 'deck', t: 'Busca en su Deck', d: few(P.searchers), v: P.searchers.length / 5 },
+    { k: 'summon', t: 'Invoca desde el Deck', d: few(P.deckSummons), v: P.deckSummons.length / 4 },
+    { k: 'gy', t: 'Usa el Cementerio', d: few(P.graveyard), v: P.graveyard.length / 6 },
+    { k: 'extra', t: 'Depende del Extra Deck', d: extraSummary(P), v: P.extraTotal / 15 },
+    { k: 'st', t: 'Mágicas y Trampas', d: P.lingering.length ? `se quedan en el campo: ${few(P.lingering)}` : `${P.spellsTraps} en su lista`, v: Math.max(P.spellsTraps / 18, P.lingering.length / 3) },
+  ];
+  return all.filter(x => x.v >= 1).sort((a, b) => b.v - a.v).slice(0, 3).map(({ v, ...x }) => x);
+}
+
+export async function buildYgoTechsWide({ snap, archs, base, prevExtra = null, budgetMs = 22000 }) {
+  const t0 = Date.now();
+  const ladderDecks = snap?.omega_ladder?.decks || [];
+  const baseTechs = base?.techs || {}, baseAvoid = base?.avoid || {}, baseSamples = base?.samples || {};
+  // 1) Omega: los siguientes 12 arquetipos de la ladder (se guardan; se vuelven a leer cada ~20 h)
+  let extra = prevExtra && Date.now() - Date.parse(prevExtra.at || 0) < EXTRA_TTL ? prevExtra : null;
+  if (!extra) {
+    const todo = ladderDecks.filter(d => d.key && !baseTechs[d.name]).slice(0, OMEGA_EXTRA_DECKS);
+    const pages = await pool(todo, 3, d => (Date.now() - t0 < budgetMs * 0.5 ? get(`${OMEGA}/statistics/archetypes/${encodeURIComponent(d.key)}?ladder=tcg`, 'html') : null));
+    extra = { at: new Date().toISOString(), against: {}, samples: {} };
+    todo.forEach((d, i) => {
+      if (!pages[i]) return;
+      const r = parseOmegaArch(pages[i]);
+      if (r.against.length) extra.against[d.name] = r.against;
+      if (r.sample) extra.samples[d.name] = r.sample;
+    });
+    if (!Object.keys(extra.against).length && prevExtra) extra = prevExtra;
+  }
+
+  // 2) Lista de cada deck: la de referencia de Omega o la de sus listas de torneo (copias promedio de lo que más se juega)
+  const fromCompact = l => ({ main: l.filter(x => ['m', 's', 't'].includes(x[2])).map(x => ({ id: String(x[3]), name: x[1], count: x[0] })),
+    extra: l.filter(x => x[2] === 'x').map(x => ({ id: String(x[3]), name: x[1], count: x[0] })), side: [] });
+  const fromTourney = a => ({ main: a.main.filter(c => c.pct >= 25).map(c => ({ id: String(c.id), name: c.name, count: Math.max(1, Math.round(c.avg)) })),
+    extra: a.extra.filter(c => c.pct >= 25).map(c => ({ id: String(c.id), name: c.name, count: Math.max(1, Math.round(c.avg)) })), side: [] });
+  const tourneyArchs = snap?.cards?.archetypes || [];
+  const sourceOf = a => {
+    if (baseSamples[a.name]?.length) return { sample: fromCompact(baseSamples[a.name]), from: 'omega' };
+    if (extra.samples[a.name]) return { sample: extra.samples[a.name], from: 'omega' };
+    const names = new Set([a.name, ...(a.ygopro || []), a.cards_name].filter(Boolean));
+    const t = tourneyArchs.find(x => names.has(x.name));
+    return t ? { sample: fromTourney(t), from: 'torneos', lists: t.lists } : null;
+  };
+  // Cartas candidatas: lo que más se juega en el side de los torneos y las hand traps genéricas del main
+  const sidePct = new Map((snap?.cards?.side || []).map(c => [String(c.id), c.pct]));
+  // (solo las que juegan 2+ arquetipos: así no se cuelan cartas de soporte de un solo deck)
+  const poolCards = [...(snap?.cards?.side || []).filter(c => (c.archetypes || 0) >= 2).slice(0, 50), ...(snap?.cards?.main || []).filter(c => c.staple && c.pct >= 8).slice(0, 25)]
+    .map(c => ({ id: String(c.id), name: c.name }));
+
+  const plan = archs.map(a => ({ a, src: sourceOf(a), omega: baseTechs[a.name] ? null : (extra.against[a.name] || null) })).filter(x => x.src || x.omega || baseTechs[x.a.name]);
+  const ids = new Set(poolCards.map(c => c.id));
+  for (const { src, omega } of plan) {
+    for (const c of [...(src?.sample.main || []), ...(src?.sample.extra || [])]) ids.add(c.id);
+    for (const c of omega || []) ids.add(c.id);
+  }
+  const det = await cardDetails([...ids], 30).catch(() => ({}));
+
+  // Cartas de soporte de un deck del meta (p. ej. Artmage Impasto): no son techs genéricos. Las hand traps sí cuentan.
+  const deckWords = new Set(archs.flatMap(a => String(a.name).toLowerCase().split(/\s*\/\s*/)));
+  const deckCard = d => d.archetype && deckWords.has(d.archetype.toLowerCase()) && kindEs(d) !== 'Hand trap';
+  const decks = [], techs = {}, avoid = {}, samples = {};
+  for (const { a, src, omega } of plan) {
+    const P = rivalProfile(src?.sample || { main: [], extra: [] }, det);
+    const own = new Set((src?.sample.main || []).map(c => det[c.id]?.name || c.name));
+    // Comprobadas en Omega (ya enriquecidas en la foto o recién leídas)
+    const verified = (baseTechs[a.name] || (omega || []).filter(c => c.lift >= 1).sort((x, y) => y.lift - x.lift).slice(0, 8)
+      .map(c => ({ ...c, kind: kindEs(det[c.id]), desc: det[c.id]?.desc || '', reasons: techReasons(det[c.id], P, a.name) })));
+    const bad = new Set([...(baseAvoid[a.name] || []), ...(omega || []).filter(c => c.lift <= -1)].map(c => c.id));
+    const by = new Map(verified.map(c => [c.id, { ...c, verified: true, score: 100 + c.lift * 5 + (c.reasons?.length || 0) * 4 }]));
+    if (src) for (const c of poolCards) {
+      if (by.has(c.id) || bad.has(c.id) || !det[c.id] || own.has(det[c.id].name) || deckCard(det[c.id])) continue;
+      const reasons = techReasons(det[c.id], P, a.name);
+      if (!reasons.length) continue;
+      by.set(c.id, { id: c.id, name: det[c.id].name || c.name, kind: kindEs(det[c.id]), desc: det[c.id].desc || '', reasons, verified: false,
+        score: reasons.length * 12 + (sidePct.get(c.id) || 0) });
+    }
+    const list = [...by.values()].sort((x, y) => y.score - x.score).slice(0, 10).map(({ score, ...c }) => c);
+    if (list.length < 2) continue;
+    techs[a.name] = list;
+    avoid[a.name] = baseAvoid[a.name] || (omega || []).filter(c => c.lift <= -1).sort((x, y) => x.lift - y.lift).slice(0, 4)
+      .map(c => ({ id: c.id, name: c.name, lift: c.lift, rate: c.rate, games: c.games }));
+    if (baseSamples[a.name]) samples[a.name] = baseSamples[a.name];
+    else if (src) {
+      const letter = c => (/spell/i.test(det[c.id]?.type || '') ? 's' : /trap/i.test(det[c.id]?.type || '') ? 't' : 'm');
+      samples[a.name] = [...src.sample.main.map(c => [c.count, c.name, letter(c), c.id]), ...src.sample.extra.map(c => [c.count, c.name, 'x', c.id]),
+        ...(src.sample.side || []).map(c => [c.count, c.name, 'd', c.id])];
+    }
+    decks.push({ name: a.name, face: a.face, tier: a.tier, power: a.power, from: src?.from || 'omega', lists: src?.lists || 0,
+      weak: src ? weakPoints(P) : [], verified: list.filter(c => c.verified).length });
+  }
+  return { result: { decks, techs, avoid, samples, wide: true, omega_decks: Object.keys(baseTechs).length + Object.keys(extra.against).length }, extra };
 }

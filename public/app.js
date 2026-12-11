@@ -3507,6 +3507,8 @@ async function viewYgoMatchups() {
   let pick = tdecks.find(d => d.name === sessionStorage.getItem('techVs:ygo')) || tdecks[0];
   const cardImg = (id, name) => (img[id] || /^\d+$/.test(String(id)) ? `<img src="${esc(img[id] || `/img/ygo/small/${id}.jpg`)}" alt="${esc(name)}" loading="lazy">` : `<span class="db-noimg">${esc(name)}</span>`);
   const tierChip = d => (d?.tier ? `<span class="tp-tier t${d.tier}">Tier ${d.tier}</span>` : '');
+  const tierLabel = d => (d.tier != null ? `Tier ${d.tier}` : 'Rogue');
+  const WEAK_IC = { deck: '🔍', summon: '✨', gy: '⚰️', extra: '🌀', st: '📜' };
   const tourney = id => {
     const x = info[id]; if (!x) return '';
     const bits = [x.side ? `en el side del <b>${Math.round(x.side)} %</b> de las listas de torneo` : '', x.main ? `en el main del <b>${Math.round(x.main)} %</b>` : '', x.price_mxn ? `desde <b>${money(x.price_mxn)}</b>` : ''].filter(Boolean);
@@ -3519,7 +3521,7 @@ async function viewYgoMatchups() {
     const shareOf = n => ladder.get(n)?.share || 0;
     const totalShare = tdecks.reduce((a, d) => a + shareOf(d.name), 0) || 1;
     for (const d of tdecks) {
-      for (const t of techs.techs[d.name] || []) {
+      for (const t of (techs.techs[d.name] || []).filter(x => x.verified !== false && x.lift != null)) {
         const c = by.get(t.id) || by.set(t.id, { id: t.id, name: t.name, kind: t.kind, score: 0, cover: 0, beats: [], backfires: [] }).get(t.id);
         c.score += shareOf(d.name) * t.lift; c.cover += shareOf(d.name); c.beats.push({ d, lift: t.lift });
       }
@@ -3559,18 +3561,18 @@ async function viewYgoMatchups() {
     </section>` : ''}
 
     ${tdecks.length ? `<section class="panel tech-panel" id="techPanel">
-      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta">Ladder TCG de YGO Omega · temporada actual</span></div>
-      <div class="tp-layout">
-        <nav class="tp-rivals" aria-label="Elige el deck rival">${tdecks.map(d => { const l = ladder.get(d.name); return `
-          <button type="button" class="tp-rival ${d === pick ? 'active' : ''}" data-vs="${esc(d.name)}" aria-pressed="${d === pick}">
-            ${ygoFace(d.face, img, d.name)}<span class="tp-rname"><b class="one-line">${esc(d.name)}</b><small>${l ? `${l.share.toFixed(1)} % de la ladder` : ''}</small></span>${tierChip(l)}</button>`; }).join('')}</nav>
-        <div class="tp-detail" id="techList" aria-live="polite"></div>
-      </div>
+      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta">${tdecks.length} decks de la tier list · elige el que te preocupa</span></div>
+      <nav class="tw-pick" aria-label="Elige el deck rival">${tdecks.map(d => `
+        <button type="button" class="tw-deck ${d === pick ? 'active' : ''}" data-vs="${esc(d.name)}" aria-pressed="${d === pick}" title="${esc(d.name)}">
+          <span class="tw-art">${ygoFace(d.face, img, d.name)}</span>
+          <span class="tw-name"><b>${esc(d.name)}</b><small>${tierLabel(d)}</small></span></button>`).join('')}</nav>
+      <div class="tp-detail" id="techList" aria-live="polite"></div>
       <details class="manual method"><summary>¿Cómo se calcula?</summary>
-        <p class="card-meta">YGO Omega registra, para cada arquetipo, las cartas que más le juegan en contra y su % de victorias en las partidas donde el rival tenía esa carta y en las que no.
-        Si el % baja cuando la tiene, la carta le funciona al rival: esos son los techs (de la que más baja a la que menos). Las <b>razones</b> cruzan el texto oficial de la carta con la lista más jugada del arquetipo
-        (qué busca, qué invoca desde el Deck, qué usa del Cementerio, qué Mágicas y Trampas deja en el campo). El % de torneo sale de las ${techs.tourney_lists || 'últimas'} listas de torneo recientes de YGOPRODeck.
-        Datos de jugadores de rating Oro o más. Es una pista estadística: pruébala en tu side antes de un torneo.</p></details>
+        <p class="card-meta"><b>✓ Comprobado en la ladder:</b> YGO Omega registra, para cada arquetipo, su % de victorias en las partidas donde el rival tenía la carta y en las que no.
+        Si baja cuando la tiene, la carta le funciona al rival. Datos de jugadores de rating Oro o más.</p>
+        <p class="card-meta"><b>Sugerido por su lista:</b> para cubrir todos los decks, también se revisan las cartas que más se juegan en el side de los torneos y se cruza su texto oficial con lo que hace la lista del rival
+        (qué busca, qué invoca desde el Deck, qué usa del Cementerio, cuánto depende del Extra Deck, qué Mágicas y Trampas deja en el campo). La lista sale de Omega o de las ${techs.tourney_lists || 'últimas'} listas de torneo de YGOPRODeck.
+        Son pistas: pruébalas en tu side antes de un torneo.</p></details>
     </section>` : '<div class="empty small">Los techs aparecen después de la próxima actualización del metajuego.</div>'}
 
     <div class="section-head"><h2>📈 Enfrentamientos</h2></div>
@@ -3600,29 +3602,31 @@ async function viewYgoMatchups() {
       .sort((a, b) => b.r.wr - a.r.wr).slice(0, 3);
     box.innerHTML = `<header class="tp-head">
         <div class="tp-art">${ygoFace(pick.face, img, pick.name)}</div>
-        <div class="tp-hinfo"><h3>${R} ${tierChip(l)}</h3>
-          <p class="card-meta">${l ? `${l.share.toFixed(1)} % de la ladder${l.winrate != null ? ` · gana el ${pct(l.winrate)} de sus partidas` : ''}` : ''}</p>
+        <div class="tp-hinfo"><h3>${R} <span class="tp-tier t${pick.tier ?? 'r'}">${tierLabel(pick)}</span></h3>
+          <p class="card-meta">${l ? `${l.share.toFixed(1)} % de la ladder${l.winrate != null ? ` · gana el ${pct(l.winrate)} de sus partidas` : ''}` : pick.lists ? `${pick.lists} listas de torneo recientes` : ''}</p>
+          ${pick.weak?.length ? `<div class="tw-weak"><span class="tw-wt">Sus puntos débiles</span>${pick.weak.map(w => `<span class="tw-w" title="${esc(w.d)}"><i>${WEAK_IC[w.k] || '•'}</i><b>${esc(w.t)}</b><small>${esc(w.d)}</small></span>`).join('')}</div>` : ''}
           <div class="tp-facts">${turn}
             ${counters.length ? `<div class="tp-fact"><span>⚔️ Le ganan</span><small>${counters.map(({ d, r }) => (tdecks.some(x => x.name === d.name) ? `<button type="button" class="tp-link" data-go-rival-mu="${esc(d.name)}">${esc(d.name)} ${Math.round(r.wr)} %</button>` : `<b>${esc(d.name)}</b> ${Math.round(r.wr)} %`)).join(' · ')}</small></div>` : ''}</div>
         </div></header>
-      ${list.length ? `<p class="tech-intro">Cartas que le bajan el % de victorias a <b>${R}</b> cuando se las juegas, de la que más a la que menos:</p>
+      ${list.length ? `<p class="tech-intro">Cartas para tu side contra <b>${R}</b>: primero las <b>comprobadas en la ladder</b>, luego las que su lista sugiere.</p>
       <div class="tech-grid">${list.map((t, i) => `<article class="tech-card">
           <div class="tech-img" data-ygo="${esc(t.id)}">${cardImg(t.id, t.name)}<span class="tech-rank">${i + 1}</span></div>
           <div class="tech-body">
-            <div class="tech-top"><a href="#/yugioh/carta/${esc(t.id)}"><b>${esc(t.name)}</b></a><span class="tech-lift" title="Puntos de % de victorias que ganas contra ${R} cuando tienes esta carta">+${t.lift.toFixed(1)} pts</span></div>
-            <div class="tech-srcs">${t.kind ? `<span class="tech-kind">${esc(t.kind)}</span>` : ''}<span class="tech-src online">Omega · ${Number(t.games).toLocaleString('es-MX')} partidas</span></div>
+            <div class="tech-top"><a href="#/yugioh/carta/${esc(t.id)}"><b>${esc(t.name)}</b></a>${t.verified !== false && t.lift != null ? `<span class="tech-lift" title="Puntos de % de victorias que ganas contra ${R} cuando tienes esta carta">+${t.lift.toFixed(1)} pts</span>` : ''}</div>
+            <div class="tech-srcs">${t.kind ? `<span class="tech-kind">${esc(t.kind)}</span>` : ''}${t.verified !== false && t.games
+              ? `<span class="tech-src ok">✓ Comprobado · ${Number(t.games).toLocaleString('es-MX')} partidas</span>` : '<span class="tech-src sug">Sugerido por su lista</span>'}</div>
             <div class="tech-why">${t.reasons?.length ? `<b>Por qué contra ${R}:</b><ul class="tech-reasons">${t.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
               : `<b>Por qué:</b> los resultados muestran que ${R} pierde más cuando el rival la tiene (revisa su texto).`}</div>
-            <p class="tech-stat">${R} gana <b>${pct(t.wr_with)}</b> cuando el rival tiene esta carta y <b>${pct(t.wr_without)}</b> cuando no. Se la juegan en el ${pct(t.rate, 0)} de sus partidas.</p>
+            ${t.wr_with != null ? `<p class="tech-stat">${R} gana <b>${pct(t.wr_with)}</b> cuando el rival tiene esta carta y <b>${pct(t.wr_without)}</b> cuando no. Se la juegan en el ${pct(t.rate, 0)} de sus partidas.</p>` : ''}
             ${tourney(t.id)}
             ${t.desc ? `<details class="tech-text"><summary>Texto de la carta (inglés)</summary><p>${esc(t.desc)}</p></details>` : ''}
           </div>
         </article>`).join('')}</div>`
-      : `<div class="empty small">Ninguna de las cartas que más le juegan en contra le baja el % de victorias a ${R}: es un deck difícil de frenar con el side.</div>`}
+      : `<div class="empty small">No encontramos techs claros contra ${R}: es un deck difícil de frenar con el side.</div>`}
       ${avoid.length ? `<div class="tech-avoid"><h3>⚠️ Populares, pero no le hacen nada</h3>
         <p class="card-meta">Muchos jugadores las usan contra ${R}, pero ${R} gana <b>más</b> cuando el rival las tiene. Piénsalo antes de meterlas en el side:</p>
         <ul>${avoid.map(c => `<li>${ygoFace(c.id, img, c.name)}<span class="one-line"><b>${esc(c.name)}</b><small>en el ${pct(c.rate, 0)} de sus partidas</small></span><b class="wr good">+${Math.abs(c.lift).toFixed(1)} pts para ${R}</b></li>`).join('')}</ul></div>` : ''}
-      ${sample.length ? `<details class="tech-sample"><summary>📋 Lista de referencia de ${R} <small>(la más jugada en la ladder)</small></summary>
+      ${sample.length ? `<details class="tech-sample"><summary>📋 Lista de referencia de ${R} <small>(${pick.from === 'torneos' ? 'lo que más juega en torneos' : 'la más jugada en la ladder'})</small></summary>
         ${champListHTML(sample.map(([n, name, cat, id]) => [n, name, cat, img[id] || `/img/ygo/small/${id}.jpg`, id]))}</details>` : ''}`;
     box.querySelectorAll('.tech-img img').forEach(im => im.addEventListener('click', () => openLightbox([{ url: ygoFull(im.src), label: im.alt }], 0)));
     box.querySelectorAll('[data-go-rival-mu]').forEach(b => b.addEventListener('click', () => selectRival(b.dataset.goRivalMu)));
@@ -3630,10 +3634,10 @@ async function viewYgoMatchups() {
   const selectRival = name => {
     const d = tdecks.find(x => x.name === name); if (!d) return;
     pick = d; sessionStorage.setItem('techVs:ygo', pick.name);
-    document.querySelectorAll('.tp-rival').forEach(x => { const on = x.dataset.vs === name; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); if (on) x.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+    document.querySelectorAll('.tw-deck').forEach(x => { const on = x.dataset.vs === name; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); if (on) x.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     renderTechs();
   };
-  document.querySelector('.tp-rivals').addEventListener('click', e => { const b = e.target.closest('[data-vs]'); if (b) selectRival(b.dataset.vs); });
+  document.querySelector('.tw-pick').addEventListener('click', e => { const b = e.target.closest('[data-vs]'); if (b) { selectRival(b.dataset.vs); document.getElementById('techList').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
   document.querySelectorAll('[data-go-rival]').forEach(b => b.addEventListener('click', () => {
     selectRival(b.dataset.goRival); document.getElementById('techPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));

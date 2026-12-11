@@ -3548,3 +3548,30 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .crest.rogue { background: linear-gradient(160deg, #8a7a66, #4a3e30); color: #f3e6cc; }
 .crest.rogue small { font: 700 .5rem var(--font-title); letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
 .ev-filters + .ev-count { margin-top: .9rem; }
+
+/* Techs contra un deck: selector en cuadrícula, puntos débiles y techs comprobados / sugeridos */
+.tw-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; margin-bottom: 1.1rem; }
+.tw-deck { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: .5rem; padding: .35rem .5rem .35rem .35rem; border: 0; border-radius: 10px; cursor: pointer; text-align: left;
+  font: inherit; color: var(--ink); background: rgba(255,250,235,.8); box-shadow: inset 0 0 0 1px rgba(90,64,30,.18); transition: box-shadow .15s, background .15s; }
+.tw-deck:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); }
+.tw-deck.active { background: linear-gradient(135deg, #fff3c9, #f3d98a); box-shadow: inset 0 0 0 2px var(--yg-gold-2); }
+.tw-art { width: 40px; height: 40px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: #3a2412; }
+.tw-art img, .tw-art .ygo-face { width: 100%; height: 100%; object-fit: cover; }
+.tw-name { min-width: 0; display: grid; line-height: 1.15; }
+.tw-name b { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-name small { font: 700 .66rem var(--font-title); color: var(--ink-soft); letter-spacing: .03em; }
+.tp-tier.tr { background: #6b5d4c; color: #f3e6cc; }
+.tw-weak { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .5rem; }
+.tw-wt { font: 700 .7rem var(--font-title); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); }
+.tw-w { display: inline-grid; grid-template-columns: auto; padding: .3rem .6rem; border-radius: 9px; background: #fff3e6; box-shadow: inset 0 0 0 1px rgba(176,58,46,.25); font-size: .8rem; max-width: 100%; }
+.tw-w b { color: #8a2a20; }
+.tw-w small { font-size: .7rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.tech-src.sug { background: rgba(106,79,163,.12); color: #4a3580; }
+@media (max-width: 640px) {
+  .tw-pick { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .4rem; }
+  .tw-deck { flex: 0 0 150px; scroll-snap-align: start; }
+}
+.tp-tier.t0 { background: linear-gradient(135deg, #ec6378, #9e1f36); }
+.tw-w { grid-template-columns: auto minmax(0, 1fr); column-gap: .4rem; align-items: center; }
+.tw-w i { grid-row: span 2; font-style: normal; font-size: 1.1rem; }
+.tech-src.ok { background: rgba(58,122,58,.14); color: #2d5e2d; }

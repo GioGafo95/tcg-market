@@ -12,7 +12,7 @@ import { outcome, opponentOf, standings, pairRound, streaks, recommendedStructur
 import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
-import { buildYgoSnapshot } from './ygo-meta.js';
+import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
@@ -1248,6 +1248,8 @@ const CARD_TEXT_KEY = 'pokemon-card-text-v2';     // texto de cartas (para expli
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
 const YGO_TECHS_KEY = 'ygo-techs-v1';            // techs contra cada arquetipo de Yu-Gi-Oh! (YGO Omega)
+const YGO_TECHS_WIDE_KEY = 'ygo-techs-v2';       // techs para todos los decks de la tier list (Omega + listas de torneo)
+const YGO_TECHS_EXTRA_KEY = 'ygo-techs-omega-extra-v1';   // páginas de Omega de los arquetipos 13 a 24 (se leen cada ~20 h)
 let ygoBuilding = null;
 function rebuildMeta(cur) {
   if (!metaBuilding) {
@@ -1515,6 +1517,17 @@ app.post('/api/meta/refresh', async (req, res) => {
     return res.json({ ok: true, part: 'ygoimgs', ...r });
   }
   // Precios por edición de Yu-Gi-Oh! (TCGplayer vía tcgcsv): una vuelta a todos los sets al día, por partes
+  // Techs para todos los decks de la tier list (después de part=yugioh)
+  if (req.query.part === 'ygotechs') {
+    const snap = await getYgoSnapshot().catch(() => null);
+    const base = await repo.getKV(YGO_TECHS_KEY).catch(() => null);
+    if (!snap || !base) return res.json({ ok: false, part: 'ygotechs', error: 'Aún no hay foto del metajuego de Yu-Gi-Oh!.' });
+    const prevExtra = await repo.getKV(YGO_TECHS_EXTRA_KEY).catch(() => null);
+    const { result, extra } = await buildYgoTechsWide({ snap, archs: buildArchetypes(snap), base, prevExtra, budgetMs: 22000 });
+    if (extra !== prevExtra) await repo.putKV(YGO_TECHS_EXTRA_KEY, extra).catch(() => {});
+    await repo.putKV(YGO_TECHS_WIDE_KEY, { ...result, images: base.images || {}, updated_at: new Date().toISOString() });
+    return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
+  }
   if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
   // Arte de cada arquetipo de la tier list y las imágenes (pequeña y grande) de las listas de los torneos recientes:
@@ -1556,7 +1569,7 @@ app.get('/api/meta/yugioh', async (_req, res) => {
 
 // Techs contra cada arquetipo de Yu-Gi-Oh! (cartas que le bajan el % de victorias, con razones y su lista de referencia)
 app.get('/api/meta/yugioh/techs', async (_req, res) => {
-  let techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null);
+  let techs = await repo.getKV(YGO_TECHS_WIDE_KEY).catch(() => null) || await repo.getKV(YGO_TECHS_KEY).catch(() => null);
   if (!techs) { await getYgoSnapshot().catch(() => null); techs = await repo.getKV(YGO_TECHS_KEY).catch(() => null); }
   if (!techs) throw new HttpError(502, 'Aún no hay techs de Yu-Gi-Oh!. Intenta en unos minutos.');
   // Para cada tech: en qué % de las listas de torneo recientes va en el main y en el side, y su precio más bajo
