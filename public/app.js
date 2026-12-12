@@ -3593,21 +3593,27 @@ async function viewYgoMatchups() {
     let turn = '';
     if (l?.first_wr != null && l?.second_wr != null && Math.abs(l.first_wr - l.second_wr) >= 2) {
       const goFirst = l.first_wr > l.second_wr;
-      turn = `<div class="tp-fact"><span>${goFirst ? '⚡ Si ganas el dado, ve primero' : '🛡️ Si ganas el dado, ve segundo'}</span>
-        <small>${R} gana el ${pct(l.first_wr)} cuando abre y el ${pct(l.second_wr)} cuando va segundo</small></div>`;
+      turn = `<li><i>${goFirst ? '⚡' : '🛡️'}</i><span><b>Si ganas el dado, ve ${goFirst ? 'primero' : 'segundo'}</b>
+        <small>${R} gana el ${pct(l.first_wr)} cuando abre y el ${pct(l.second_wr)} cuando va segundo</small></span></li>`;
     }
     // Decks que mejor le ganan (de la ladder, con suficientes partidas)
     const counters = tdecks.concat((L.matchups?.all || []).filter(a => !tdecks.some(d => d.name === a.name)))
       .filter(d => d.name !== pick.name).map(d => ({ d, r: wrVs(d.name, pick.name) })).filter(x => x.r && x.r.games >= 30 && x.r.wr >= 52)
       .sort((a, b) => b.r.wr - a.r.wr).slice(0, 3);
-    box.innerHTML = `<header class="tp-head">
-        <div class="tp-art">${ygoFace(pick.face, img, pick.name)}</div>
-        <div class="tp-hinfo"><h3>${R} <span class="tp-tier t${pick.tier ?? 'r'}">${tierLabel(pick)}</span></h3>
-          <p class="card-meta">${l ? `${l.share.toFixed(1)} % de la ladder${l.winrate != null ? ` · gana el ${pct(l.winrate)} de sus partidas` : ''}` : pick.lists ? `${pick.lists} listas de torneo recientes` : ''}</p>
-          ${pick.weak?.length ? `<div class="tw-weak"><span class="tw-wt">Sus puntos débiles</span>${pick.weak.map(w => `<span class="tw-w" title="${esc(w.d)}"><i>${WEAK_IC[w.k] || '•'}</i><b>${esc(w.t)}</b><small>${esc(w.d)}</small></span>`).join('')}</div>` : ''}
-          <div class="tp-facts">${turn}
-            ${counters.length ? `<div class="tp-fact"><span>⚔️ Le ganan</span><small>${counters.map(({ d, r }) => (tdecks.some(x => x.name === d.name) ? `<button type="button" class="tp-link" data-go-rival-mu="${esc(d.name)}">${esc(d.name)} ${Math.round(r.wr)} %</button>` : `<b>${esc(d.name)}</b> ${Math.round(r.wr)} %`)).join(' · ')}</small></div>` : ''}</div>
-        </div></header>
+    const counterHTML = counters.length ? `<li><i>⚔️</i><span><b>Decks que le ganan</b><span class="tph-chips">${counters.map(({ d, r }) => (tdecks.some(x => x.name === d.name)
+      ? `<button type="button" class="tph-chip" data-go-rival-mu="${esc(d.name)}">${esc(d.name)} <em>${Math.round(r.wr)} %</em></button>`
+      : `<span class="tph-chip off">${esc(d.name)} <em>${Math.round(r.wr)} %</em></span>`)).join('')}</span></span></li>` : '';
+    box.innerHTML = `<header class="tph">
+        <div class="tph-top">
+          <div class="tph-art">${ygoFace(pick.face, img, pick.name)}</div>
+          <div class="tph-title"><h3>${R}</h3><span class="tp-tier t${pick.tier ?? 'r'}">${tierLabel(pick)}</span>
+            <p class="card-meta">${l ? `${l.share.toFixed(1)} % de la ladder${l.winrate != null ? ` · gana el ${pct(l.winrate)} de sus partidas` : ''}` : pick.lists ? `${pick.lists} listas de torneo recientes` : ''}</p></div>
+        </div>
+        ${pick.weak?.length || turn || counterHTML ? `<div class="tph-cols">
+          ${pick.weak?.length ? `<section class="tph-col"><h4>Sus puntos débiles</h4><ul class="tph-list weak">${pick.weak.map(w => `<li title="${esc(w.d)}"><i>${WEAK_IC[w.k] || '•'}</i><span><b>${esc(w.t)}</b><small>${esc(w.d)}</small></span></li>`).join('')}</ul></section>` : ''}
+          ${turn || counterHTML ? `<section class="tph-col"><h4>Cómo jugarle</h4><ul class="tph-list">${turn}${counterHTML}</ul></section>` : ''}
+        </div>` : ''}
+      </header>
       ${list.length ? `<p class="tech-intro">Cartas para tu side contra <b>${R}</b>: primero las <b>comprobadas en la ladder</b>, luego las que su lista sugiere.</p>
       <div class="tech-grid">${list.map((t, i) => `<article class="tech-card">
           <div class="tech-img" data-ygo="${esc(t.id)}">${cardImg(t.id, t.name)}<span class="tech-rank">${i + 1}</span></div>

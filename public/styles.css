@@ -3575,3 +3575,38 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .tw-w { grid-template-columns: auto minmax(0, 1fr); column-gap: .4rem; align-items: center; }
 .tw-w i { grid-row: span 2; font-style: normal; font-size: 1.1rem; }
 .tech-src.ok { background: rgba(58,122,58,.14); color: #2d5e2d; }
+
+/* Ficha del deck rival (Techs contra un deck) */
+.tph { margin-bottom: 1.2rem; border-radius: 16px; overflow: hidden; background: linear-gradient(135deg, rgba(255,239,194,.85), rgba(255,250,235,.7));
+  box-shadow: inset 0 0 0 1px rgba(90,64,30,.18), 0 3px 0 rgba(90,64,30,.08); }
+.tph-top { display: flex; align-items: center; gap: 1.1rem; padding: 1.1rem 1.2rem; }
+.tph-art .ygo-face { width: 84px; height: 84px; border-radius: 14px; box-shadow: 0 4px 12px rgba(40,25,5,.3); }
+.tph-title { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; min-width: 0; }
+.tph-title h3 { margin: 0; font-family: var(--font-title); font-size: 1.5rem; color: var(--ink); line-height: 1.1; }
+.tph-title .card-meta { flex-basis: 100%; margin: 0; }
+.tph-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); border-top: 1px solid rgba(90,64,30,.16); }
+.tph-col { padding: .9rem 1.2rem 1.1rem; }
+.tph-col + .tph-col { border-left: 1px solid rgba(90,64,30,.16); }
+.tph-col h4 { margin: 0 0 .6rem; font: 700 .72rem var(--font-title); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.tph-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.tph-list li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: .6rem; align-items: start; }
+.tph-list li > i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-style: normal; font-size: 1rem;
+  background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.2); }
+.tph-list.weak li > i { background: #fff1ec; box-shadow: inset 0 0 0 1px rgba(176,58,46,.3); }
+.tph-list li > span { display: grid; gap: .1rem; min-width: 0; padding-top: .1rem; }
+.tph-list b { font-size: .9rem; color: var(--ink); line-height: 1.2; }
+.tph-list.weak b { color: #8a2a20; }
+.tph-list small { font-size: .76rem; color: var(--ink-soft); line-height: 1.3; }
+.tph-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .2rem; }
+.tph-chip { border: 0; cursor: pointer; padding: .2rem .55rem; border-radius: 99px; font: 600 .76rem var(--font-body); color: var(--ink);
+  background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.22); }
+button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background: #fff3c9; }
+.tph-chip em { font-style: normal; font-weight: 700; color: #2d5e2d; margin-left: .15rem; }
+.tph-chip.off { cursor: default; }
+@media (max-width: 640px) {
+  .tph-top { padding: .8rem; gap: .8rem; }
+  .tph-art .ygo-face { width: 60px; height: 60px; border-radius: 10px; }
+  .tph-title h3 { font-size: 1.2rem; }
+  .tph-col { padding: .8rem; }
+  .tph-col + .tph-col { border-left: 0; border-top: 1px solid rgba(90,64,30,.16); }
+}
