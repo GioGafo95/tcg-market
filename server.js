@@ -1528,6 +1528,8 @@ app.post('/api/meta/refresh', async (req, res) => {
     await repo.putKV(YGO_TECHS_WIDE_KEY, { ...result, images: base.images || {}, updated_at: new Date().toISOString() });
     return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
   }
+  // Regionales oficiales de México (lista LATAM de KONAMI)
+  if (req.query.part === 'ygoevents') { const r = await community.refreshOfficial(); return res.json({ ok: true, part: 'ygoevents', events: r.items.length }); }
   if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
   // Arte de cada arquetipo de la tier list y las imágenes (pequeña y grande) de las listas de los torneos recientes:

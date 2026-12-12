@@ -3610,3 +3610,7 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
   .tph-col { padding: .8rem; }
   .tph-col + .tph-col { border-left: 0; border-top: 1px solid rgba(90,64,30,.16); }
 }
+/* Regionales oficiales de KONAMI en el calendario de eventos */
+.badge.official { background: linear-gradient(135deg, #ffe69a, #d4a538); color: #3a2804; }
+.ygo-ev.official { box-shadow: inset 4px 0 0 #d4a538, var(--panel-shadow, 0 0 0 transparent); }
+.ygo-ev.official .ygo-ev-date { background: linear-gradient(180deg, #fff3c9, #f0d68a); color: #3a2804; }

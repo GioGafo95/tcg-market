@@ -2,7 +2,9 @@
 //  - Calendario de eventos de Yu-Gi-Oh! (OTS, locales, regionales): lo publican tiendas y organizadores; KONAMI no
 //    tiene una API pública de su localizador de eventos.
 //  - Decks públicos de la comunidad: explorar, "me gusta", deck de la semana y copiar a mis decks.
+import { fetchLatamRegionals } from './ygo-official-events.js';
 const EVENTS_KEY = 'ygo-events-v1';
+const OFFICIAL_KEY = 'ygo-official-events-v1';   // regionales oficiales de México (lista LATAM de KONAMI), se lee una vez al día
 const DECKS_KEY = 'public-decks-v1';
 const MX_STATES = ['Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas', 'Chihuahua', 'Ciudad de México', 'Coahuila', 'Colima',
   'Durango', 'Estado de México', 'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit', 'Nuevo León', 'Oaxaca', 'Puebla', 'Querétaro',
@@ -69,13 +71,33 @@ export function createCommunity(ctx) {
     await repo.putKV(DECKS_KEY, idx).catch(() => {});
   }
 
+  // Regionales oficiales: se guardan y se vuelven a leer si tienen más de un día (si KONAMI no responde, se usa lo guardado)
+  let officialBuilding = null;
+  async function refreshOfficial() {
+    officialBuilding ??= fetchLatamRegionals().then(async items => {
+      const next = { at: new Date().toISOString(), items };
+      await repo.putKV(OFFICIAL_KEY, next).catch(() => {});
+      return next;
+    }).finally(() => { officialBuilding = null; });
+    return officialBuilding;
+  }
+  async function official() {
+    const cur = await repo.getKV(OFFICIAL_KEY).catch(() => null);
+    if (cur && Date.now() - Date.parse(cur.at) < 24 * 3600e3) return cur;
+    const fresh = refreshOfficial().catch(err => { console.error('regionales oficiales:', err.message); return null; });
+    return cur || await fresh || { items: [] };
+  }
+
   function mount(app, { requireAuth }) {
     app.get('/api/ygo-events', async (req, res) => {
       const { items } = await events();
+      const off = await official();
       const t = today();
-      const list = items.filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
+      const list = [...items, ...(off.items || []).map(e => ({ ...e, username: 'KONAMI' }))]
+        .filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
       res.set('Cache-Control', 'no-store');
-      res.json({ events: list.map(e => ({ ...e, can_edit: !!req.user && (sameId(e.user_id, req.user.id) || isAdmin(req.user)) })), kinds: EVENT_KINDS, states: MX_STATES });
+      res.json({ events: list.map(e => ({ ...e, can_edit: !e.official && !!req.user && (sameId(e.user_id, req.user.id) || isAdmin(req.user)) })), kinds: EVENT_KINDS, states: MX_STATES,
+        official_at: off.at || null });
     });
     app.post('/api/ygo-events', requireAuth, async (req, res) => {
       const ev = validateEvent(req.body);
@@ -132,5 +154,5 @@ export function createCommunity(ctx) {
       res.status(201).json({ deck: { id: copy.id } });
     });
   }
-  return { mount, syncDeck, deckIndex };
+  return { mount, syncDeck, deckIndex, refreshOfficial };
 }

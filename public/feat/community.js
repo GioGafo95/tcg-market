@@ -29,7 +29,7 @@ export async function viewYgoEventsCalendar(c, params) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('eventos', 'yugioh')}
     <div class="page-head"><div><h1>📅 Eventos de Yu-Gi-Oh!</h1>
-      <p class="muted">OTS, torneos locales y regionales publicados por tiendas y organizadores. ¿Organizas uno? Publícalo para que lo vea la comunidad.</p></div>
+      <p class="muted">Regionales oficiales de KONAMI en México y los OTS y torneos locales que publican tiendas y organizadores. ¿Organizas uno? Publícalo para que lo vea la comunidad.</p></div>
       <div class="t-actions">${user ? '<button type="button" class="btn primary" id="newEv">＋ Publicar evento</button>' : '<a class="btn primary" href="#/login">Entra para publicar un evento</a>'}</div></div>
     <form class="filters mini" id="evF">
       <select name="estado"><option value="">Todo México</option>${states.map(s => `<option ${s === st ? 'selected' : ''}>${e(s)}</option>`).join('')}</select>
@@ -37,19 +37,23 @@ export async function viewYgoEventsCalendar(c, params) {
     </form>
     <div id="evFormBox"></div>
     ${[...byMonth].map(([mth, evs]) => `<h2 class="ev-month">${new Date(mth + '-15T12:00:00').toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}</h2>
-      <div class="ygo-events">${evs.map(ev => `<article class="panel ygo-ev">
+      <div class="ygo-events">${evs.map(ev => `<article class="panel ygo-ev${ev.official ? ' official' : ''}">
         <div class="ygo-ev-date"><b>${new Date(ev.date + 'T12:00:00').getDate()}</b><span>${new Date(ev.date + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'short' })}</span>${ev.time ? `<small>${e(ev.time)}</small>` : ''}</div>
         <div class="ygo-ev-main"><h3>${e(ev.title)}</h3>
-          <p class="card-meta"><span class="badge yugioh">${e(kinds[ev.kind] || '')}</span> ${e(ev.format)}${ev.fee ? ` · 💵 ${e(ev.fee)}` : ''}</p>
-          <p>📍 ${e([ev.store, ev.address, ev.city, ev.state].filter(Boolean).join(', '))}</p>
+          <p class="card-meta">${ev.official ? '<span class="badge official">🏅 Oficial KONAMI</span> ' : ''}<span class="badge yugioh">${e(kinds[ev.kind] || '')}</span> ${e(ev.format)}${ev.fee ? ` · 💵 ${e(ev.fee)}` : ''}</p>
+          ${ev.official ? `<p>🏪 Organiza <b>${e(ev.store)}</b>${ev.venue && !/^in store$/i.test(ev.venue) ? ` · en <b>${e(ev.venue)}</b>` : ' · en la tienda'}</p>
+            <p>📍 ${e([ev.address, ...[ev.city, ev.state].filter(x => x && !String(ev.address || '').toLowerCase().includes(String(x).toLowerCase()))].filter(Boolean).join(', '))}</p>
+            <p class="card-meta">${[ev.capacity ? `👥 Cupo: ${ev.capacity.toLocaleString('es-MX')} jugadores` : '', ev.dragon_duel ? '🐉 Con Dragon Duel (categoría para menores)' : '', ev.season ? `Temporada ${e(ev.season.replace(/ Season$/, ''))}` : ''].filter(Boolean).join(' · ')}</p>`
+          : `<p>📍 ${e([ev.store, ev.address, ev.city, ev.state].filter(Boolean).join(', '))}</p>`}
           ${ev.prizes ? `<p>🏆 ${e(ev.prizes)}</p>` : ''}${ev.notes ? `<p class="card-meta">${e(ev.notes)}</p>` : ''}
           <div class="t-actions">
+            ${ev.official && ev.email ? `<a class="btn small" href="mailto:${e(ev.email)}">✉️ Contactar a la tienda</a>` : ''}
             <a class="btn small" href="${ics(ev)}" download="${e(ev.title.replace(/[^\w\- ]+/g, '').trim() || 'evento')}.ics">📆 Agregar a mi calendario</a>
             <a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([ev.store, ev.address, ev.city, ev.state].filter(Boolean).join(', '))}">🗺️ Mapa</a>
-            ${ev.url ? `<a class="btn small" href="${e(ev.url)}" target="_blank" rel="noopener">Más información ↗</a>` : ''}
+            ${ev.url ? `<a class="btn small" href="${e(ev.url)}" target="_blank" rel="noopener">${ev.official ? 'Lista oficial ↗' : 'Más información ↗'}</a>` : ''}
             ${ev.can_edit ? `<button type="button" class="btn small danger" data-del="${e(ev.id)}">Borrar</button>` : ''}
           </div>
-          <p class="card-meta">Publicado por <a href="#/vendedor/${encodeURIComponent(ev.username)}">@${e(ev.username)}</a></p></div>
+          <p class="card-meta">${ev.official ? 'Fuente: lista oficial de sedes de Regionales LATAM de KONAMI' : `Publicado por <a href="#/vendedor/${encodeURIComponent(ev.username)}">@${e(ev.username)}</a>`}</p></div>
       </article>`).join('')}</div>`).join('') || `<div class="empty">No hay eventos próximos${st ? ` en ${e(st)}` : ''}. ¿Conoces uno? Publícalo.</div>`}`;
 
   document.getElementById('evF').addEventListener('change', ev => {
