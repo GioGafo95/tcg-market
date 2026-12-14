@@ -2975,7 +2975,7 @@ async function loadMeta() {
 const YGO_NAV = [
   ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos']]],
-  ['cartasg', '🃏 Cartas', [['db', 'Base de datos', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
+  ['cartasg', '🃏 Cartas', [['db', 'Lista de cartas', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
     ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
   ['decksg', '📚 Decks', [['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'], ['misdecks', 'Mis decks', '#/decks']]],
