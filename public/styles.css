@@ -3765,3 +3765,10 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
   .nav-game .game-btn .g-full { display: none; }
   .nav-game .game-btn .g-short { display: inline; }
 }
+/* Cambio entre pestañas de Mercado: la barra se queda y el contenido se desvanece y aparece */
+#app.tab-leaving > :not(.sec-mercado) { opacity: .45; transition: opacity .15s; pointer-events: none; }
+#app.tab-in > :not(.sec-mercado) { animation: tabIn .28s ease-out; }
+@keyframes tabIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #app.tab-in > :not(.sec-mercado) { animation: none; } }
+/* La barra de Mercado va arriba también en la portada (misma posición en Cartas, Accesorios y Se busca) */
+.sec-mercado + .scene { margin-top: 0; }

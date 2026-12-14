@@ -283,7 +283,7 @@ function setGame(g) {
   let to = null;
   if (/^#\/(competitivo\/proximos|competitivo\/yugioh\/eventos|liga)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos';
   else if (/^#\/(decks$|decks\?|yugioh\/(decks|cartas|carta))/.test(h)) to = decksHref(g);
-  else if (/^#\/(competitivo|yugioh\/deck)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
+  else if (/^#\/(competitivo|yugioh\/(deck|sets))/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   else if (h.startsWith('#/ranking')) to = `#/ranking?juego=${g}`;
   renderNav();
   if (to && to !== h) go(to);
@@ -396,7 +396,7 @@ async function openNotifications() {
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const h = location.hash.slice(2), first = h.split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) || h.startsWith('yugioh/sets') ? ''
+  const sec = ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) ? ''
     : ['torneo', 'torneos', 'partidas', 'ranking', 'liga'].includes(first) || /^competitivo\/(proximos|yugioh\/eventos)/.test(h) ? 'torneos'
     : ['decks', 'herramientas'].includes(first) || /^yugioh\/(decks|cartas|carta)/.test(h) ? 'decks'
     : ['yugioh', 'competitivo'].includes(first) ? 'competitivo' : first;
@@ -605,6 +605,7 @@ async function viewCatalog(params) {
   // Con sesión iniciada la portada es más baja y muestra accesos rápidos; sin sesión, la portada completa
   const u = currentUser;
   $app.innerHTML = `
+    ${mercadoNav('cartas')}
     <section class="scene ${u ? 'compact' : ''}">
       ${sceneSVG()}
       <div class="scene-content">
@@ -641,7 +642,6 @@ async function viewCatalog(params) {
     </section>
     ${fav ? '' : `<div class="fav-ask panel" id="favAsk"><b>¿Qué juegas?</b><span class="muted">Así te mostramos primero lo tuyo (puedes cambiarlo en tu perfil).</span>
       <div class="fav-opts">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic'], ['all', 'De todo']].map(([g, t]) => `<button type="button" class="chip" data-fav="${g}">${t}</button>`).join('')}</div></div>`}
-    ${mercadoNav('cartas')}
     <div class="section-head" id="catalogo">
       <h2>Cartas en circulación</h2>
       <span class="muted">${listings.length} ${listings.length === 1 ? 'resultado' : 'resultados'}</span>
@@ -3021,15 +3021,16 @@ async function loadMeta() {
 // '|' separa grupos dentro de la barra.
 const SECTION_TABS = {
   mercado: () => [['cartas', 'Cartas', '#/'], ['accesorios', 'Accesorios', '#/accesorios'], ['busco', 'Se busca', '#/busco'], '|',
-    ['coleccion', 'Mi colección', '#/coleccion'], ['sets', 'Calendario de sets', '#/yugioh/sets']],
+    ['coleccion', 'Mi colección', '#/coleccion']],
   meta: g => g === 'yugioh'
-    ? [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos']]
+    ? [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos'],
+       '|', ['sets', 'Calendario de sets', '#/yugioh/sets']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo'], ['resultados', 'Resultados', '#/competitivo/oficiales'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos'],
        ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=pokemon']],
   decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks'],
     ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas']] : []), '|', ['probabilidad', 'Probabilidades', '#/herramientas']],
 };
-const SECTION_OF = { cartas: 'mercado', accesorios: 'mercado', busco: 'mercado', coleccion: 'mercado', sets: 'mercado',
+const SECTION_OF = { cartas: 'mercado', accesorios: 'mercado', busco: 'mercado', coleccion: 'mercado',
   misdecks: 'decks', db: 'decks', carta: 'decks', probabilidad: 'decks', comunidad: 'decks' };
 const TAB_ALIAS = { oficiales: 'resultados', online: 'resultados', carta: 'db', comunidad: 'misdecks' };
 const decksHref = (g = curGame()) => g === 'yugioh' ? '#/yugioh/decks' : '#/decks';
@@ -3039,7 +3040,7 @@ function sectionBar(sec, active, game) {
   setTimeout(() => document.querySelector('.sec-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
   const items = SECTION_TABS[sec](game).map(t => t === '|' ? '<span class="ygo-sep" aria-hidden="true"></span>'
     : `<a class="${t[0] === key ? 'active' : ''}" href="${t[2]}"${t[0] === key ? ' aria-current="page"' : ''}>${t[1]}</a>`).join('');
-  return `<div class="comp-top ygo-one"><nav class="comp-nav ygo-nav sec-nav" aria-label="${{ mercado: 'Mercado', meta: 'Meta', decks: 'Decks' }[sec]}">${items}</nav></div>`;
+  return `<div class="comp-top ygo-one sec-${sec}"><nav class="comp-nav ygo-nav sec-nav" aria-label="${{ mercado: 'Mercado', meta: 'Meta', decks: 'Decks' }[sec]}">${items}</nav></div>`;
 }
 // compNav(pestaña, juego): pinta la barra de la sección a la que pertenece la pestaña
 function compNav(active, game) {
@@ -4898,6 +4899,7 @@ async function deckFromIds(name, list) {
 // ---------- Router ----------
 
 let lastPath = null;
+const MERCADO_PATHS = ['/', '/accesorios', '/busco'];
 async function router() {
   const [path, query = ''] = location.hash.slice(1).split('?');
   const parts = (path || '/').split('/').filter(Boolean);
@@ -4905,15 +4907,28 @@ async function router() {
   // Si solo cambian los filtros (misma página), se conserva la posición; si es otra página, se sube al inicio
   const samePage = lastPath === (path || '/');
   const keepY = samePage ? window.scrollY : 0;
+  // Cambio entre pestañas de Mercado (Cartas / Accesorios / Se busca): sin subir al inicio ni esqueleto;
+  // la barra se queda en el mismo lugar de la pantalla y el contenido de abajo se reemplaza con un fundido
+  const oldBar = !samePage && MERCADO_PATHS.includes(lastPath) && MERCADO_PATHS.includes(path || '/') ? document.querySelector('.sec-mercado') : null;
+  const barY = oldBar ? Math.max(oldBar.getBoundingClientRect().top, document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0) : 0;
   lastPath = path || '/';
-  if (!samePage) { window.scrollTo(0, 0); showLoading(); }
+  if (oldBar) $app.classList.add('tab-leaving');
+  else if (!samePage) { window.scrollTo(0, 0); showLoading(); }
   markActiveNav();
   refreshMatchBanner();
   refreshBell();
   try {
     await route(parts, params);
     if (samePage) requestAnimationFrame(() => window.scrollTo(0, keepY));
+    if (oldBar) {
+      const bar = document.querySelector('.sec-mercado');
+      // 'instant': el desplazamiento suave de la página haría que la barra se moviera
+      window.scrollTo({ top: bar ? Math.max(0, window.scrollY + bar.getBoundingClientRect().top - barY) : 0, behavior: 'instant' });
+      $app.classList.remove('tab-leaving'); $app.classList.add('tab-in');
+      setTimeout(() => $app.classList.remove('tab-in'), 400);
+    }
   } catch (err) {
+    $app.classList.remove('tab-leaving');
     $app.innerHTML = `<div class="empty">${esc(err.message)} <br><a href="#/">Ir al catálogo</a></div>`;
   }
 }
