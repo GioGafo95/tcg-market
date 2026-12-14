@@ -3020,27 +3020,39 @@ async function loadMeta() {
 //   Mercado (comprar, vender y su colección) · Meta (qué se juega) · Decks (armar el suyo) · Torneos (ir a jugar)
 // '|' separa grupos dentro de la barra.
 const SECTION_TABS = {
-  mercado: () => [['cartas', 'Cartas', '#/'], ['accesorios', 'Accesorios', '#/accesorios'], ['busco', 'Se busca', '#/busco'], '|',
-    ['coleccion', 'Mi colección', '#/coleccion']],
+  mercado: () => [['cartas', 'Cartas', '#/', '🃏', 'Compra y vende cartas sueltas'], ['accesorios', 'Accesorios', '#/accesorios', '🎒', 'Micas, deck boxes y tapetes'],
+    ['busco', 'Se busca', '#/busco', '🔎', 'Cartas que piden los jugadores'], '|', ['coleccion', 'Mi colección', '#/coleccion', '📒', 'Lo que tienes y cuánto vale']],
   meta: g => g === 'yugioh'
-    ? [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos'],
-       '|', ['sets', 'Calendario de sets', '#/yugioh/sets']]   // lanzamientos del TCG de Yu-Gi-Oh!
-    : [['meta', 'Tier list', '#/competitivo'], ['resultados', 'Resultados', '#/competitivo/oficiales'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos'],
-       ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=pokemon']],
-  decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks'],
-    ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas']] : []), '|', ['probabilidad', 'Probabilidades', '#/herramientas']],
+    ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
+       ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
+       '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
+    : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
+       ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
+       ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=pokemon', '🃏', 'Lo que lleva cada deck']],
+  decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks', '📚', 'Arma, importa y exporta'],
+    ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas', '🛡️', 'Busca cartas y su estado']] : []), '|',
+    ['probabilidad', 'Probabilidades', '#/herramientas', '🎲', 'Calcula tus manos iniciales']],
 };
 const SECTION_OF = { cartas: 'mercado', accesorios: 'mercado', busco: 'mercado', coleccion: 'mercado',
   misdecks: 'decks', db: 'decks', carta: 'decks', probabilidad: 'decks', comunidad: 'decks' };
 const TAB_ALIAS = { oficiales: 'resultados', online: 'resultados', carta: 'db', comunidad: 'misdecks' };
 const decksHref = (g = curGame()) => g === 'yugioh' ? '#/yugioh/decks' : '#/decks';
-function sectionBar(sec, active, game) {
-  const key = TAB_ALIAS[active] ?? active;
+// Barra de sección: tarjetas que llenan el ancho (ícono, nombre y qué hay ahí); '|' separa grupos
+function navCards(items, key, label, cls) {
   // En pantallas angostas la barra se desliza: deja visible la pestaña actual
   setTimeout(() => document.querySelector('.sec-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
-  const items = SECTION_TABS[sec](game).map(t => t === '|' ? '<span class="ygo-sep" aria-hidden="true"></span>'
-    : `<a class="${t[0] === key ? 'active' : ''}" href="${t[2]}"${t[0] === key ? ' aria-current="page"' : ''}>${t[1]}</a>`).join('');
-  return `<div class="comp-top ygo-one sec-${sec}"><nav class="comp-nav ygo-nav sec-nav" aria-label="${{ mercado: 'Mercado', meta: 'Meta', decks: 'Decks' }[sec]}">${items}</nav></div>`;
+  let grp = false;
+  const cards = items.map(t => {
+    if (t === '|') { grp = true; return ''; }
+    const [k, title, href, icon, sub] = t, on = k === key, cl = [on ? 'active' : '', grp ? 'grp' : ''].join(' ').trim();
+    grp = false;
+    return `<a class="${cl}" href="${href}"${on ? ' aria-current="page"' : ''}><span class="sc-ico" aria-hidden="true">${icon}</span>
+      <span class="sc-txt"><b>${title}</b><small>${sub}</small></span></a>`;
+  }).join('');
+  return `<div class="comp-top sec-bar ${cls}"><nav class="sec-nav" aria-label="${label}">${cards}</nav></div>`;
+}
+function sectionBar(sec, active, game) {
+  return navCards(SECTION_TABS[sec](game), TAB_ALIAS[active] ?? active, { mercado: 'Mercado', meta: 'Meta', decks: 'Decks' }[sec], `sec-${sec}`);
 }
 // compNav(pestaña, juego): pinta la barra de la sección a la que pertenece la pestaña
 function compNav(active, game) {
@@ -3062,13 +3074,11 @@ function torneosNav(active, game) {
   // Las páginas de un solo juego (calendario y ranking) llevan su estilo; las de los dos juegos, el general
   document.body.classList.toggle('ygo-theme', game === 'yugioh' && ['proximos', 'ranking'].includes(active));
   setTimeout(syncGameChip, 0);
-  const tabs = [['torneos', '#/torneos', '⚔️ Torneos en la app'],
-    ['proximos', game === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos', '📅 Calendario'],
-    ...(game === 'pokemon' ? [['liga', '#/liga', '🏴‍☠️ Liga El Lobby']] : []),
-    ['partidas', '#/partidas', '📝 Mis partidas'], ['ranking', `#/ranking?juego=${game}`, '🏅 Ranking']];
-  return `<div class="comp-top torneos-top">
-    <nav class="comp-nav" aria-label="Torneos">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
-  </div>`;
+  const tabs = [['torneos', 'Torneos en la app', '#/torneos', '⚔️', 'Organiza o inscríbete'],
+    ['proximos', 'Calendario', game === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos', '📅', 'Torneos oficiales cerca de ti'],
+    ...(game === 'pokemon' ? [['liga', 'Liga El Lobby', '#/liga', '👑', 'La liga de la tienda']] : []), '|',
+    ['partidas', 'Mis partidas', '#/partidas', '📝', 'Registra y mejora tu juego'], ['ranking', 'Ranking', `#/ranking?juego=${game}`, '🏅', 'Rating Elo de los jugadores']];
+  return navCards(tabs, active, 'Torneos', 'sec-torneos');
 }
 
 // Sub-pestañas dentro de una sección (p. ej. Resultados: Oficiales / Online)

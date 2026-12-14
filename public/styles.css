@@ -3772,3 +3772,60 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
 @media (prefers-reduced-motion: reduce) { #app.tab-in > :not(.sec-mercado) { animation: none; } }
 /* La barra de Mercado va arriba también en la portada (misma posición en Cartas, Accesorios y Se busca) */
 .sec-mercado + .scene { margin-top: 0; }
+
+/* ==========================================================================
+   Barra de sección (Mercado, Meta, Decks, Torneos): tarjetas a todo lo ancho
+   ========================================================================== */
+.sec-bar { display: block; margin-bottom: 1.4rem; }
+.sec-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .6rem; }
+.sec-nav a { position: relative; display: flex; align-items: center; gap: .75rem; min-width: 0; padding: .8rem .95rem; border-radius: 14px;
+  color: var(--text-soft); text-decoration: none; background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); transition: transform .15s, background .15s, box-shadow .15s, color .15s; }
+.sec-nav a.grp { margin-left: .9rem; }
+.sec-nav a.grp::before { content: ''; position: absolute; left: -.8rem; top: 18%; bottom: 18%; width: 1px; background: rgba(255,255,255,.14); }
+.sec-nav a:hover { color: #fff; transform: translateY(-2px); background: linear-gradient(160deg, rgba(255,255,255,.11), rgba(255,255,255,.04));
+  box-shadow: inset 0 0 0 1px rgba(255,209,102,.35), 0 8px 20px -10px rgba(0,0,0,.6); }
+.sc-ico { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; font-size: 1.3rem; color: var(--gold);
+  background: rgba(255,209,102,.1); box-shadow: inset 0 0 0 1px rgba(255,209,102,.25); transition: background .15s, color .15s; }
+.sc-ico svg { width: 24px; height: 24px; }
+.sc-txt { display: grid; gap: .1rem; min-width: 0; }
+.sc-txt b { font: 700 1rem/1.15 var(--font-title); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-txt small { font-size: .78rem; line-height: 1.25; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sec-nav a.active { color: #fff; transform: none; background: linear-gradient(150deg, rgba(255,209,102,.24), rgba(242,140,82,.1));
+  box-shadow: inset 0 0 0 1.5px var(--gold), 0 10px 26px -14px rgba(255,190,80,.7); }
+.sec-nav a.active::after { content: ''; position: absolute; left: 1rem; right: 1rem; bottom: -1px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--gold), var(--peach)); }
+.sec-nav a.active .sc-ico { color: #3a2400; background: linear-gradient(135deg, #ffe08a, var(--gold) 50%, var(--peach)); box-shadow: none; }
+/* Tema Yu-Gi-Oh!: cobre y pergamino */
+.ygo-theme .sec-nav a { border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(210,166,92,.25); background: linear-gradient(160deg, rgba(210,166,92,.1), rgba(6,16,22,.5)); }
+.ygo-theme .sec-nav a:hover { box-shadow: inset 0 0 0 1px rgba(210,166,92,.6), 0 8px 20px -10px rgba(0,0,0,.6); }
+.ygo-theme .sc-ico { border-radius: 6px; color: #eaa36a; background: rgba(217,133,74,.12); box-shadow: inset 0 0 0 1px rgba(217,133,74,.35); }
+.ygo-theme .sc-txt b { text-transform: uppercase; letter-spacing: .05em; font-size: .88rem; }
+.ygo-theme .sec-nav a.grp::before { background: linear-gradient(180deg, transparent, rgba(210,166,92,.6), transparent); }
+.ygo-theme .sec-nav a.active { background: linear-gradient(150deg, rgba(234,163,106,.28), rgba(6,16,22,.4)); box-shadow: inset 0 0 0 1.5px var(--copper), 0 10px 26px -14px rgba(217,133,74,.8); }
+.ygo-theme .sec-nav a.active::after { background: linear-gradient(90deg, #eaa36a, var(--copper)); }
+.ygo-theme .sec-nav a.active .sc-ico { color: #1d0f04; background: linear-gradient(180deg, #eaa36a, var(--copper)); }
+/* Pantallas medianas: sin la línea de ayuda si no cabe; celular: tarjetas que se deslizan */
+@media (max-width: 1100px) { .sec-nav a { padding: .7rem .75rem; gap: .6rem; } .sc-ico { width: 36px; height: 36px; } .sc-txt small { -webkit-line-clamp: 1; } }
+@media (max-width: 760px) {
+  .sec-nav { grid-auto-columns: minmax(150px, 1fr); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -1rem; padding: 0 1rem .4rem; }
+  .sec-nav::-webkit-scrollbar { display: none; }
+  .sec-nav a { scroll-snap-align: start; padding: .6rem .7rem; }
+  .sec-nav a:hover { transform: none; }
+  .sc-ico { width: 32px; height: 32px; font-size: 1.05rem; }
+  .sc-ico svg { width: 20px; height: 20px; }
+  .sc-txt b { font-size: .9rem; }
+  .sc-txt small { font-size: .7rem; }
+}
+/* Títulos largos ("Calendario de sets") en dos renglones antes que cortados */
+.sc-txt b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 1100px) { .ygo-theme .sc-txt b { font-size: .8rem; letter-spacing: .03em; } }
+/* Celular: tarjetas compactas (ícono + nombre) que se deslizan; la línea de ayuda solo en pantallas grandes */
+@media (max-width: 760px) {
+  .sec-nav { grid-auto-columns: max-content; gap: .45rem; }
+  .sec-nav a { padding: .5rem .8rem .5rem .55rem; gap: .5rem; border-radius: 12px; }
+  .sec-nav a.grp { margin-left: .75rem; }
+  .sc-txt small { display: none; }
+  .sc-txt b, .ygo-theme .sc-txt b { white-space: nowrap; display: block; font-size: .86rem; }
+  .ygo-theme .sc-txt b { font-size: .76rem; }
+  .sec-nav a.active::after { left: .7rem; right: .7rem; }
+}
