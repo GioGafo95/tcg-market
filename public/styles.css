@@ -3614,3 +3614,82 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
 .badge.official { background: linear-gradient(135deg, #ffe69a, #d4a538); color: #3a2804; }
 .ygo-ev.official { box-shadow: inset 4px 0 0 #d4a538, var(--panel-shadow, 0 0 0 transparent); }
 .ygo-ev.official .ygo-ev-date { background: linear-gradient(180deg, #fff3c9, #f0d68a); color: #3a2804; }
+
+/* ---------- Mis decks de Yu-Gi-Oh! (vitrina por deck) ---------- */
+.yd-list-wrap { display: grid; gap: 1.4rem; }
+.yd-deck { position: relative; border-radius: 18px; overflow: hidden; background: linear-gradient(180deg, #f8efd9, #efe1bf);
+  box-shadow: inset 0 0 0 1px rgba(184,134,43,.55), 0 10px 28px rgba(0,0,0,.35); }
+.yd-deck.ok { box-shadow: inset 0 0 0 2px var(--yg-gold-2), 0 10px 28px rgba(0,0,0,.35); }
+.yd-hero { position: relative; display: grid; grid-template-columns: 250px 1fr; gap: 1.6rem; align-items: center; padding: 1.4rem 1.6rem; overflow: hidden;
+  color: #f6ecd6; background: linear-gradient(120deg, #1c1430 0%, #2a1c3d 45%, #3a2414 100%); }
+.yd-bg { position: absolute; inset: -30px; background-size: cover; background-position: center 25%; filter: blur(22px) saturate(1.3); opacity: .45; transform: scale(1.1); }
+.yd-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(20,12,30,.15), rgba(20,12,30,.75) 55%), radial-gradient(circle at 15% 50%, rgba(226,184,80,.25), transparent 55%); }
+.yd-fan, .yd-head { position: relative; z-index: 1; }
+.yd-fan { height: 210px; display: grid; place-items: center; }
+.yd-fan img { grid-area: 1 / 1; width: 128px; aspect-ratio: 59 / 86; object-fit: cover; border-radius: 6px;
+  box-shadow: 0 8px 18px rgba(0,0,0,.55), 0 0 0 1px rgba(255,230,170,.35); transition: transform .25s ease; }
+.yd-fan .f0 { z-index: 3; transform: translateY(-4px); }
+.yd-fan .f1 { z-index: 2; transform: translateX(-62px) rotate(-12deg) scale(.9); }
+.yd-fan .f2 { z-index: 1; transform: translateX(62px) rotate(12deg) scale(.9); }
+.yd-deck:hover .yd-fan .f0 { transform: translateY(-10px) scale(1.03); }
+.yd-deck:hover .yd-fan .f1 { transform: translateX(-74px) rotate(-16deg) scale(.9); }
+.yd-deck:hover .yd-fan .f2 { transform: translateX(74px) rotate(16deg) scale(.9); }
+.yd-fan-empty { font-size: 4rem; opacity: .6; }
+.yd-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
+.yd-ban { background: #b03a2e; color: #fff; }
+.yd-head h2 { margin: .45rem 0 .7rem; font: 700 clamp(1.3rem, 2.4vw, 1.8rem)/1.15 var(--font-title); letter-spacing: .03em; }
+.yd-head h2 a { color: #fff3d6; text-decoration: none; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.yd-head h2 a:hover { color: var(--yg-gold); }
+.yd-counts { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .9rem; }
+.yd-counts span { display: grid; min-width: 74px; padding: .35rem .7rem; border-radius: 10px; text-align: center; font: 600 .68rem var(--font-title);
+  letter-spacing: .08em; text-transform: uppercase; color: #e6d4ae; background: rgba(255,240,200,.08); box-shadow: inset 0 0 0 1px rgba(226,184,80,.35); }
+.yd-counts b { font-size: 1.25rem; letter-spacing: 0; color: #fff; }
+.yd-counts .zero { opacity: .45; }
+.yd-counts .yd-value b { color: var(--yg-gold); font-size: 1.05rem; padding: .1rem 0; }
+.yd-comp { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .5rem 1.2rem; margin-bottom: .9rem; }
+.yd-comp small { display: block; margin-bottom: .25rem; font: 600 .68rem var(--font-title); letter-spacing: .08em; text-transform: uppercase; color: #cdb98f; }
+.yd-bar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 2px; background: rgba(255,255,255,.1); }
+.yd-bar span { min-width: 4px; }
+.yd-legend { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin-top: .35rem; font-size: .8rem; color: #e6d4ae; }
+.yd-legend span { display: inline-flex; align-items: center; gap: .3rem; }
+.yd-legend i { width: 9px; height: 9px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.yd-legend b { color: #fff; }
+.yd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.yd-actions .muted { color: #b9a885; font-size: .8rem; margin-left: .3rem; }
+/* Desglose de cartas */
+.yd-list > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .75rem 1.4rem; cursor: pointer; list-style: none;
+  font: 700 .8rem var(--font-title); letter-spacing: .06em; text-transform: uppercase; color: #6b4a22; border-top: 1px solid rgba(184,134,43,.4); }
+.yd-list > summary::-webkit-details-marker { display: none; }
+.yd-list > summary > span:first-child::before { content: '▸'; display: inline-block; margin-right: .45rem; transition: transform .2s; }
+.yd-list[open] > summary > span:first-child::before { transform: rotate(90deg); }
+.yd-tabs { display: inline-flex; gap: .3rem; margin-left: auto; }
+.yd-tabs button { padding: .35rem .8rem; border: 0; border-radius: 99px; cursor: pointer; font: 600 .76rem var(--font-title); color: var(--ink);
+  background: #fffaf0; box-shadow: inset 0 0 0 1px rgba(90,64,30,.28); }
+.yd-tabs button small { opacity: .65; margin-left: .15rem; }
+.yd-tabs button.on { color: #3a2804; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); box-shadow: inset 0 0 0 2px var(--yg-gold-2); }
+.yd-pane { padding: .2rem 1.4rem 1.3rem; }
+.yd-pane[hidden] { display: none; }
+.yd-sec { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.8rem; }
+.yd-group { flex: 0 1 auto; min-width: 0; }
+.yd-group h4 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .5rem; font: 700 .82rem var(--font-title); letter-spacing: .05em; color: var(--ink); }
+.yd-group h4 small { padding: .05rem .45rem; border-radius: 99px; background: rgba(90,64,30,.14); font-size: .72rem; }
+.yd-cards { display: flex; flex-wrap: wrap; gap: .55rem; }
+.yd-card { position: relative; padding: 0; border: 0; border-radius: 6px; cursor: pointer; background: #2a1f14; width: 86px; aspect-ratio: 59 / 86;
+  box-shadow: 0 3px 8px rgba(40,25,5,.35); transition: transform .15s, box-shadow .15s; }
+.yd-card img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+.yd-card:hover { transform: translateY(-4px) scale(1.04); box-shadow: 0 8px 16px rgba(40,25,5,.45), 0 0 0 2px var(--yg-gold); z-index: 1; }
+.yd-noimg { display: grid; place-items: center; height: 100%; padding: .3rem; font-size: .68rem; color: #f6ecd6; text-align: center; }
+.yd-qty { position: absolute; right: -5px; bottom: -5px; min-width: 26px; padding: .1rem .35rem; border-radius: 99px; font: 700 .75rem var(--font-title);
+  color: #3a2804; background: linear-gradient(135deg, #ffe69a, var(--yg-gold)); box-shadow: 0 0 0 2px #f3e6c8, 0 2px 4px rgba(0,0,0,.3); }
+.yd-emptydeck { padding: .8rem 1.4rem; margin: 0; }
+@media (max-width: 700px) {
+  .yd-hero { grid-template-columns: 1fr; gap: .8rem; padding: 1.1rem; }
+  .yd-fan { height: 150px; }
+  .yd-fan img { width: 92px; }
+  .yd-fan .f1 { transform: translateX(-46px) rotate(-12deg) scale(.9); } .yd-fan .f2 { transform: translateX(46px) rotate(12deg) scale(.9); }
+  .yd-counts span { min-width: 0; flex: 1; } .yd-counts .yd-value { flex-basis: 100%; } .yd-counts .yd-value b { white-space: nowrap; }
+  .yd-list > summary { padding: .7rem 1rem; } .yd-tabs { margin-left: 0; width: 100%; overflow-x: auto; }
+  .yd-pane { padding: .2rem 1rem 1rem; }
+  .yd-cards { gap: .4rem; } .yd-card { width: 64px; } .yd-sec { gap: .8rem 1.2rem; }
+}

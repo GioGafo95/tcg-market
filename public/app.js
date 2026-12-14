@@ -2361,9 +2361,9 @@ function loadBanMap() {
 }
 const banOf = (map, c) => map?.[String(c.name || '').toLowerCase()];
 
-async function viewDeckEditor(id) {
+async function viewDeckEditor(id, newGame = 'pokemon') {
   if (!requireLogin()) return;
-  const deck = id ? (await api(`/api/decks/${id}`)).deck : { name: '', game: 'pokemon', description: '', is_public: false, cards: [] };
+  const deck = id ? (await api(`/api/decks/${id}`)).deck : { name: '', game: newGame, description: '', is_public: false, cards: [] };
   if (id && String(deck.user_id) !== String(currentUser.id)) { $app.innerHTML = '<div class="empty">Este deck no es tuyo.</div>'; return; }
   let cards = deck.cards.map(c => ({ ...c }));
   let game = deck.game;
@@ -2373,7 +2373,7 @@ async function viewDeckEditor(id) {
   const history = [];                       // deshacer (Ctrl+Z): copias del deck antes de cada cambio
   const LIMIT = () => (game === 'pokemon' ? 4 : 3);
   const goal = () => (game === 'pokemon' ? 60 : 40);
-  const back = id ? `#/decks/${id}` : '#/decks';
+  const back = id ? `#/decks/${id}` : newGame === 'yugioh' ? '#/yugioh/decks' : '#/decks';
   let banMap = null;
   loadBanMap().then(m => { banMap = m; if (m && document.getElementById('db')) paint(); });
 
@@ -2980,7 +2980,7 @@ const YGO_NAV = [
     ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
   ['decksg', '📚 Decks', [
     // ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'],
-    ['misdecks', 'Mis decks', '#/decks']]],
+    ['misdecks', 'Mis decks', '#/yugioh/decks']]],
 ];
 // Pestañas viejas → pestaña nueva
 const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: '' };
@@ -4896,6 +4896,7 @@ async function route(parts, params) {
         // La banlist vive en la base de datos (filtro Banlist)
         if (parts[1] === 'banlist') return location.replace('#/yugioh/cartas?ban=0,1,2');
         if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
+        if (parts[1] === 'decks') return await (await import('./feat/ygo-decks.js')).viewYgoDecks(featCtx(), params);
         break;
       }
       case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
@@ -4918,7 +4919,7 @@ async function route(parts, params) {
         if (parts[1]) return await viewMatch(parts[1]);
         return await viewMatches(params);
       case 'decks':
-        if (parts[1] === 'nuevo') return await viewDeckEditor();
+        if (parts[1] === 'nuevo') return await viewDeckEditor(null, params.get('juego') === 'yugioh' ? 'yugioh' : 'pokemon');
         if (parts[1] === 'comunidad') return await (await import('./feat/community.js')).viewCommunityDecks(featCtx(), params);
         if (parts[1] && parts[2] === 'editar') return await viewDeckEditor(parts[1]);
         if (parts[1]) return await viewDeck(parts[1]);

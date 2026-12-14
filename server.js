@@ -1129,9 +1129,11 @@ async function ownDeck(req, { allowAdmin = false } = {}) {
 }
 
 app.get('/api/decks', requireAuth, async (req, res) => {
-  const decks = await repo.listDecks(req.user.id);
+  // ?game=yugioh solo los de ese juego; ?cards=1 incluye las cartas (para mostrar el desglose de cada deck)
+  const game = DECK_GAMES.includes(req.query.game) ? req.query.game : '';
+  const decks = (await repo.listDecks(req.user.id)).filter(d => !game || d.game === game);
   const banlist = decks.some(d => d.game === 'yugioh') ? await ygo.banMap() : null;
-  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: false, banlist })) });
+  res.json({ decks: decks.map(d => deckOut(d, req.fx, { withCards: req.query.cards === '1', banlist })) });
 });
 
 app.post('/api/decks', requireAuth, async (req, res) => {
