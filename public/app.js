@@ -2978,7 +2978,9 @@ const YGO_NAV = [
   ['cartasg', '🃏 Cartas', [['db', 'Lista de cartas', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
   ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
     ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
-  ['decksg', '📚 Decks', [['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'], ['misdecks', 'Mis decks', '#/decks']]],
+  ['decksg', '📚 Decks', [
+    // ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'],
+    ['misdecks', 'Mis decks', '#/decks']]],
 ];
 // Pestañas viejas → pestaña nueva
 const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: '' };
