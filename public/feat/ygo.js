@@ -125,65 +125,101 @@ export async function viewSets(c, params) {
   const years = [...new Set(sets.filter(s => s.date <= now).map(s => s.date.slice(0, 4)))].sort().reverse();
   const st = { q: params.get('q') || '', y: params.get('y') || years[0] || '', t: params.get('t') || '' };
   const days = d => Math.round((Date.parse(d + 'T12:00:00') - Date.parse(now + 'T12:00:00')) / 864e5);
+  const typeName = s => SET_TYPES.find(x => x[0] === s.type)[1];
+  const leftText = d => { const n = days(d); return n <= 0 ? 'Hoy' : n === 1 ? 'Mañana' : `En ${n} días`; };
+  const longDate = d => new Date(d + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
 
+  // Tarjeta de un set: portada grande, día del mes, tipo de producto (color) y datos
   const tile = (s, upcoming) => {
     const [, m, d] = s.date.split('-');
-    const left = days(s.date);
     return `<a class="set-tile t-${s.type}" href="#/yugioh/sets/${e(s.slug)}" title="${e(s.name)}">
       ${setPic(s)}
       <span class="set-day"><b>${Number(d)}</b><small>${MON3[Number(m) - 1]}</small></span>
-      ${upcoming ? `<span class="set-left">${left <= 0 ? 'Hoy' : left === 1 ? 'Mañana' : `En ${left} días`}</span>` : ''}
-      <span class="set-info"><b>${e(s.name)}</b><small><span class="set-code">${e(s.code)}</span> · ${s.cards} cartas · ${SET_TYPES.find(x => x[0] === s.type)[1]}</small></span></a>`;
+      ${upcoming ? `<span class="set-left">${leftText(s.date)}</span>` : ''}
+      <span class="set-info"><b>${e(s.name)}</b><small><span class="set-code">${e(s.code)}</span> · ${s.cards} cartas</small><span class="set-type">${typeName(s)}</span></span></a>`;
   };
 
   ctx.$app.innerHTML = `
     ${ctx.compNav('sets', 'yugioh')}
-    <div class="page-head"><div><h1>📦 Calendario de sets</h1><p class="muted">Lanzamientos del TCG mes a mes: entra a un set para ver sus cartas, rarezas, precios y el valor esperado de un sobre.</p></div></div>
+    <div class="page-head"><div><h1>📦 Calendario de sets</h1><p class="muted">Lanzamientos del TCG: entra a un set para ver sus cartas, rarezas, precios y el valor esperado de un sobre.</p></div></div>
     <div id="setUp"></div>
     <section class="panel cal-panel">
-      <div class="cal-tools">
+      <div class="cal-bar">
+        <div class="cal-year" id="calYear">
+          <button type="button" class="cal-step" data-step="1" aria-label="Año anterior">‹</button>
+          <select id="calYearSel" aria-label="Año">${years.map(y => `<option value="${y}">${y}</option>`).join('')}</select>
+          <button type="button" class="cal-step" data-step="-1" aria-label="Año siguiente">›</button>
+        </div>
         <label class="yf-search"><svg class="yi" viewBox="0 0 48 48" aria-hidden="true"><circle cx="21" cy="21" r="12" fill="none" stroke="currentColor" stroke-width="4"/><path d="M30 30l11 11" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
-          <input type="search" id="setQ" value="${e(st.q)}" placeholder="Buscar set o código (busca en todos los años)…" aria-label="Buscar set"></label>
-        <div class="cal-types" role="group" aria-label="Tipo de producto">${SET_TYPES.map(([k, t]) => `<button type="button" class="yf-opt ${st.t === k ? 'on' : ''}" data-t="${k}">${t}</button>`).join('')}</div>
+          <input type="search" id="setQ" value="${e(st.q)}" placeholder="Buscar set o código en todos los años…" aria-label="Buscar set"></label>
       </div>
-      <div class="cal-years" id="calYears" role="tablist" aria-label="Año">${years.map(y => `<button type="button" role="tab" data-y="${y}">${y}</button>`).join('')}</div>
+      <div class="cal-types" role="group" aria-label="Tipo de producto">${SET_TYPES.map(([k, t]) => `<button type="button" class="yf-opt cal-t-${k || 'all'} ${st.t === k ? 'on' : ''}" data-t="${k}">${t}<i data-n="${k}"></i></button>`).join('')}</div>
+      <p class="cal-sum card-meta" id="calSum" aria-live="polite"></p>
       <div id="calBody"></div>
     </section>`;
 
-  const up = document.getElementById('setUp'), body = document.getElementById('calBody'), yearsBox = document.getElementById('calYears');
+  const up = document.getElementById('setUp'), body = document.getElementById('calBody'), yearBox = document.getElementById('calYear');
+  const ysel = document.getElementById('calYearSel');
   const paint = () => {
     const q = st.q.trim().toLowerCase();
-    const match = s => (!q || `${s.name} ${s.code}`.toLowerCase().includes(q)) && (!st.t || s.type === st.t);
-    const upcoming = sets.filter(s => s.date > now && match(s)).reverse();
-    up.innerHTML = upcoming.length ? `<section class="panel cal-up"><div class="panel-title"><h2>🗓️ Próximos lanzamientos</h2><span class="card-meta">${upcoming.length} anunciado${upcoming.length === 1 ? '' : 's'}</span></div>
-      <div class="set-grid">${upcoming.map(s => tile(s, true)).join('')}</div></section>` : '';
-    const past = sets.filter(s => s.date <= now && match(s) && (q || s.date.startsWith(st.y)));
-    yearsBox.hidden = !!q;
-    yearsBox.querySelectorAll('[data-y]').forEach(b => { const on = b.dataset.y === st.y; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    const textOk = s => !q || `${s.name} ${s.code}`.toLowerCase().includes(q);
+    const match = s => textOk(s) && (!st.t || s.type === st.t);
+
+    // Próximos: el más cercano destacado y los demás al lado
+    const upcoming = sets.filter(s => s.date > now && match(s)).sort((a, b) => a.date.localeCompare(b.date));
+    const next = upcoming[0];
+    up.innerHTML = next ? `<section class="panel cal-up">
+      <div class="panel-title"><h2>🗓️ Próximos lanzamientos</h2><span class="card-meta">${upcoming.length} anunciado${upcoming.length === 1 ? '' : 's'}</span></div>
+      <div class="cal-up-body">
+        <a class="cal-next t-${next.type}" href="#/yugioh/sets/${e(next.slug)}">
+          ${setPic(next)}
+          <span class="cal-next-info">
+            <span class="cal-next-eyebrow">Siguiente lanzamiento</span>
+            <b>${e(next.name)}</b>
+            <span class="cal-next-date">${longDate(next.date)}</span>
+            <span class="cal-next-meta"><span class="set-code">${e(next.code)}</span> · ${next.cards} cartas anunciadas · <span class="set-type">${typeName(next)}</span></span>
+            <span class="cal-count"><strong>${Math.max(0, days(next.date))}</strong><small>${days(next.date) === 1 ? 'día' : 'días'}</small></span>
+          </span>
+        </a>
+        ${upcoming.length > 1 ? `<div class="set-grid cal-up-rest">${upcoming.slice(1).map(s => tile(s, true)).join('')}</div>` : ''}
+      </div></section>` : '';
+
+    // Lanzamientos del año (o de todos los años al buscar), agrupados por mes; los meses sin sets no ocupan lugar
+    const inScope = s => s.date <= now && textOk(s) && (q || s.date.startsWith(st.y));
+    const scope = sets.filter(inScope);
+    const past = scope.filter(s => !st.t || s.type === st.t);
+    for (const [k] of SET_TYPES) { const i = ctx.$app.querySelector(`.cal-types [data-n="${k}"]`); if (i) i.textContent = k ? scope.filter(s => s.type === k).length : scope.length; }
+    yearBox.hidden = !!q;
+    ysel.value = st.y;
+    yearBox.querySelector('[data-step="1"]').disabled = st.y === years.at(-1);
+    yearBox.querySelector('[data-step="-1"]').disabled = st.y === years[0];
     const months = new Map();
-    // Vista de año: los 12 meses (hasta el actual), con o sin lanzamientos. Buscando: solo los meses con resultados.
-    if (!q) for (let m = 12; m >= 1; m--) { const k = `${st.y}-${String(m).padStart(2, '0')}`; if (k <= now.slice(0, 7)) months.set(k, []); }
-    for (const s of past) { const k = s.date.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(s); }
-    const row = s => { const d = Number(s.date.slice(8, 10)); return `<a class="cal-row t-${s.type}" href="#/yugioh/sets/${e(s.slug)}" title="${e(s.name)}">
-        ${setPic(s)}<span class="cal-d">${d}</span>
-        <span class="cal-n"><b>${e(s.name)}</b><small><span class="set-code">${e(s.code)}</span> · ${s.cards} cartas · ${SET_TYPES.find(x => x[0] === s.type)[1]}</small></span></a>`; };
-    body.innerHTML = months.size && past.length ? `<div class="cal-grid">${[...months].map(([k, list]) => {
+    for (const s of [...past].sort((a, b) => b.date.localeCompare(a.date))) { const k = s.date.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(s); }
+    const quiet = q || st.t ? 0 : Array.from({ length: 12 }, (_, i) => `${st.y}-${String(i + 1).padStart(2, '0')}`).filter(k => k <= now.slice(0, 7) && !months.has(k)).length;
+    document.getElementById('calSum').innerHTML = past.length
+      ? `<b>${past.length}</b> lanzamiento${past.length === 1 ? '' : 's'} ${q ? `que coincide${past.length === 1 ? '' : 'n'} con «${e(st.q.trim())}»` : `en ${st.y}`}${quiet ? ` · ${quiet} ${quiet === 1 ? 'mes' : 'meses'} sin lanzamientos` : ''}` : '';
+    body.innerHTML = months.size ? `<ol class="cal-line">${[...months].map(([k, list]) => {
       const [y, m] = k.split('-');
-      return `<div class="cal-month ${list.length ? '' : 'empty-m'}"><div class="cal-mh"><b>${MONTHS[Number(m) - 1]}${q ? ` <small>${y}</small>` : ''}</b><i>${list.length ? `${list.length} set${list.length === 1 ? '' : 's'}` : 'Sin lanzamientos'}</i></div>
-        ${list.length ? `<div class="cal-rows">${list.sort((a, b) => b.date.localeCompare(a.date)).map(row).join('')}</div>` : ''}</div>`;
-    }).join('')}</div>` : `<div class="empty">Ningún set coincide${q ? '' : ` en ${st.y}`}.</div>`;
+      return `<li class="cal-mo">
+        <div class="cal-mo-head"><b>${MONTHS[Number(m) - 1]}</b>${q || y !== st.y ? `<small>${y}</small>` : ''}<i>${list.length} set${list.length === 1 ? '' : 's'}</i></div>
+        <div class="set-grid cal-mo-sets">${list.map(s => tile(s, false)).join('')}</div></li>`;
+    }).join('')}</ol>` : `<div class="empty">Ningún set coincide${q ? '' : ` en ${st.y}`}.</div>`;
     const p = new URLSearchParams({ ...(st.q ? { q: st.q } : {}), ...(st.y && st.y !== years[0] ? { y: st.y } : {}), ...(st.t ? { t: st.t } : {}) });
     history.replaceState(null, '', `#/yugioh/sets${p.toString() ? `?${p}` : ''}`);
   };
   let tm;
   document.getElementById('setQ').addEventListener('input', ev => { st.q = ev.target.value; clearTimeout(tm); tm = setTimeout(paint, 200); });
-  yearsBox.addEventListener('click', ev => { const b = ev.target.closest('[data-y]'); if (b) { st.y = b.dataset.y; paint(); } });
+  ysel.addEventListener('change', () => { st.y = ysel.value; paint(); });
+  yearBox.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-step]'); if (!b) return;
+    const i = years.indexOf(st.y) + Number(b.dataset.step);
+    if (years[i]) { st.y = years[i]; paint(); }
+  });
   ctx.$app.querySelector('.cal-types').addEventListener('click', ev => {
     const b = ev.target.closest('[data-t]'); if (!b) return; st.t = b.dataset.t;
     ctx.$app.querySelectorAll('.cal-types [data-t]').forEach(x => x.classList.toggle('on', x === b)); paint();
   });
   paint();
-  yearsBox.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 // Tasas por sobre de un set principal de 9 cartas (aproximadas; el usuario las puede cambiar)
