@@ -3723,3 +3723,24 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
   .yd-pane { padding: .2rem 1rem 1rem; }
   .yd-cards { gap: .4rem; } .yd-card { width: 64px; } .yd-sec { gap: .8rem 1.2rem; }
 }
+
+/* Selector de juego en el encabezado (Competitivo y Torneos siguen este juego) */
+.game-btn { display: flex; align-items: center; gap: .45rem; white-space: nowrap; flex: none; padding: .4rem .8rem .4rem .6rem; border: 0; border-radius: 999px; cursor: pointer;
+  color: #fff; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.16); font: 600 .9rem var(--font-title); }
+.game-btn:hover { background: rgba(255,255,255,.14); }
+.gdot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; flex: none; background: linear-gradient(135deg, #ffe066, var(--pokemon)); box-shadow: 0 0 0 2px rgba(255,255,255,.15); }
+.g-yugioh .gdot, .gdot.g-yugioh { background: linear-gradient(135deg, #b794ff, var(--yugioh)); }
+.gdot.g-pokemon { background: linear-gradient(135deg, #ffe066, var(--pokemon)); }
+.game-btn .g-short { display: none; }
+.game-menu .menu-pop { min-width: 250px; }
+.game-menu .menu-pop button.on { background: var(--cream-2); }
+.game-menu .menu-pop button.on::after { content: '✓'; margin-left: auto; font-weight: 700; color: var(--ink-soft); }
+.game-menu .menu-pop .gdot { width: .9rem; height: .9rem; margin: 0 .3rem; box-shadow: none; }
+@media (max-width: 860px) {
+  .game-btn { padding: .4rem .6rem; font-size: .78rem; letter-spacing: .04em; }
+  .game-btn .g-full { display: none; }
+  .game-btn .g-short { display: inline; }
+}
+.mercado-top { margin-bottom: 1rem; }
+/* Celular angosto sin sesión: cabe logo, juego, buscar y Entrar (el registro está en la página de Entrar) */
+@media (max-width: 430px) { .nav-right a[href="#/registro"] { display: none; } }

@@ -256,13 +256,42 @@ document.addEventListener('click', (e) => {
   go(GAMES_FAV.includes(b.dataset.fav) ? `#/?game=${b.dataset.fav}` : '#/');
 });
 const SECTIONS_NAV = [
-  { key: '', href: '#/', icon: '🃏', label: 'Cartas' },
-  { key: 'accesorios', href: '#/accesorios', icon: '🎒', label: 'Accesorios' },
+  { key: '', href: '#/', icon: '🛒', label: 'Mercado' },          // cartas, accesorios y cartas que se buscan
   { key: 'decks', href: '#/decks', icon: '📚', label: 'Decks' },
-  { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Competitivo' },
-  { key: 'torneos', href: '#/torneos', icon: '⚔️', label: 'Torneos' },   // torneos, partidas y ranking de Pokémon y Yu-Gi-Oh!
-  { key: 'busco', href: '#/busco', icon: '🔎', label: 'Busco' },   // en celular va en el botón ＋ (la barra inferior tiene 4 lugares)
+  { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Competitivo' },   // meta y preparación del juego elegido
+  { key: 'torneos', href: '#/torneos', icon: '⚔️', label: 'Torneos' },   // calendario, torneos de la app, partidas y ranking
 ];
+// Juego para Competitivo y Torneos: se elige una vez en el encabezado (no en cada barra)
+const curGame = () => localStorage.getItem('compGame') === 'yugioh' ? 'yugioh' : 'pokemon';
+const GAME_SHORT = { pokemon: 'PKMN', yugioh: 'YGO' };
+const gameChip = () => {
+  const g = curGame();
+  return `<div class="menu game-menu">
+    <button type="button" class="game-btn g-${g}" data-menu aria-haspopup="true" aria-expanded="false" title="Juego de Competitivo y Torneos" aria-label="Juego: ${GAME_LABEL[g]}">
+      <i class="gdot" aria-hidden="true"></i><span class="g-full">${GAME_LABEL[g]}</span><span class="g-short">${GAME_SHORT[g]}</span><span class="caret">▾</span></button>
+    <div class="menu-pop right" role="menu">
+      <div class="menu-head"><b>¿Qué juegas?</b><small>Cambia el meta, los decks y los torneos que ves</small></div>
+      ${['pokemon', 'yugioh'].map(x => `<button type="button" role="menuitemradio" aria-checked="${x === g}" data-game="${x}" class="${x === g ? 'on' : ''}"><i class="gdot g-${x}" aria-hidden="true"></i><div><b>${GAME_LABEL[x]}</b></div></button>`).join('')}
+    </div></div>`;
+};
+// Lleva la página actual a su equivalente del otro juego
+function setGame(g) {
+  if (g === curGame()) return;
+  localStorage.setItem('compGame', g);
+  if (['pokemon', 'yugioh'].includes(localStorage.getItem('favGame'))) localStorage.setItem('favGame', g);
+  const h = location.hash;
+  let to = null;
+  if (/^#\/(competitivo\/proximos|competitivo\/yugioh\/eventos|liga)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos';
+  else if (/^#\/(competitivo|yugioh|coleccion|herramientas)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
+  else if (h.startsWith('#/ranking')) to = `#/ranking?juego=${g}`;
+  renderNav();
+  if (to && to !== h) go(to);
+  else if (/^#\/(torneos|partidas)/.test(h)) router();   // la barra de Torneos depende del juego
+}
+function syncGameChip() {
+  const b = document.querySelector('.game-btn');
+  if (b && !b.classList.contains(`g-${curGame()}`)) renderNav();
+}
 const initials = (u) => {
   const [a = '', b = ''] = (u.first_name ? [u.first_name, u.last_name || ''] : String(u.display_name || u.username || '?').split(' '));
   return ((a[0] || '?') + (b[0] || '')).toUpperCase();
@@ -280,12 +309,13 @@ const sellMenu = (cls = '') => `
 const navSec = key => SECTIONS_NAV.find(s => s.key === key);
 function renderNav() {
   const u = currentUser;
-  const compHref = localStorage.getItem('compGame') === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
+  const compHref = curGame() === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   SECTIONS_NAV.find(s => s.key === 'competitivo').href = compHref;
   const links = SECTIONS_NAV.map(s => `<a class="nav-link" data-sec="${s.key}" href="${s.href}">${s.label}</a>`).join('');
   $nav.innerHTML = `
     <div class="nav-links">${links}</div>
     <div class="nav-right">
+      ${gameChip()}
       <button type="button" class="search-btn" id="gsBtn" aria-label="Buscar (Ctrl+K)" title="Buscar (Ctrl+K)">🔍<span class="only-desktop">Buscar</span><kbd class="only-desktop">Ctrl K</kbd></button>
       ${u ? `${sellMenu('only-desktop')}
         <div class="menu bell-menu">
@@ -321,13 +351,13 @@ function renderNav() {
       <div class="menu-pop" role="menu">
         <a role="menuitem" href="#/vender"><span>🃏</span><div><b>Vender una carta</b></div></a>
         <a role="menuitem" href="#/vender-accesorio"><span>🎒</span><div><b>Vender un accesorio</b></div></a>
-        <a role="menuitem" href="#/accesorios"><span>🛒</span><div><b>Ver accesorios</b></div></a>
         <a role="menuitem" href="#/busco"><span>🔎</span><div><b>Cartas que buscan</b></div></a>
         <a role="menuitem" href="#/busco/nueva"><span>📝</span><div><b>Publicar una carta que busco</b></div></a>
       </div>
     </div>
     ${tab(navSec('competitivo'))}${tab(navSec('torneos'))}`;
 
+  document.querySelectorAll('[data-game]').forEach(b => b.addEventListener('click', () => { closeMenus(); setGame(b.dataset.game); }));
   document.getElementById('bellBtn')?.addEventListener('click', openNotifications);
   refreshBell(true);
   document.getElementById('logout')?.addEventListener('click', async () => {
@@ -358,8 +388,10 @@ async function openNotifications() {
 
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
-  const first = location.hash.slice(2).split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'ranking'].includes(first) ? 'torneos' : ['liga', 'yugioh'].includes(first) ? 'competitivo' : first;
+  const h = location.hash.slice(2), first = h.split(/[/?]/)[0];
+  const sec = ['carta', 'vendedor', 'accesorios', 'busco'].includes(first) ? ''
+    : ['torneo', 'torneos', 'partidas', 'ranking', 'liga'].includes(first) || /^competitivo\/(proximos|yugioh\/eventos)/.test(h) ? 'torneos'
+    : ['yugioh', 'coleccion', 'herramientas'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -601,6 +633,7 @@ async function viewCatalog(params) {
     </section>
     ${fav ? '' : `<div class="fav-ask panel" id="favAsk"><b>¿Qué juegas?</b><span class="muted">Así te mostramos primero lo tuyo (puedes cambiarlo en tu perfil).</span>
       <div class="fav-opts">${[['pokemon', 'Pokémon'], ['yugioh', 'Yu-Gi-Oh!'], ['magic', 'Magic'], ['all', 'De todo']].map(([g, t]) => `<button type="button" class="chip" data-fav="${g}">${t}</button>`).join('')}</div></div>`}
+    ${mercadoNav('cartas')}
     <div class="section-head" id="catalogo">
       <h2>Cartas en circulación</h2>
       <span class="muted">${listings.length} ${listings.length === 1 ? 'resultado' : 'resultados'}</span>
@@ -655,6 +688,7 @@ async function viewAccessories(params) {
   const { listings } = await api(`/api/listings?${new URLSearchParams({ kind: 'accessory', category, game, q, sort })}`);
 
   $app.innerHTML = `
+    ${mercadoNav('accesorios')}
     <div class="acc-hero">
       <div>
         <span class="kicker">🎒 Accesorios TCG</span>
@@ -2977,48 +3011,57 @@ async function loadMeta() {
 // 1) leer el meta, 2) preparar su deck y su side, 3) ir a jugar y registrar resultados, 4) colección y lanzamientos
 const YGO_NAV = [
   ['meta', 'Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
-    ['enfrentamientos', 'Matchups', '#/competitivo/yugioh/enfrentamientos']]],
-  ['deck', 'Preparar el deck', [['misdecks', 'Decks', '#/yugioh/decks'], ['db', 'Lista de cartas', '#/yugioh/cartas']
+    ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos']]],
+  ['deck', 'Preparar el deck', [['misdecks', 'Mis decks', '#/yugioh/decks'], ['db', 'Cartas y banlist', '#/yugioh/cartas']
     // , ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh']
   ]],
-  // Torneos de la app, partidas y ranking viven en su propio apartado (Torneos), para los dos juegos
-  ['jugar', 'Jugar', [['eventos', 'Eventos', '#/competitivo/yugioh/eventos']]],
-  ['coleccion', 'Colección', [['coleccion', 'Colección', '#/coleccion'], ['sets', 'Sets', '#/yugioh/sets']]],
+  // El calendario de eventos, los torneos de la app, las partidas y el ranking viven en Torneos
+  ['coleccion', 'Colección', [['coleccion', 'Mi colección', '#/coleccion'], ['sets', 'Sets', '#/yugioh/sets']]],
 ];
 // Pestañas viejas → pestaña nueva
-const YGO_ALIAS = { meta: 'tier', proximos: 'eventos', carta: 'db' };
+const YGO_ALIAS = { meta: 'tier', carta: 'db' };
 function compNav(active, game) {
-  game = game || localStorage.getItem('compGame') || 'pokemon';
+  game = game || curGame();
   localStorage.setItem('compGame', game);
   document.body.classList.toggle('ygo-theme', game === 'yugioh');
-  const sw = `<div class="game-switch" role="tablist" aria-label="Juego">
-      <a role="tab" class="${game === 'pokemon' ? 'active pk' : ''}" href="#/competitivo">Pokémon</a>
-      <a role="tab" class="${game === 'yugioh' ? 'active yg' : ''}" href="#/competitivo/yugioh">Yu-Gi-Oh!</a>
-    </div>`;
+  setTimeout(syncGameChip, 0);   // el juego se cambia desde el encabezado
   if (game === 'yugioh') {
     const key = YGO_ALIAS[active] ?? active;
     // En pantallas angostas la barra se desliza: deja visible la sección actual
     setTimeout(() => document.querySelector('.ygo-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
-    return `<div class="comp-top ygo-one">${sw}
+    return `<div class="comp-top ygo-one">
       <nav class="comp-nav ygo-nav" aria-label="Yu-Gi-Oh!">${YGO_NAV.map(([, g, subs], i) => `${i ? '<span class="ygo-sep" aria-hidden="true"></span>' : ''}${subs.map(([k, t, h]) =>
         `<a class="${k === key ? 'active' : ''}" href="${h}" title="${g}: ${t}"${k === key ? ' aria-current="page"' : ''}>${t}</a>`).join('')}`).join('')}</nav></div>`;
   }
   // Pokémon: orden de un jugador competitivo
-  active = { oficiales: 'resultados', online: 'resultados', torneos: 'proximos' }[active] || active;
+  active = { oficiales: 'resultados', online: 'resultados' }[active] || active;
   const tabs = [['meta', '#/competitivo', '📊 Metajuego'], ['resultados', '#/competitivo/oficiales', '🏟️ Resultados'],
-       ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Enfrentamientos y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas'],
-       ['proximos', '#/competitivo/proximos', '📅 Próximos oficiales'], ['liga', '#/liga', '🏴‍☠️ Liga El Lobby']];
-  return `<div class="comp-top">${sw}
+       ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Matchups y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas']];
+  return `<div class="comp-top">
     <nav class="comp-nav" aria-label="Competitivo">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}">${t}</a>`).join('')}</nav>
   </div>`;
 }
 
 // Apartado Torneos (Pokémon y Yu-Gi-Oh!): torneos organizados en la app, registro de partidas y ranking Elo
-function torneosNav(active) {
-  const game = localStorage.getItem('compGame') === 'pokemon' ? 'pokemon' : 'yugioh';
-  const tabs = [['torneos', '#/torneos', '⚔️ Torneos'], ['partidas', '#/partidas', '📝 Mis partidas'], ['ranking', `#/ranking?juego=${game}`, '🏅 Ranking']];
+function torneosNav(active, game) {
+  if (game) localStorage.setItem('compGame', game);
+  game = curGame();
+  // Las páginas de un solo juego (calendario y ranking) llevan su estilo; las de los dos juegos, el general
+  document.body.classList.toggle('ygo-theme', game === 'yugioh' && ['proximos', 'ranking'].includes(active));
+  setTimeout(syncGameChip, 0);
+  const tabs = [['torneos', '#/torneos', '⚔️ Torneos en la app'],
+    ['proximos', game === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos', '📅 Calendario'],
+    ...(game === 'pokemon' ? [['liga', '#/liga', '🏴‍☠️ Liga El Lobby']] : []),
+    ['partidas', '#/partidas', '📝 Mis partidas'], ['ranking', `#/ranking?juego=${game}`, '🏅 Ranking']];
   return `<div class="comp-top torneos-top">
     <nav class="comp-nav" aria-label="Torneos">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+  </div>`;
+}
+
+function mercadoNav(active) {
+  const tabs = [['cartas', '#/', '🃏 Cartas'], ['accesorios', '#/accesorios', '🎒 Accesorios'], ['busco', '#/busco', '🔎 Se busca']];
+  return `<div class="comp-top mercado-top">
+    <nav class="comp-nav" aria-label="Mercado">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
   </div>`;
 }
 
@@ -3986,7 +4029,7 @@ async function viewUpcoming() {
   const f = { state: saved.state ?? guess, type: saved.type || '', q: '', radius: saved.radius || 150, near: null, shown: 40 };
 
   $app.innerHTML = `
-    ${compNav('proximos', 'pokemon')}
+    ${torneosNav('proximos', 'pokemon')}
     <div class="page-head"><div>
       <h1>📅 Próximos torneos en México</h1>
       <p class="muted">League Challenges y League Cups oficiales de Play! Pokémon. Inscríbete en la página oficial o directamente en la tienda.</p></div></div>
@@ -4832,7 +4875,7 @@ function requireLogin() {
 
 // Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
 const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
-  compNav, torneosNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
+  compNav, torneosNav, mercadoNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
   openLightbox: (...a) => openLightbox(...a) });
 
 // Crea un deck de Yu-Gi-Oh! a partir de códigos de carta ({ id, qty, section }) con los datos de YGOPRODeck
@@ -4901,7 +4944,7 @@ async function route(parts, params) {
       case 'torneos': return parts[1] === 'nuevo' ? viewTournamentForm() : parts[1] === 'importar' ? viewTdfImport() : await viewTournaments();
       case 'torneo': return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
       case 'admin': return await viewAdmin(params);
-      case 'busco': { const r = await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT }, params, parts[1]);
+      case 'busco': { const r = await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT, mercadoNav }, params, parts[1]);
         if (parts[1] === 'nueva') prefillLookup(params);
         return r; }
       case 'ranking': return await (await import('./feat/players.js')).viewRanking(featCtx(), params);

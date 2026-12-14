@@ -12,11 +12,10 @@ export async function viewRanking(c, params) {
   const seasons = [...new Set([String(new Date().getFullYear()), ...r.seasons])];
   const nav = patch => { const p = new URLSearchParams({ juego: game, temporada: season, ...patch }); ctx.go(`#/ranking?${p}`); };
   ctx.$app.innerHTML = `
-    ${ctx.torneosNav('ranking')}
+    ${ctx.torneosNav('ranking', game)}
     <div class="page-head"><div><h1>🏅 Ranking de jugadores · ${GAME[game]}</h1>
       <p class="muted">Rating Elo con los resultados de los torneos jugados en Macai (${r.tournaments} torneo${r.tournaments === 1 ? '' : 's'} ${season === 'all' ? 'en total' : `en ${season}`}). Aparecen quienes llevan 3 partidas o más.</p></div>
       <div class="t-actions">
-        <div class="segmented dark" id="gSel">${['yugioh', 'pokemon'].map(g => `<button type="button" class="${g === game ? 'active' : ''}" data-g="${g}">${GAME[g]}</button>`).join('')}</div>
         <select id="sSel" aria-label="Temporada">${seasons.map(s => `<option value="${s}" ${s === season ? 'selected' : ''}>Temporada ${s}</option>`).join('')}<option value="all" ${season === 'all' ? 'selected' : ''}>Histórico</option></select>
       </div></div>
     ${r.players.length ? `
@@ -27,7 +26,6 @@ export async function viewRanking(c, params) {
         <td>${p.w}-${p.l}${p.t ? `-${p.t}` : ''}</td><td>${p.tournaments}</td><td>${e(p.deck || '—')}</td></tr>`).join('')}</tbody></table></div>
       <details class="card-meta"><summary>¿Cómo funciona?</summary><p>Todos empiezan con 1500. Ganarle a alguien con más rating sube más; perder contra alguien con menos rating baja más. Las primeras 10 partidas mueven más el rating (K = 40) para ubicarte rápido; después K = 24. Los byes y las dobles derrotas no cuentan.</p></details>
     </section>` : `<div class="empty">Aún no hay suficientes partidas de ${GAME[game]} en ${season === 'all' ? 'los torneos de la app' : season}. <a href="#/torneos">Organiza o únete a un torneo</a>.</div>`}`;
-  document.getElementById('gSel').addEventListener('click', ev => { const b = ev.target.closest('[data-g]'); if (b) { localStorage.setItem('compGame', b.dataset.g); nav({ juego: b.dataset.g }); } });
   document.getElementById('sSel').addEventListener('change', ev => nav({ temporada: ev.target.value }));
 }
 

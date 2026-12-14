@@ -26,8 +26,9 @@ export async function viewWanted(c, params, sub) {
     return `#/busco${p.toString() ? '?' + p : ''}`;
   };
   ctx.$app.innerHTML = `
+    ${ctx.mercadoNav ? ctx.mercadoNav('busco') : ''}
     <div class="page-head"><div>
-      <h1>🔎 Busco</h1>
+      <h1>🔎 Se busca</h1>
       <p class="muted">Cartas que la comunidad está buscando. ¿Tienes alguna? Escríbele directo a quien la busca.</p></div>
       <a class="btn primary" href="#/busco/nueva">＋ Publicar una carta que busco</a>
     </div>
