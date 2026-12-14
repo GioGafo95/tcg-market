@@ -31,8 +31,6 @@ const CATS = [
   { k: 'ban', t: 'Banlist', i: 'ban', opts: [['0', 'Prohibida', 'b0'], ['1', 'Limitada', 'b1'], ['2', 'Semilimitada', 'b2']] },
   { k: 'other', t: 'Otros', i: 'other', fields: [['arch', 'Arquetipo', 'ej. Snake-Eye'], ['set', 'Set (código)', 'ej. LEDE']] },
 ];
-// Grupos de la barra de filtros: lo que aplica a cualquier carta y lo que solo aplica a monstruos
-const GROUPS = [['Carta', ['kind', 'frame', 'icon', 'ban', 'other']], ['Monstruo', ['race', 'attr', 'ab', 'lv', 'lk', 'sc', 'atk', 'def']]];
 const MULTI = CATS.filter(c => c.opts).map(c => c.k);
 const FIELDS = ['q', 'sort', ...MULTI, 'atk_min', 'atk_max', 'def_min', 'def_max', 'arch', 'set'];
 
@@ -61,12 +59,14 @@ export async function viewCardDb(c, params) {
         <label class="yf-sort"><span>Ordenar</span><select id="yfSort">${SORTS.map(([v, t]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <button type="button" class="yf-reset" id="yfReset">${YI.reset}<span>Restablecer</span></button>
       </div>
-      <div class="yf-bar" role="toolbar" aria-label="Filtros">${GROUPS.map(([g, ks]) => `<div class="yf-group"><span class="yf-glabel">${g}</span><div class="yf-gcats">
-        ${ks.map(k => CATS.find(c => c.k === k)).map(cat => `<button type="button" class="yf-cat" data-cat="${cat.k}" aria-expanded="false" aria-controls="yfDrawer" title="${cat.t}">
-          ${YI[cat.i]}<span class="yf-cat-t">${cat.t}</span><b class="yf-count" hidden></b></button>`).join('')}</div></div>`).join('')}</div>
+      <div class="yf-rule"></div>
+      <div class="yf-bar" role="toolbar" aria-label="Filtros">${CATS.map(cat => `<button type="button" class="yf-cat" data-cat="${cat.k}" aria-expanded="false" aria-controls="yfDrawer" title="${cat.t}">
+          ${YI[cat.i]}<span class="yf-cat-t">${cat.t}</span><b class="yf-count" hidden></b></button>`).join('')}</div>
       <div class="yf-drawer" id="yfDrawer" hidden></div>
-      <div class="yf-foot"><div class="yf-active" id="yfActive"></div><div id="dbInfo" class="db-info"></div></div>
+      <div class="yf-rule"></div>
+      <div class="yf-active" id="yfActive"></div>
     </section>
+    <div id="dbInfo" class="db-info muted"></div>
     <div id="dbGrid" class="db-grid"></div>
     <div class="db-more-row"><button type="button" class="btn" id="dbNext" hidden>Cargar más</button></div>`;
 
@@ -105,8 +105,7 @@ export async function viewCardDb(c, params) {
       else cat.fields.forEach(([k, t]) => { if (st[k]) chips.push([`${k}:field`, `${t}: ${st[k]}`]); });
     }
     activeBox.innerHTML = chips.length ? chips.map(([id, t]) => `<button type="button" class="yf-chip" data-rm="${e(id)}">${e(t)} <span aria-hidden="true">✕</span></button>`).join('')
-      : '<span class="yf-none">Sin filtros: elige una categoría para filtrar.</span>';
-    document.getElementById('yfReset').disabled = !chips.length && !st.q && !st.sort;
+      : '<span class="yf-none">Sin filtros: toca un ícono para filtrar.</span>';
   };
   const openCat = k => {
     open = open === k ? '' : k;
