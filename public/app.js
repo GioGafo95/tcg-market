@@ -2971,19 +2971,18 @@ async function loadMeta() {
   return metaCache;
 }
 
-// Yu-Gi-Oh!: 4 grupos (Meta · Cartas · Jugar · Decks), cada uno con sus subpestañas
+// Yu-Gi-Oh!: todas las secciones en una sola barra, en 3 grupos (Meta · Cartas y decks · Jugar) separados por un divisor
 const YGO_NAV = [
-  ['meta', '📊 Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
-    ['enfrentamientos', 'Enfrentamientos y techs', '#/competitivo/yugioh/enfrentamientos']]],
-  ['cartasg', '🃏 Cartas', [['db', 'Lista de cartas', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Mi colección', '#/coleccion']]],
-  ['jugar', '⚔️ Jugar', [['eventos', 'Eventos en México', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos en la app', '#/torneos'],
-    ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Mis partidas', '#/partidas']]],
-  ['decksg', '📚 Decks', [
+  ['meta', 'Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
+    ['enfrentamientos', 'Matchups', '#/competitivo/yugioh/enfrentamientos']]],
+  ['cartas', 'Cartas y decks', [['db', 'Lista de cartas', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Colección', '#/coleccion'],
     // ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'],
-    ['misdecks', 'Mis decks', '#/yugioh/decks']]],
+    ['misdecks', 'Decks', '#/yugioh/decks']]],
+  ['jugar', 'Jugar', [['eventos', 'Eventos', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos', '#/torneos'],
+    ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Partidas', '#/partidas']]],
 ];
 // Pestañas viejas → pestaña nueva
-const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: '' };
+const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: 'db' };
 function compNav(active, game) {
   game = game || localStorage.getItem('compGame') || 'pokemon';
   localStorage.setItem('compGame', game);
@@ -2994,10 +2993,11 @@ function compNav(active, game) {
     </div>`;
   if (game === 'yugioh') {
     const key = YGO_ALIAS[active] ?? active;
-    const group = YGO_NAV.find(([g, , subs]) => g === key || subs.some(([k]) => k === key)) || (active === 'carta' || active === '' ? YGO_NAV[1] : YGO_NAV[0]);
-    return `<div class="comp-top">${sw}
-      <nav class="comp-nav ygo-groups" aria-label="Yu-Gi-Oh!">${YGO_NAV.map(([g, t, subs]) => `<a class="${group[0] === g ? 'active' : ''}" href="${subs[0][2]}">${t}</a>`).join('')}</nav></div>
-      <nav class="comp-sub" aria-label="${esc(group[1].replace(/^\S+\s/, ''))}">${group[2].map(([k, t, h]) => `<a class="${k === key ? 'active' : ''}" href="${h}"${k === key ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
+    // En pantallas angostas la barra se desliza: deja visible la sección actual
+    setTimeout(() => document.querySelector('.ygo-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
+    return `<div class="comp-top ygo-one">${sw}
+      <nav class="comp-nav ygo-nav" aria-label="Yu-Gi-Oh!">${YGO_NAV.map(([, g, subs], i) => `${i ? '<span class="ygo-sep" aria-hidden="true"></span>' : ''}${subs.map(([k, t, h]) =>
+        `<a class="${k === key ? 'active' : ''}" href="${h}" title="${g}: ${t}"${k === key ? ' aria-current="page"' : ''}>${t}</a>`).join('')}`).join('')}</nav></div>`;
   }
   // Pokémon: orden de un jugador competitivo
   active = { oficiales: 'resultados', online: 'resultados', proximos: 'torneos', locales: 'torneos' }[active] || active;
@@ -3538,7 +3538,7 @@ async function viewYgoMatchups() {
 
   $app.innerHTML = `
     ${compNav('enfrentamientos', 'yugioh')}
-    <div class="page-head"><div><h1>⚔️ Enfrentamientos y techs</h1>
+    <div class="page-head"><div><h1>⚔️ Matchups y techs</h1>
       <p class="muted">Arma tu side: qué cartas frenan a más decks del meta, cuáles conviene contra el deck que te preocupa y cómo le va a cada arquetipo contra los demás.</p></div></div>
 
     ${metaSide.length ? `<section class="panel ms-panel">

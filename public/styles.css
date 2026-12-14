@@ -2745,8 +2745,13 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
   --fr-normal: #d8b75e; --fr-effect: #c8692c; --fr-ritual: #4f86c6; --fr-fusion: #8b55b0; --fr-synchro: #cfd3d8;
   --fr-xyz: #2c2c34; --fr-link: #2369a8; --fr-spell: #1b937e; --fr-trap: #b0447a; --fr-token: #8d8d8d;
 }
-/* Grupos (Meta · Cartas · Jugar · Decks) y subpestañas */
-.comp-nav.ygo-groups a { font-size: 1rem; padding: .5rem 1.15rem; }
+/* Yu-Gi-Oh!: selector de juego y todas las secciones en una sola línea; divisores entre grupos */
+.comp-top.ygo-one { flex-wrap: nowrap; }
+.comp-top.ygo-one .game-switch { flex: none; }
+.comp-top.ygo-one .comp-nav.ygo-nav { flex: 0 1 auto; width: auto; min-width: 0; align-items: center; gap: .1rem; }
+.comp-nav.ygo-nav a { padding: .45rem .5rem; letter-spacing: .03em; font-size: .72rem; }
+.ygo-one .game-switch a { padding: .42rem .65rem; letter-spacing: .03em; }
+.ygo-sep { flex: none; align-self: stretch; width: 1px; margin: .35rem .2rem; background: linear-gradient(180deg, transparent, rgba(210,166,92,.6), transparent); }
 .comp-sub { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; margin: -.4rem 0 1.4rem; padding-bottom: 2px; border-bottom: 1px solid rgba(255,255,255,.1); }
 .comp-sub a { flex: none; position: relative; padding: .55rem .85rem; color: var(--text-soft); font-weight: 700; font-size: .9rem; white-space: nowrap; text-decoration: none; }
 .comp-sub a:hover { color: #fff; }
@@ -2756,9 +2761,8 @@ a.deck-cell { color: inherit; display: flex; align-items: center; gap: .5rem; }
 .ygo-theme .game-switch a.active.yg { background: linear-gradient(135deg, #a98be6, var(--yg-violet)); }
 .ygo-theme .share-bar i { background: linear-gradient(90deg, var(--yg-violet), var(--yg-gold)); }
 @media (max-width: 700px) {
-  .comp-nav.ygo-groups { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 14px; }
-  .comp-nav.ygo-groups a { padding: .5rem .2rem; text-align: center; font-size: .85rem; border-radius: 10px; }
-  .comp-nav.ygo-groups a .ic { display: block; margin: 0 auto .1rem; width: 1.2em; height: 1.2em; }
+  .comp-top.ygo-one .comp-nav.ygo-nav { width: auto; }
+  .ygo-one .game-switch a { padding: .42rem .55rem; }
 }
 
 /* Colores de tier: T0 carmesí · T1 oro · T2 plata · T3 bronce */

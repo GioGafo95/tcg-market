@@ -28,7 +28,7 @@ export async function viewYgoEventsCalendar(c, params) {
   for (const ev of list) { const k = ev.date.slice(0, 7); if (!byMonth.has(k)) byMonth.set(k, []); byMonth.get(k).push(ev); }
   ctx.$app.innerHTML = `
     ${ctx.compNav('eventos', 'yugioh')}
-    <div class="page-head"><div><h1>📅 Eventos de Yu-Gi-Oh!</h1>
+    <div class="page-head"><div><h1>📅 Eventos de Yu-Gi-Oh! en México</h1>
       <p class="muted">Regionales oficiales de KONAMI en México y los OTS y torneos locales que publican tiendas y organizadores. ¿Organizas uno? Publícalo para que lo vea la comunidad.</p></div>
       <div class="t-actions">${user ? '<button type="button" class="btn primary" id="newEv">＋ Publicar evento</button>' : '<a class="btn primary" href="#/login">Entra para publicar un evento</a>'}</div></div>
     <form class="filters mini" id="evF">
