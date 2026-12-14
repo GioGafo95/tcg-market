@@ -256,10 +256,10 @@ document.addEventListener('click', (e) => {
   go(GAMES_FAV.includes(b.dataset.fav) ? `#/?game=${b.dataset.fav}` : '#/');
 });
 const SECTIONS_NAV = [
-  { key: '', href: '#/', icon: '🛒', label: 'Mercado' },          // cartas, accesorios y cartas que se buscan
-  { key: 'decks', href: '#/decks', icon: '📚', label: 'Decks' },
-  { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Competitivo' },   // meta y preparación del juego elegido
-  { key: 'torneos', href: '#/torneos', icon: '⚔️', label: 'Torneos' },   // calendario, torneos de la app, partidas y ranking
+  { key: '', href: '#/', icon: '🛒', label: 'Mercado' },          // comprar, vender y la colección
+  { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Meta' },   // lo que se juega (del juego elegido)
+  { key: 'decks', href: '#/decks', icon: '📚', label: 'Decks' },             // armar y probar el deck
+  { key: 'torneos', href: '#/torneos', icon: '⚔️', label: 'Torneos' },       // calendario, torneos de la app, partidas y ranking
 ];
 // Juego para Competitivo y Torneos: se elige una vez en el encabezado (no en cada barra)
 const curGame = () => localStorage.getItem('compGame') === 'yugioh' ? 'yugioh' : 'pokemon';
@@ -282,7 +282,8 @@ function setGame(g) {
   const h = location.hash;
   let to = null;
   if (/^#\/(competitivo\/proximos|competitivo\/yugioh\/eventos|liga)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos';
-  else if (/^#\/(competitivo|yugioh|coleccion|herramientas)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
+  else if (/^#\/(decks$|decks\?|yugioh\/(decks|cartas|carta))/.test(h)) to = decksHref(g);
+  else if (/^#\/(competitivo|yugioh\/deck)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   else if (h.startsWith('#/ranking')) to = `#/ranking?juego=${g}`;
   renderNav();
   if (to && to !== h) go(to);
@@ -311,11 +312,14 @@ function renderNav() {
   const u = currentUser;
   const compHref = curGame() === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   SECTIONS_NAV.find(s => s.key === 'competitivo').href = compHref;
-  const links = SECTIONS_NAV.map(s => `<a class="nav-link" data-sec="${s.key}" href="${s.href}">${s.label}</a>`).join('');
+  navSec('decks').href = decksHref();
+  const link = s => `<a class="nav-link" data-sec="${s.key}" href="${s.href}">${s.label}</a>`;
+  // Mercado sirve para los dos juegos; Meta, Decks y Torneos van juntos con el juego que los controla
   $nav.innerHTML = `
-    <div class="nav-links">${links}</div>
+    <div class="nav-links">${link(navSec(''))}
+      <div class="nav-game">${gameChip()}${['competitivo', 'decks', 'torneos'].map(k => link(navSec(k))).join('')}</div></div>
     <div class="nav-right">
-      ${gameChip()}
+      <span class="only-mobile">${gameChip()}</span>
       <button type="button" class="search-btn" id="gsBtn" aria-label="Buscar (Ctrl+K)" title="Buscar (Ctrl+K)">🔍<span class="only-desktop">Buscar</span><kbd class="only-desktop">Ctrl K</kbd></button>
       ${u ? `${sellMenu('only-desktop')}
         <div class="menu bell-menu">
@@ -328,12 +332,15 @@ function renderNav() {
           </button>
           <div class="menu-pop right" role="menu">
             <div class="menu-head"><b>${esc(u.display_name)}</b><small>@${esc(u.username)}</small></div>
+            <div class="menu-sec">Jugador</div>
+            <a role="menuitem" href="${decksHref()}"><span>📚</span><div><b>Mis decks</b></div></a>
+            <a role="menuitem" href="#/partidas"><span>📝</span><div><b>Mis partidas</b></div></a>
+            <a role="menuitem" href="#/torneos"><span>⚔️</span><div><b>Mis torneos</b></div></a>
+            <div class="menu-sec">Coleccionista</div>
+            <a role="menuitem" href="#/coleccion"><span>📒</span><div><b>Mi colección</b></div></a>
             <a role="menuitem" href="#/mis-cartas"><span>🏷️</span><div><b>Mis publicaciones</b></div></a>
             <a role="menuitem" href="#/busco?ver=mias"><span>🔎</span><div><b>Mis búsquedas</b></div></a>
-            <a role="menuitem" href="#/decks"><span>📚</span><div><b>Mis decks</b></div></a>
-            <a role="menuitem" href="#/coleccion"><span>📒</span><div><b>Mi colección</b></div></a>
-            <a role="menuitem" href="#/partidas"><span>📝</span><div><b>Mis partidas</b></div></a>
-            <a role="menuitem" href="#/torneos"><span>⚔️</span><div><b>Torneos locales</b></div></a>
+            <div class="menu-sec"></div>
             <a role="menuitem" href="#/perfil"><span>👤</span><div><b>Mi perfil</b></div></a>
             ${u.is_admin ? '<a role="menuitem" href="#/admin"><span>🛡️</span><div><b>Administración</b></div></a>' : ''}
             <button type="button" role="menuitem" id="logout"><span>🚪</span><div><b>Cerrar sesión</b></div></button>
@@ -345,7 +352,7 @@ function renderNav() {
   // Barra inferior (celular): secciones + botón central para vender
   const tab = (s) => `<a class="tab-item" data-sec="${s.key}" href="${s.href}"><span class="ti-icon">${s.icon}</span><span>${s.label}</span></a>`;
   document.getElementById('tabbar').innerHTML = `
-    ${tab(navSec(''))}${tab(navSec('decks'))}
+    ${tab(navSec(''))}${tab(navSec('competitivo'))}
     <div class="menu up tab-sell">
       <button type="button" class="sell-fab" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Vender"><span>＋</span></button>
       <div class="menu-pop" role="menu">
@@ -355,7 +362,7 @@ function renderNav() {
         <a role="menuitem" href="#/busco/nueva"><span>📝</span><div><b>Publicar una carta que busco</b></div></a>
       </div>
     </div>
-    ${tab(navSec('competitivo'))}${tab(navSec('torneos'))}`;
+    ${tab(navSec('decks'))}${tab(navSec('torneos'))}`;
 
   document.querySelectorAll('[data-game]').forEach(b => b.addEventListener('click', () => { closeMenus(); setGame(b.dataset.game); }));
   document.getElementById('bellBtn')?.addEventListener('click', openNotifications);
@@ -389,9 +396,10 @@ async function openNotifications() {
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const h = location.hash.slice(2), first = h.split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor', 'accesorios', 'busco'].includes(first) ? ''
+  const sec = ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) || h.startsWith('yugioh/sets') ? ''
     : ['torneo', 'torneos', 'partidas', 'ranking', 'liga'].includes(first) || /^competitivo\/(proximos|yugioh\/eventos)/.test(h) ? 'torneos'
-    : ['yugioh', 'coleccion', 'herramientas'].includes(first) ? 'competitivo' : first;
+    : ['decks', 'herramientas'].includes(first) || /^yugioh\/(decks|cartas|carta)/.test(h) ? 'decks'
+    : ['yugioh', 'competitivo'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -2275,6 +2283,7 @@ async function viewDecks() {
   if (!requireLogin()) return;
   const { decks } = await api('/api/decks');
   $app.innerHTML = `
+    ${sectionBar('decks', 'misdecks', curGame())}
     <div class="page-head">
       <div><h1>🃏 Mis decks</h1><p class="muted">Arma tus decks de Pokémon y Yu-Gi-Oh!, guárdalos y compártelos si quieres.</p></div>
       <div class="t-actions"><a class="btn" href="#/decks/comunidad">🌐 Decks de la comunidad</a><a class="btn primary" href="#/decks/nuevo">+ Nuevo deck</a></div>
@@ -3007,40 +3016,43 @@ async function loadMeta() {
   return metaCache;
 }
 
-// Yu-Gi-Oh!: todas las secciones en una sola barra, en el orden en que las usa un jugador competitivo:
-// 1) leer el meta, 2) preparar su deck y su side, 3) ir a jugar y registrar resultados, 4) colección y lanzamientos
-const YGO_NAV = [
-  ['meta', 'Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
-    ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos']]],
-  ['deck', 'Preparar el deck', [['misdecks', 'Mis decks', '#/yugioh/decks'], ['db', 'Cartas y banlist', '#/yugioh/cartas']
-    // , ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh']
-  ]],
-  // El calendario de eventos, los torneos de la app, las partidas y el ranking viven en Torneos
-  ['coleccion', 'Colección', [['coleccion', 'Mi colección', '#/coleccion'], ['sets', 'Sets', '#/yugioh/sets']]],
-];
-// Pestañas viejas → pestaña nueva
-const YGO_ALIAS = { meta: 'tier', carta: 'db' };
-function compNav(active, game) {
-  game = game || curGame();
-  localStorage.setItem('compGame', game);
-  document.body.classList.toggle('ygo-theme', game === 'yugioh');
-  setTimeout(syncGameChip, 0);   // el juego se cambia desde el encabezado
-  if (game === 'yugioh') {
-    const key = YGO_ALIAS[active] ?? active;
-    // En pantallas angostas la barra se desliza: deja visible la sección actual
-    setTimeout(() => document.querySelector('.ygo-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
-    return `<div class="comp-top ygo-one">
-      <nav class="comp-nav ygo-nav" aria-label="Yu-Gi-Oh!">${YGO_NAV.map(([, g, subs], i) => `${i ? '<span class="ygo-sep" aria-hidden="true"></span>' : ''}${subs.map(([k, t, h]) =>
-        `<a class="${k === key ? 'active' : ''}" href="${h}" title="${g}: ${t}"${k === key ? ' aria-current="page"' : ''}>${t}</a>`).join('')}`).join('')}</nav></div>`;
-  }
-  // Pokémon: orden de un jugador competitivo
-  active = { oficiales: 'resultados', online: 'resultados' }[active] || active;
-  const tabs = [['meta', '#/competitivo', '📊 Metajuego'], ['resultados', '#/competitivo/oficiales', '🏟️ Resultados'],
-       ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Matchups y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas']];
-  return `<div class="comp-top">
-    <nav class="comp-nav" aria-label="Competitivo">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}">${t}</a>`).join('')}</nav>
-  </div>`;
+// Barras de cada sección. Las secciones siguen lo que hace un jugador que compite y colecciona:
+//   Mercado (comprar, vender y su colección) · Meta (qué se juega) · Decks (armar el suyo) · Torneos (ir a jugar)
+// '|' separa grupos dentro de la barra.
+const SECTION_TABS = {
+  mercado: () => [['cartas', 'Cartas', '#/'], ['accesorios', 'Accesorios', '#/accesorios'], ['busco', 'Se busca', '#/busco'], '|',
+    ['coleccion', 'Mi colección', '#/coleccion'], ['sets', 'Calendario de sets', '#/yugioh/sets']],
+  meta: g => g === 'yugioh'
+    ? [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos']]
+    : [['meta', 'Tier list', '#/competitivo'], ['resultados', 'Resultados', '#/competitivo/oficiales'], ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos'],
+       ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=pokemon']],
+  decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks'],
+    ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas']] : []), '|', ['probabilidad', 'Probabilidades', '#/herramientas']],
+};
+const SECTION_OF = { cartas: 'mercado', accesorios: 'mercado', busco: 'mercado', coleccion: 'mercado', sets: 'mercado',
+  misdecks: 'decks', db: 'decks', carta: 'decks', probabilidad: 'decks', comunidad: 'decks' };
+const TAB_ALIAS = { oficiales: 'resultados', online: 'resultados', carta: 'db', comunidad: 'misdecks' };
+const decksHref = (g = curGame()) => g === 'yugioh' ? '#/yugioh/decks' : '#/decks';
+function sectionBar(sec, active, game) {
+  const key = TAB_ALIAS[active] ?? active;
+  // En pantallas angostas la barra se desliza: deja visible la pestaña actual
+  setTimeout(() => document.querySelector('.sec-nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }), 0);
+  const items = SECTION_TABS[sec](game).map(t => t === '|' ? '<span class="ygo-sep" aria-hidden="true"></span>'
+    : `<a class="${t[0] === key ? 'active' : ''}" href="${t[2]}"${t[0] === key ? ' aria-current="page"' : ''}>${t[1]}</a>`).join('');
+  return `<div class="comp-top ygo-one"><nav class="comp-nav ygo-nav sec-nav" aria-label="${{ mercado: 'Mercado', meta: 'Meta', decks: 'Decks' }[sec]}">${items}</nav></div>`;
 }
+// compNav(pestaña, juego): pinta la barra de la sección a la que pertenece la pestaña
+function compNav(active, game) {
+  const sec = SECTION_OF[active] || 'meta';
+  // La calculadora de probabilidades sirve para los dos juegos: no cambia el juego elegido
+  game = active === 'probabilidad' ? curGame() : game || curGame();
+  // Meta y Decks dependen del juego elegido; Mi colección y los sets son de Yu-Gi-Oh! sin cambiar el juego elegido
+  if (sec !== 'mercado') localStorage.setItem('compGame', game);
+  document.body.classList.toggle('ygo-theme', game === 'yugioh');
+  setTimeout(syncGameChip, 0);
+  return sectionBar(sec, active, game);
+}
+const mercadoNav = active => sectionBar('mercado', active, curGame());
 
 // Apartado Torneos (Pokémon y Yu-Gi-Oh!): torneos organizados en la app, registro de partidas y ranking Elo
 function torneosNav(active, game) {
@@ -3055,13 +3067,6 @@ function torneosNav(active, game) {
     ['partidas', '#/partidas', '📝 Mis partidas'], ['ranking', `#/ranking?juego=${game}`, '🏅 Ranking']];
   return `<div class="comp-top torneos-top">
     <nav class="comp-nav" aria-label="Torneos">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
-  </div>`;
-}
-
-function mercadoNav(active) {
-  const tabs = [['cartas', '#/', '🃏 Cartas'], ['accesorios', '#/accesorios', '🎒 Accesorios'], ['busco', '#/busco', '🔎 Se busca']];
-  return `<div class="comp-top mercado-top">
-    <nav class="comp-nav" aria-label="Mercado">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
   </div>`;
 }
 
