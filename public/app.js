@@ -260,6 +260,7 @@ const SECTIONS_NAV = [
   { key: 'accesorios', href: '#/accesorios', icon: '🎒', label: 'Accesorios' },
   { key: 'decks', href: '#/decks', icon: '📚', label: 'Decks' },
   { key: 'competitivo', href: '#/competitivo', icon: '🏆', label: 'Competitivo' },
+  { key: 'torneos', href: '#/torneos', icon: '⚔️', label: 'Torneos' },   // torneos, partidas y ranking de Pokémon y Yu-Gi-Oh!
   { key: 'busco', href: '#/busco', icon: '🔎', label: 'Busco' },   // en celular va en el botón ＋ (la barra inferior tiene 4 lugares)
 ];
 const initials = (u) => {
@@ -276,6 +277,7 @@ const sellMenu = (cls = '') => `
     </div>
   </div>`;
 
+const navSec = key => SECTIONS_NAV.find(s => s.key === key);
 function renderNav() {
   const u = currentUser;
   const compHref = localStorage.getItem('compGame') === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
@@ -313,17 +315,18 @@ function renderNav() {
   // Barra inferior (celular): secciones + botón central para vender
   const tab = (s) => `<a class="tab-item" data-sec="${s.key}" href="${s.href}"><span class="ti-icon">${s.icon}</span><span>${s.label}</span></a>`;
   document.getElementById('tabbar').innerHTML = `
-    ${tab(SECTIONS_NAV[0])}${tab(SECTIONS_NAV[1])}
+    ${tab(navSec(''))}${tab(navSec('decks'))}
     <div class="menu up tab-sell">
       <button type="button" class="sell-fab" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Vender"><span>＋</span></button>
       <div class="menu-pop" role="menu">
         <a role="menuitem" href="#/vender"><span>🃏</span><div><b>Vender una carta</b></div></a>
         <a role="menuitem" href="#/vender-accesorio"><span>🎒</span><div><b>Vender un accesorio</b></div></a>
+        <a role="menuitem" href="#/accesorios"><span>🛒</span><div><b>Ver accesorios</b></div></a>
         <a role="menuitem" href="#/busco"><span>🔎</span><div><b>Cartas que buscan</b></div></a>
         <a role="menuitem" href="#/busco/nueva"><span>📝</span><div><b>Publicar una carta que busco</b></div></a>
       </div>
     </div>
-    ${tab(SECTIONS_NAV[2])}${tab(SECTIONS_NAV[3])}`;
+    ${tab(navSec('competitivo'))}${tab(navSec('torneos'))}`;
 
   document.getElementById('bellBtn')?.addEventListener('click', openNotifications);
   refreshBell(true);
@@ -356,7 +359,7 @@ async function openNotifications() {
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const first = location.hash.slice(2).split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'liga', 'yugioh', 'ranking'].includes(first) ? 'competitivo' : first;
+  const sec = ['carta', 'vendedor'].includes(first) ? '' : ['torneo', 'torneos', 'partidas', 'ranking'].includes(first) ? 'torneos' : ['liga', 'yugioh'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -1627,8 +1630,7 @@ async function viewTournaments() {
   const o = me?.overall;
 
   $app.innerHTML = `
-    ${compNav('locales')}
-    ${torneoTabs('locales')}
+    ${torneosNav('torneos')}
     <div class="t-hero">
       ${emblemSVG()}
       <div>
@@ -1734,7 +1736,7 @@ function bindTournamentFields(f) {
 function viewTournamentForm() {
   if (!requireLogin()) return;
   $app.innerHTML = `
-    ${compNav('locales')}
+    ${torneosNav('torneos')}
     <p><a href="#/torneos">← Torneos</a></p>
     <div class="panel form-wide">
       <h1>Organizar torneo</h1>
@@ -1796,7 +1798,7 @@ async function viewTournament(id) {
       </div>`;
 
   $app.innerHTML = `
-    ${compNav('locales')}
+    ${torneosNav('torneos')}
     <p><a href="#/torneos">← Torneos</a></p>
     <div class="t-hero">
       ${emblemSVG()}
@@ -2979,12 +2981,12 @@ const YGO_NAV = [
   ['deck', 'Preparar el deck', [['misdecks', 'Decks', '#/yugioh/decks'], ['db', 'Lista de cartas', '#/yugioh/cartas']
     // , ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh']
   ]],
-  ['jugar', 'Jugar', [['eventos', 'Eventos', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos', '#/torneos'],
-    ['partidas', 'Partidas', '#/partidas'], ['ranking', 'Ranking', '#/ranking?juego=yugioh']]],
+  // Torneos de la app, partidas y ranking viven en su propio apartado (Torneos), para los dos juegos
+  ['jugar', 'Jugar', [['eventos', 'Eventos', '#/competitivo/yugioh/eventos']]],
   ['coleccion', 'Colección', [['coleccion', 'Colección', '#/coleccion'], ['sets', 'Sets', '#/yugioh/sets']]],
 ];
 // Pestañas viejas → pestaña nueva
-const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: 'db' };
+const YGO_ALIAS = { meta: 'tier', proximos: 'eventos', carta: 'db' };
 function compNav(active, game) {
   game = game || localStorage.getItem('compGame') || 'pokemon';
   localStorage.setItem('compGame', game);
@@ -3002,18 +3004,26 @@ function compNav(active, game) {
         `<a class="${k === key ? 'active' : ''}" href="${h}" title="${g}: ${t}"${k === key ? ' aria-current="page"' : ''}>${t}</a>`).join('')}`).join('')}</nav></div>`;
   }
   // Pokémon: orden de un jugador competitivo
-  active = { oficiales: 'resultados', online: 'resultados', proximos: 'torneos', locales: 'torneos' }[active] || active;
+  active = { oficiales: 'resultados', online: 'resultados', torneos: 'proximos' }[active] || active;
   const tabs = [['meta', '#/competitivo', '📊 Metajuego'], ['resultados', '#/competitivo/oficiales', '🏟️ Resultados'],
        ['enfrentamientos', '#/competitivo/enfrentamientos', '⚔️ Enfrentamientos y techs'], ['cartas', '#/competitivo/cartas?juego=pokemon', '🃏 Cartas más usadas'],
-       ['torneos', '#/competitivo/proximos', '📅 Torneos'], ['liga', '#/liga', '🏴‍☠️ Liga El Lobby'], ['ranking', '#/ranking?juego=pokemon', '🏅 Ranking'], ['partidas', '#/partidas', '📝 Mis partidas']];
+       ['proximos', '#/competitivo/proximos', '📅 Próximos oficiales'], ['liga', '#/liga', '🏴‍☠️ Liga El Lobby']];
   return `<div class="comp-top">${sw}
     <nav class="comp-nav" aria-label="Competitivo">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}">${t}</a>`).join('')}</nav>
   </div>`;
 }
 
+// Apartado Torneos (Pokémon y Yu-Gi-Oh!): torneos organizados en la app, registro de partidas y ranking Elo
+function torneosNav(active) {
+  const game = localStorage.getItem('compGame') === 'pokemon' ? 'pokemon' : 'yugioh';
+  const tabs = [['torneos', '#/torneos', '⚔️ Torneos'], ['partidas', '#/partidas', '📝 Mis partidas'], ['ranking', `#/ranking?juego=${game}`, '🏅 Ranking']];
+  return `<div class="comp-top torneos-top">
+    <nav class="comp-nav" aria-label="Torneos">${tabs.map(([k, h, t]) => `<a class="${active === k ? 'active' : ''}" href="${h}"${active === k ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>
+  </div>`;
+}
+
 // Sub-pestañas dentro de una sección (p. ej. Resultados: Oficiales / Online)
 const subTabs = (items, active) => `<nav class="sub-tabs" aria-label="Ver">${items.map(([k, h, t]) => `<a class="${k === active ? 'active' : ''}" href="${h}" ${k === active ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
-const torneoTabs = active => subTabs([['proximos', '#/competitivo/proximos', '📅 Próximos oficiales'], ['locales', '#/torneos', '⚔️ Torneos en la app']], active);
 
 // Íconos de Pokémon de un deck (sprites de PokeAPI resueltos en el servidor)
 function deckIcons(deck, sprites = {}) {
@@ -3977,7 +3987,6 @@ async function viewUpcoming() {
 
   $app.innerHTML = `
     ${compNav('proximos', 'pokemon')}
-    ${torneoTabs('proximos')}
     <div class="page-head"><div>
       <h1>📅 Próximos torneos en México</h1>
       <p class="muted">League Challenges y League Cups oficiales de Play! Pokémon. Inscríbete en la página oficial o directamente en la tienda.</p></div></div>
@@ -4327,7 +4336,7 @@ async function viewMatches(params) {
     const w = g.filter(m => m.result === 'W').length; return g.length ? pctCell(winPct(w, g.length), g.length) : '<span class="muted">·</span>'; };
 
   $app.innerHTML = `
-    ${compNav('partidas')}
+    ${torneosNav('partidas')}
     <div class="page-head">
       <div><h1>📝 Mis partidas</h1><p class="muted">Registra tus partidas de Yu-Gi-Oh! y Pokémon (físicas o de Pokémon TCG Live) para ver tus estadísticas y mejorar.</p></div>
       <div class="t-actions"><a class="btn" href="#/partidas/nueva?tipo=fisica&juego=yugioh">＋ Partida de Yu-Gi-Oh!</a><a class="btn" href="#/partidas/nueva?tipo=fisica&juego=pokemon">＋ Partida física de Pokémon</a><a class="btn primary" href="#/partidas/nueva?tipo=online">📋 Importar log online</a></div>
@@ -4423,7 +4432,7 @@ async function viewMatchForm(params, id) {
   const back = id ? `#/partidas/${id}` : '#/partidas';
 
   $app.innerHTML = `
-    ${compNav('partidas')}
+    ${torneosNav('partidas')}
     <p><a href="${back}">← ${id ? 'Volver a la partida' : 'Mis partidas'}</a></p>
     <div class="page-head"><div><h1>${id ? 'Editar partida' : type === 'online' ? '📋 Importar partida online' : '🃏 Registrar partida física'}</h1>
       <p class="muted">${type === 'online' ? 'En Pokémon TCG Live, al terminar la partida abre el historial, copia todo el texto y pégalo aquí.' : 'Anota el resultado; con el tiempo verás tus enfrentamientos fuertes y débiles.'}</p></div></div>
@@ -4583,7 +4592,7 @@ async function viewMatch(id) {
   const res = m.result;
 
   $app.innerHTML = `
-    ${compNav('partidas')}
+    ${torneosNav('partidas')}
     <p><a href="#/partidas">← Mis partidas</a></p>
     <div class="match-hero panel">
       <div class="big-res ${res}">${RES_TXT[res]}${m.format === 'bo3' ? ` ${m.games.filter(g => g.result === 'W').length}-${m.games.filter(g => g.result === 'L').length}` : ''}</div>
@@ -4823,7 +4832,7 @@ function requireLogin() {
 
 // Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
 const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
-  compNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
+  compNav, torneosNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
   openLightbox: (...a) => openLightbox(...a) });
 
 // Crea un deck de Yu-Gi-Oh! a partir de códigos de carta ({ id, qty, section }) con los datos de YGOPRODeck

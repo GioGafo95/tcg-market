@@ -12,7 +12,7 @@ export async function viewRanking(c, params) {
   const seasons = [...new Set([String(new Date().getFullYear()), ...r.seasons])];
   const nav = patch => { const p = new URLSearchParams({ juego: game, temporada: season, ...patch }); ctx.go(`#/ranking?${p}`); };
   ctx.$app.innerHTML = `
-    ${ctx.compNav('ranking', game)}
+    ${ctx.torneosNav('ranking')}
     <div class="page-head"><div><h1>🏅 Ranking de jugadores · ${GAME[game]}</h1>
       <p class="muted">Rating Elo con los resultados de los torneos jugados en Macai (${r.tournaments} torneo${r.tournaments === 1 ? '' : 's'} ${season === 'all' ? 'en total' : `en ${season}`}). Aparecen quienes llevan 3 partidas o más.</p></div>
       <div class="t-actions">
