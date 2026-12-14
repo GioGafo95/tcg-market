@@ -2971,15 +2971,17 @@ async function loadMeta() {
   return metaCache;
 }
 
-// Yu-Gi-Oh!: todas las secciones en una sola barra, en 3 grupos (Meta · Cartas y decks · Jugar) separados por un divisor
+// Yu-Gi-Oh!: todas las secciones en una sola barra, en el orden en que las usa un jugador competitivo:
+// 1) leer el meta, 2) preparar su deck y su side, 3) ir a jugar y registrar resultados, 4) colección y lanzamientos
 const YGO_NAV = [
   ['meta', 'Meta', [['tier', 'Tier list', '#/competitivo/yugioh'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos'],
     ['enfrentamientos', 'Matchups', '#/competitivo/yugioh/enfrentamientos']]],
-  ['cartas', 'Cartas y decks', [['db', 'Lista de cartas', '#/yugioh/cartas'], ['sets', 'Sets', '#/yugioh/sets'], ['coleccion', 'Colección', '#/coleccion'],
-    // ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh'],
-    ['misdecks', 'Decks', '#/yugioh/decks']]],
+  ['deck', 'Preparar el deck', [['misdecks', 'Decks', '#/yugioh/decks'], ['db', 'Lista de cartas', '#/yugioh/cartas']
+    // , ['comunidad', 'De la comunidad', '#/decks/comunidad?juego=yugioh']
+  ]],
   ['jugar', 'Jugar', [['eventos', 'Eventos', '#/competitivo/yugioh/eventos'], ['torneos', 'Torneos', '#/torneos'],
-    ['ranking', 'Ranking', '#/ranking?juego=yugioh'], ['partidas', 'Partidas', '#/partidas']]],
+    ['partidas', 'Partidas', '#/partidas'], ['ranking', 'Ranking', '#/ranking?juego=yugioh']]],
+  ['coleccion', 'Colección', [['coleccion', 'Colección', '#/coleccion'], ['sets', 'Sets', '#/yugioh/sets']]],
 ];
 // Pestañas viejas → pestaña nueva
 const YGO_ALIAS = { meta: 'tier', locales: 'torneos', proximos: 'eventos', carta: 'db' };
