@@ -3787,15 +3787,22 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 // Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
 // Cartas de Yu-Gi-Oh! en las listas: siempre la imagen grande (421 px), para que se vean nítidas en cualquier pantalla
 const ygoFull = img => (img || '').replace(/^\/img\/ygo\/small\//, '/img/ygo/full/');
+// Carta de Yu-Gi-Oh! en una cuadrícula: la grande (813 px) reducida a ~90 px se ve granulada en pantallas normales,
+// así que el navegador elige la miniatura (168 px) cuando le basta y la grande solo en pantallas de alta densidad.
+const ygoSrcset = (img, sizes = '(max-width: 700px) 80px, 120px') => {
+  const m = /^\/img\/ygo\/(?:small|full)\/(\d{1,10})\.jpg$/.exec(img || '');
+  return m ? `src="/img/ygo/small/${m[1]}.jpg" srcset="/img/ygo/small/${m[1]}.jpg 168w, /img/ygo/full/${m[1]}.jpg 813w" sizes="${sizes}"` : `src="${esc(img)}"`;
+};
 // Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
 // Imagen de carta que falló por un error pasajero del servidor: se reintenta 2 veces; si sigue, queda el reverso
 // Las miniaturas de Yu-Gi-Oh! (168 px) se ven borrosas cuando la carta se muestra a buen tamaño o en pantallas de alta
 // densidad: la pequeña carga primero (vista previa rápida) y, si hace falta, se cambia por la imagen grande ya decodificada.
 document.addEventListener('load', ev => {
   const im = ev.target;
-  if (!(im instanceof HTMLImageElement) || im.dataset.hq) return;
+  if (!(im instanceof HTMLImageElement) || im.dataset.hq || im.srcset) return;
   const m = /\/img\/ygo\/small\/(\d{1,10})\.jpg/.exec(im.currentSrc || im.src);
-  if (!m || im.clientWidth * (window.devicePixelRatio || 1) < 90) return;
+  // La miniatura mide 168 px: solo se cambia cuando se mostraría bastante más grande que eso
+  if (!m || im.clientWidth * (window.devicePixelRatio || 1) < 190) return;
   im.dataset.hq = '1';
   const hi = new Image();
   hi.src = `/img/ygo/full/${m[1]}.jpg`;
@@ -3831,7 +3838,7 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
         const y = id ? ` data-ygo="${esc(id)}" data-ygo-link title="${n}× ${esc(name)}"` : ` title="${n}× ${esc(name)}"`;
         const ban = inf && inf.l < 3 ? banBadge(inf.l, true) : '';
         return img
-          ? `<figure class="ev-cardimg"${y}><img src="${esc(ygo ? ygoFull(img) : img)}" alt="${esc(name)}" loading="lazy" decoding="async">${ban}<b>${n}</b></figure>`
+          ? `<figure class="ev-cardimg"${y}><img ${ygo ? ygoSrcset(img) : `src="${esc(img)}"`} alt="${esc(name)}" loading="lazy" decoding="async">${ban}<b>${n}</b></figure>`
           : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span>${ban}<b>${n}</b></figure>`; }).join('')}</div></div>`;
   }).join('')}</div>`;
 }

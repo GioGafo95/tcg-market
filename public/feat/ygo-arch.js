@@ -47,6 +47,9 @@ const RANK_VISIBLE = 10;
 // Gráfica de uso semanal en la ladder: apagada por ahora (para probar la página sin ella); true la vuelve a mostrar
 const SHOW_WEEKLY = false;
 
+// La grande (813 px) reducida a una miniatura se ve granulada; el navegador elige según la densidad de la pantalla
+const ygoSrc = v => { const m = /\/img\/ygo\/(?:small|full)\/(\d{1,10})\.jpg$/.exec(String(v || ''));
+  return m ? `src="/img/ygo/small/${m[1]}.jpg" srcset="/img/ygo/small/${m[1]}.jpg 168w, /img/ygo/full/${m[1]}.jpg 813w" sizes="(max-width: 700px) 30vw, 110px"` : `src="${e(String(v || ''))}"`; };
 export async function viewTierList(c, params = new URLSearchParams()) {
   ctx = c;
   const { list, images: img, updated_at, weeks = [], ladder_at, events_lists } = await ctx.api('/api/meta/yugioh/archetypes');
@@ -217,7 +220,7 @@ export async function viewArchetype(c, name) {
       </div>
       <div class="sug-list">${[['main', 'Main Deck'], ['extra', 'Extra Deck'], ['side', 'Side Deck']].map(([k, t]) => sug[k].length ? `<div><h3>${t} <small>${sug[k].reduce((n, x) => n + x.qty, 0)}</small></h3>
         <div class="vdeck">${sug[k].map(x => `<button type="button" class="vcard k-${e(x.kind || '')}" data-ygo="${e(x.id)}" title="${e(x.name)}">
-          ${img[x.id] ? `<img src="${e(String(img[x.id]).replace(/^\/img\/ygo\/small\//, '/img/ygo/full/'))}" alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
+          ${img[x.id] ? `<img ${ygoSrc(img[x.id])} alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
           <span class="vc-qty">×${x.qty}</span>${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</button>`).join('')}</div></div>` : '').join('')}</div>
     </section>` : ''}
     ${CSECS.length ? `<section class="panel" id="archCards"><div class="panel-title"><h2>🃏 Cartas que juega</h2><span class="card-meta">En ${a.cards.lists} listas de torneo recientes · % de listas y copias más jugadas</span></div>
