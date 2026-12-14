@@ -16,6 +16,7 @@ import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
+import { parseDuelingbook, toLogText, gamesFor } from './public/ygo-log.js';
 import { createYgo } from './ygo-routes.js';
 import { createUserData } from './user-routes.js';
 import { computeElo } from './ranking.js';
@@ -1611,24 +1612,36 @@ app.get('/api/meta/cards', async (req, res) => {
 
 const RESULTS = ['W', 'L', 'T'];
 function validateMatchLog(body) {
-  // Juego: el log online es de Pokémon TCG Live; las físicas pueden ser de Pokémon o Yu-Gi-Oh!
-  const game = body.game === 'yugioh' && body.source !== 'online' ? 'yugioh' : 'pokemon';
+  // Juego y plataforma: Pokémon (TCG Live o física) y Yu-Gi-Oh! (Duelingbook, YGO Omega o física)
+  const game = body.game === 'yugioh' ? 'yugioh' : 'pokemon';
   const source = body.source === 'online' ? 'online' : 'physical';
+  const platform = source === 'physical' ? 'physical' : game === 'pokemon' ? 'ptcgl' : body.platform === 'duelingbook' ? 'duelingbook' : 'omega';
   const date = str(body.played_at, 10);
   const played_at = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : new Date().toISOString().slice(0, 10);
   const prizes = v => (v !== null && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 6 ? Number(v) : null);
   const games = (Array.isArray(body.games) ? body.games : []).slice(0, 3)
     .map(g => ({ result: RESULTS.includes(g?.result) && !(game === 'yugioh' && g.result === 'T') ? g.result : null, first: g?.first === true ? true : g?.first === false ? false : null,
-                 ...(game === 'pokemon' ? { prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) } : { handtraps: Number.isInteger(Number(g?.handtraps)) && g?.handtraps !== '' && g?.handtraps != null ? Math.max(0, Math.min(10, Number(g.handtraps))) : null }) }))
+                 ...(game === 'pokemon' ? { prizes_me: prizes(g?.prizes_me), prizes_opp: prizes(g?.prizes_opp) } : { handtraps: Number.isInteger(Number(g?.handtraps)) && g?.handtraps !== '' && g?.handtraps != null ? Math.max(0, Math.min(10, Number(g.handtraps))) : null,
+                    turns: Number.isInteger(Number(g?.turns)) && Number(g?.turns) > 0 ? Math.min(99, Number(g.turns)) : null }) }))
     .filter(g => g.result);
   const m = {
-    source, played_at, format: body.format === 'bo3' ? 'bo3' : 'bo1',
+    source, platform, played_at, format: body.format === 'bo3' ? 'bo3' : 'bo1',
     event: str(body.event, 80), my_deck: str(body.my_deck, 60), opp_deck: str(body.opp_deck, 60), opp_name: str(body.opp_name, 40),
     notes: str(body.notes, 2000), games, game, side_notes: game === 'yugioh' ? str(body.side_notes, 1000) : '',
   };
   // Partida online: se lee el log en el servidor (perspectiva: el jugador elegido o el dueño de la mano inicial)
   const log = typeof body.log === 'string' ? body.log.slice(0, 200000) : '';
-  if (source === 'online' && log) {
+  if (platform === 'duelingbook' && log) {
+    // Duelingbook: el resultado de cada duelo sale del log (quién eligió ir primero, quién se rindió o llegó a 0 LP)
+    const text = toLogText(log).slice(0, 200000);
+    const st = parseDuelingbook(text);
+    const me = st.players.includes(body.me_name) ? body.me_name : st.players[0];
+    const gs = st.players.length === 2 ? gamesFor(st, me) : [];
+    if (!gs.length) throw new HttpError(400, 'No se reconoció el log. Ábrelo en Duelingbook (cambia "replay" por "log" en el enlace), cópialo completo y pégalo aquí.');
+    Object.assign(m, { me_name: me, opp_name: m.opp_name || st.players.find(p => p !== me), games: gs.slice(0, 3), format: gs.length > 1 ? 'bo3' : 'bo1',
+      turns: gs.reduce((a, g) => a + (g.turns || 0), 0), log: text });
+  }
+  if (platform === 'ptcgl' && log) {
     const st = parseLog(log);
     if (st.players.length < 2 || !st.turns.length) throw new HttpError(400, 'No se reconoció el log. Cópialo completo desde Pokémon TCG Live (historial de la partida).');
     const me = st.players.includes(body.me_name) ? body.me_name : st.me;

@@ -3,6 +3,7 @@ import { sceneSVG, emblemSVG } from './scene.js';
 import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards, sortPokemonDeck, TRAINER_TYPES, TRAINER_LABEL, limitlessCardImage,
   sortYgoDeck, YGO_FRAMES, YGO_FRAME_LABEL, parseYdk, parseYdke, looksLikeYdk, deckToYdk, deckToYdke, ygoPasscode } from './deck-rules.js';
 import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
+import { parseDuelingbook, cardsOf, guessYgoDeck, gamesFor } from './ygo-log.js';
 import { mountCardBackground } from './bg-cards.js';
 import { installIconReplacer, iconSVG } from './icons.js';
 import { startRoundTimer, applyTimer, clockHTML, alertsEnabled, enableAlerts, disableAlerts } from './round-timer.js';
@@ -285,6 +286,8 @@ function setGame(g) {
   else if (/^#\/(decks$|decks\?|yugioh\/(decks|cartas|carta))/.test(h)) to = decksHref(g);
   else if (/^#\/(competitivo|yugioh\/(deck|sets))/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   else if (h.startsWith('#/ranking')) to = `#/ranking?juego=${g}`;
+  else if (/^#\/partidas\/nueva/.test(h)) to = `#/partidas/nueva?tipo=fisica&juego=${g}`;
+  else if (/^#\/partidas/.test(h)) to = '#/partidas';
   renderNav();
   if (to && to !== h) go(to);
   else if (/^#\/(torneos|partidas)/.test(h)) router();   // la barra de Torneos depende del juego
@@ -3072,7 +3075,7 @@ function torneosNav(active, game) {
   if (game) localStorage.setItem('compGame', game);
   game = curGame();
   // Las páginas de un solo juego (calendario y ranking) llevan su estilo; las de los dos juegos, el general
-  document.body.classList.toggle('ygo-theme', game === 'yugioh' && ['proximos', 'ranking'].includes(active));
+  document.body.classList.toggle('ygo-theme', game === 'yugioh' && ['proximos', 'ranking', 'partidas'].includes(active));
   setTimeout(syncGameChip, 0);
   const tabs = [['torneos', 'Torneos en la app', '#/torneos', '⚔️', 'Organiza o inscríbete'],
     ['proximos', 'Calendario', game === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos', '📅', 'Torneos oficiales cerca de ti'],
@@ -4362,21 +4365,43 @@ function matchStats(list) {
 const wlt = r => `${r.w}-${r.l}${r.t ? '-' + r.t : ''}`;
 const pctCell = (p, n) => (p == null ? '—' : `<span class="wr ${p >= 55 ? 'good' : p <= 45 ? 'bad' : ''}">${p}%</span>${n != null ? `<small> (${n})</small>` : ''}`);
 
+// Plataformas de cada juego: dónde se jugó la partida y cómo se registra
+const PLATS = {
+  pokemon: [
+    { k: 'ptcgl', t: 'Pokémon TCG Live', short: 'TCG Live', ico: '🌐', href: '#/partidas/nueva?juego=pokemon&tipo=online',
+      cta: 'Importar log', d: 'Pega el historial de la partida: carrera de premios, mulligans y puntos a revisar turno por turno.' },
+    { k: 'physical', t: 'Partida física', short: 'Físicas', ico: '🃏', href: '#/partidas/nueva?juego=pokemon&tipo=fisica',
+      cta: 'Registrar', d: 'Tu liga, un Challenge o un Regional: Bo1 o Bo3, quién fue primero y premios tomados.' }],
+  yugioh: [
+    { k: 'duelingbook', t: 'Duelingbook', short: 'Duelingbook', ico: '📋', href: '#/partidas/nueva?juego=yugioh&tipo=online&plataforma=duelingbook',
+      cta: 'Importar log', d: 'Pega el log del duelo: leemos cada juego, quién fue primero, las cartas del rival y tus hand traps.' },
+    { k: 'omega', t: 'YGO Omega', short: 'Omega', ico: '⚡', href: '#/partidas/nueva?juego=yugioh&tipo=online&plataforma=omega',
+      cta: 'Registrar', d: 'Anota en segundos tu duelo de la ladder y compáralo con el win rate esperado de tu deck.' },
+    { k: 'physical', t: 'Partida física', short: 'Físicas', ico: '🃏', href: '#/partidas/nueva?juego=yugioh&tipo=fisica',
+      cta: 'Registrar', d: 'Locales y torneos: Bo3 con side deck, hand traps que abriste y notas de cada juego.' }],
+};
+const platOf = m => m.platform || (m.source === 'online' ? ((m.game || 'pokemon') === 'yugioh' ? 'omega' : 'ptcgl') : 'physical');
+const platInfo = m => PLATS[m.game === 'yugioh' ? 'yugioh' : 'pokemon'].find(p => p.k === platOf(m)) || PLATS.pokemon[1];
+
 async function viewMatches(params) {
   if (!requireLogin()) return;
-  const { matches: all } = await api('/api/my-matches');
-  const src = ['online', 'physical'].includes(params.get('tipo')) ? params.get('tipo') : '';
+  const qGame = params.get('juego');
+  if (['pokemon', 'yugioh'].includes(qGame)) localStorage.setItem('compGame', qGame);
+  const game = curGame(), ygo = game === 'yugioh', GAME = ygo ? 'Yu-Gi-Oh!' : 'Pokémon';
+  const plats = PLATS[game];
+  const { matches: everything } = await api('/api/my-matches');
+  const all = everything.filter(m => (m.game || 'pokemon') === game);
+  const other = everything.length - all.length;
+  const plat = plats.some(p => p.k === params.get('plataforma')) ? params.get('plataforma') : '';
   const myDeck = params.get('deck') || '';
-  const gameF = ['pokemon', 'yugioh'].includes(params.get('juego')) ? params.get('juego') : '';
-  const list = all.filter(m => (!src || m.source === src) && (!myDeck || m.my_deck === myDeck) && (!gameF || (m.game || 'pokemon') === gameF));
+  const list = all.filter(m => (!plat || platOf(m) === plat) && (!myDeck || m.my_deck === myDeck));
   // Yu-Gi-Oh!: comparar mi % yendo primero y segundo con lo esperado para mi deck en la ladder de Omega
-  const ygoList = list.filter(m => m.game === 'yugioh');
   let omegaCmp = '';
-  if (ygoList.length >= 3) {
+  if (ygo && list.length >= 3) {
     const ladder = (await loadYgo().catch(() => null))?.omega_ladder?.decks || [];
-    const top = Object.entries(ygoList.reduce((o, m) => ((o[m.my_deck] = (o[m.my_deck] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
+    const top = Object.entries(list.reduce((o, m) => ((o[m.my_deck] = (o[m.my_deck] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
     const od = ladder.find(d => d.name.toLowerCase() === String(top || '').toLowerCase());
-    const mine = ygoList.filter(m => m.my_deck === top);
+    const mine = list.filter(m => m.my_deck === top);
     const rate = f => { const g = mine.filter(m => m.went_first === f); return g.length ? [Math.round(g.filter(m => m.result === 'W').length / g.length * 100), g.length] : null; };
     const [r1, r2] = [rate(true), rate(false)];
     if (od && (r1 || r2)) omegaCmp = `<section class="panel"><div class="panel-title"><h2>📊 Tú contra la ladder: ${esc(od.name)}</h2><span class="card-meta">Win rate esperado en YGO Omega para tu deck más jugado</span></div>
@@ -4393,26 +4418,34 @@ async function viewMatches(params) {
   const mine = s.byMine.slice(0, 5).map(r => r.k);
   const cell = (a, b) => { const g = list.filter(m => (m.my_deck || 'Sin registrar') === a && (m.opp_deck || 'Sin registrar') === b);
     const w = g.filter(m => m.result === 'W').length; return g.length ? pctCell(winPct(w, g.length), g.length) : '<span class="muted">·</span>'; };
+  const qs = o => { const q = new URLSearchParams(Object.entries({ plataforma: plat, deck: myDeck, ...o }).filter(([, v]) => v)); return `#/partidas${q.toString() ? '?' + q : ''}`; };
+  const count = k => all.filter(m => platOf(m) === k).length;
 
   $app.innerHTML = `
-    ${torneosNav('partidas')}
-    <div class="page-head">
-      <div><h1>📝 Mis partidas</h1><p class="muted">Registra tus partidas de Yu-Gi-Oh! y Pokémon (físicas o de Pokémon TCG Live) para ver tus estadísticas y mejorar.</p></div>
-      <div class="t-actions"><a class="btn" href="#/partidas/nueva?tipo=fisica&juego=yugioh">＋ Partida de Yu-Gi-Oh!</a><a class="btn" href="#/partidas/nueva?tipo=fisica&juego=pokemon">＋ Partida física de Pokémon</a><a class="btn primary" href="#/partidas/nueva?tipo=online">📋 Importar log online</a></div>
-    </div>
+    ${torneosNav('partidas', game)}
+    <header class="mp-head">
+      <div><span class="mp-kicker">${ygo ? 'Duelingbook · YGO Omega · Físicas' : 'Pokémon TCG Live · Físicas'}</span>
+        <h1>📝 Mis partidas de ${GAME}</h1>
+        <p class="muted">${all.length ? `${all.length} partida${all.length === 1 ? '' : 's'} registrada${all.length === 1 ? '' : 's'}. Mientras más anotes, mejor verás tus enfrentamientos fuertes y débiles.` : `Registra tus duelos ${ygo ? 'online o en tu local' : 'de TCG Live o de tu liga'} y descubre contra qué decks ganas, con qué turno te va mejor y qué mejorar.`}</p></div>
+      ${other ? `<button class="btn small" type="button" id="otherGame">Mis partidas de ${ygo ? 'Pokémon' : 'Yu-Gi-Oh!'} (${other}) →</button>` : ''}
+    </header>
+    <section class="mp-actions" aria-label="Registrar una partida">${plats.map(p => `
+      <a class="mp-act" href="${p.href}"><span class="mp-ico" aria-hidden="true">${p.ico}</span>
+        <span class="mp-txt"><b>${p.t}</b><small>${p.d}</small></span>
+        <span class="mp-cta">${p.cta} →</span></a>`).join('')}</section>
     ${all.length ? `
-    <form class="filters mini" id="mFilters">
-      <select name="juego"><option value="">Todos los juegos</option><option value="pokemon" ${gameF === 'pokemon' ? 'selected' : ''}>Pokémon</option><option value="yugioh" ${gameF === 'yugioh' ? 'selected' : ''}>Yu-Gi-Oh!</option></select>
-      <select name="tipo"><option value="">Todas las partidas</option><option value="online" ${src === 'online' ? 'selected' : ''}>Online (TCG Live)</option><option value="physical" ${src === 'physical' ? 'selected' : ''}>Físicas</option></select>
-      <select name="deck"><option value="">Todos mis decks</option>${myDecks.map(d => `<option ${d === myDeck ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
-    </form>
+    <div class="mp-filters">
+      <nav class="mp-chips" aria-label="Plataforma"><a class="${!plat ? 'active' : ''}" href="${qs({ plataforma: '' })}">Todas <small>${all.length}</small></a>
+        ${plats.map(p => `<a class="${plat === p.k ? 'active' : ''}" href="${qs({ plataforma: p.k })}">${p.ico} ${p.short} <small>${count(p.k)}</small></a>`).join('')}</nav>
+      ${myDecks.length > 1 ? `<select id="deckF" aria-label="Mi deck"><option value="">Todos mis decks</option>${myDecks.map(d => `<option ${d === myDeck ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>` : ''}
+    </div>
     <div class="stat-tiles">
-      <div class="stat-tile"><span>Récord</span><b>${s.w}-${s.l}-${s.t}</b><small>${s.n} partida(s)</small></div>
+      <div class="stat-tile"><span>Récord</span><b>${s.w}-${s.l}${s.t ? '-' + s.t : ''}</b><small>${s.n} partida(s)</small></div>
       <div class="stat-tile"><span>Win rate</span><b>${s.pct ?? '—'}${s.pct != null ? '%' : ''}</b><small>${recentForm(list)}</small></div>
       <div class="stat-tile"><span>Yendo primero</span><b>${s.first.pct ?? '—'}${s.first.pct != null ? '%' : ''}</b><small>${s.first.n} partida(s)</small></div>
       <div class="stat-tile"><span>Yendo segundo</span><b>${s.second.pct ?? '—'}${s.second.pct != null ? '%' : ''}</b><small>${s.second.n} partida(s)</small></div>
     </div>
-    ${coachTips(s)}
+    ${coachTips(s, ygo ? list : null)}
     ${omegaCmp}
     <div class="two-cols">
       <section class="panel"><h2 class="panel-h">Por mi deck</h2>
@@ -4433,19 +4466,26 @@ async function viewMatches(params) {
           <span class="res ${m.result}">${m.result === 'W' ? 'V' : m.result === 'L' ? 'D' : 'E'}</span>
           <span class="mr-main"><b>${esc(m.my_deck || 'Mi deck')}</b> <span class="muted">vs</span> <b>${esc(m.opp_deck || 'Deck rival')}</b>
             <small>${m.opp_name ? esc(m.opp_name) + ' · ' : ''}${m.event ? esc(m.event) + ' · ' : ''}${fmtShort(m.played_at)}</small></span>
-          <span class="mr-tags">${m.game === 'yugioh' ? '<span class="badge yugioh">Yu-Gi-Oh!</span>' : ''}${m.source === 'online' ? '<span class="badge cond">🌐 Online</span>' : '<span class="badge cond">🃏 Física</span>'}
+          <span class="mr-tags"><span class="badge cond">${platInfo(m).ico} ${platInfo(m).short}</span>
             ${m.went_first === true ? '<span class="badge cond">1.º</span>' : m.went_first === false ? '<span class="badge cond">2.º</span>' : ''}
             ${m.format === 'bo3' ? `<span class="badge cond">Bo3 ${m.games.filter(g => g.result === 'W').length}-${m.games.filter(g => g.result === 'L').length}</span>` : ''}</span>
         </a>`).join('') || '<div class="empty small">Sin partidas con este filtro.</div>'}</div>
     </section>` : `
-    <div class="empty">Aún no registras partidas.<br>
-      <a href="#/partidas/nueva?tipo=online">Importa el log de una partida de Pokémon TCG Live</a> o <a href="#/partidas/nueva?tipo=fisica">registra una partida física</a>.</div>`}`;
+    <section class="panel mp-empty">
+      <h2 class="panel-h">${ygo ? '¿Juegas en Duelingbook?' : '¿Juegas en Pokémon TCG Live?'} Así importas tu partida</h2>
+      <ol class="mp-steps">${(ygo ? [
+        ['Abre la repetición', 'Al terminar el duelo, Duelingbook te da un enlace como <code>duelingbook.com/replay?id=…</code>'],
+        ['Cambia “replay” por “log”', 'Queda <code>duelingbook.com/log?id=…</code> y verás el log de texto del duelo.'],
+        ['Copia y pega', 'Selecciona todo (Ctrl+A), cópialo y pégalo aquí. Nosotros leemos cada juego del match.']]
+      : [['Termina tu partida', 'En Pokémon TCG Live abre el historial de la partida.'],
+        ['Copia el registro', 'Usa el botón para copiar todo el texto del registro.'],
+        ['Pégalo aquí', 'Leemos turnos, premios y mulligans y te damos puntos a revisar.']])
+        .map(([t, d], i) => `<li><span class="step-num">${i + 1}</span><div><b>${t}</b><p>${d}</p></div></li>`).join('')}</ol>
+      <a class="btn primary" href="${plats[0].href}">${plats[0].ico} ${plats[0].cta} de ${plats[0].t}</a>
+    </section>`}`;
 
-  document.getElementById('mFilters')?.addEventListener('change', e => {
-    const f = formData(e.currentTarget);
-    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
-    go(`#/partidas${qs.toString() ? '?' + qs : ''}`);
-  });
+  document.getElementById('deckF')?.addEventListener('change', e => go(qs({ deck: e.target.value })));
+  document.getElementById('otherGame')?.addEventListener('click', () => setGame(ygo ? 'pokemon' : 'yugioh'));
 }
 
 function recentForm(list) {
@@ -4454,8 +4494,17 @@ function recentForm(list) {
 }
 
 // Consejos a partir de tus números
-function coachTips(s) {
+function coachTips(s, ygoList = null) {
   const tips = [];
+  if (ygoList) {
+    const gs = ygoList.flatMap(m => m.games || []).filter(g => g.handtraps != null);
+    const withHt = gs.filter(g => g.handtraps > 0), without = gs.filter(g => g.handtraps === 0);
+    if (withHt.length >= 3 && without.length >= 3) {
+      const a = winPct(withHt.filter(g => g.result === 'W').length, withHt.length), b = winPct(without.filter(g => g.result === 'W').length, without.length);
+      if (Math.abs(a - b) >= 15) tips.push(a > b ? `Cuando abres hand traps ganas el <b>${a}%</b> de los juegos; sin ellas, el <b>${b}%</b>. Considera subir su número en tu main o en el side para ir segundo.`
+        : `Ganas más sin hand traps en mano (${b}% vs ${a}%): tu deck depende de abrir sus piezas de combo, quizá te sobran.`);
+    }
+  }
   if (s.first.n >= 3 && s.second.n >= 3 && Math.abs((s.first.pct ?? 0) - (s.second.pct ?? 0)) >= 15) {
     const better = s.first.pct > s.second.pct ? 'primero' : 'segundo';
     tips.push(`Ganas bastante más yendo <b>${better}</b> (${s.first.pct}% vs ${s.second.pct}%). Si ganas la moneda, considera elegir ir ${better}.`);
@@ -4481,41 +4530,46 @@ async function viewMatchForm(params, id) {
   if (!requireLogin()) return;
   const existing = id ? (await api(`/api/my-matches/${id}`)).match : null;
   const type = existing ? (existing.source === 'online' ? 'online' : 'fisica') : params.get('tipo') === 'online' ? 'online' : 'fisica';
-  // Juego: el log online es de Pokémon; la física puede ser de Yu-Gi-Oh! (se recuerda el último usado)
-  let game = existing ? existing.game || 'pokemon' : type === 'online' ? 'pokemon' : params.get('juego') || localStorage.getItem('compGame') || 'pokemon';
+  // Juego: el de la partida, el de la liga o el elegido en el encabezado
+  let game = existing ? existing.game || 'pokemon' : params.get('juego') || curGame();
   if (game !== 'yugioh') game = 'pokemon';
+  // Plataforma: Pokémon TCG Live; en Yu-Gi-Oh! Duelingbook (log) u Omega (manual)
+  const plat = type === 'fisica' ? 'physical' : game === 'pokemon' ? 'ptcgl'
+    : (existing ? platOf(existing) : params.get('plataforma')) === 'duelingbook' ? 'duelingbook' : 'omega';
+  const isLog = plat === 'ptcgl' || plat === 'duelingbook', manual = !isLog;
   const [names, meta, ygoMeta] = await Promise.all([deckSuggestions(), game === 'pokemon' ? loadMeta().catch(() => null) : null, game === 'yugioh' ? loadYgo().catch(() => null) : null]);
   const archetypes = meta ? [...meta.official.decks, ...meta.online.decks] : [];
   const deckNames = game === 'yugioh' ? [...new Set([...(ygoMeta?.omega_ladder?.decks || []).map(d => d.name), ...(ygoMeta?.tournaments?.decks || []).map(d => d.name)])] : names;
-  const m = existing || { played_at: new Date().toISOString().slice(0, 10), format: game === 'yugioh' ? 'bo3' : 'bo1', games: [{}] };
+  const m = existing || { played_at: new Date().toISOString().slice(0, 10), format: game === 'yugioh' && plat === 'physical' ? 'bo3' : 'bo1', games: [{}],
+    event: plat === 'omega' ? 'Ladder de YGO Omega' : '' };
+  const PI = PLATS[game].find(p => p.k === plat);
   const back = id ? `#/partidas/${id}` : '#/partidas';
 
   $app.innerHTML = `
-    ${torneosNav('partidas')}
+    ${torneosNav('partidas', game)}
     <p><a href="${back}">← ${id ? 'Volver a la partida' : 'Mis partidas'}</a></p>
-    <div class="page-head"><div><h1>${id ? 'Editar partida' : type === 'online' ? '📋 Importar partida online' : '🃏 Registrar partida física'}</h1>
-      <p class="muted">${type === 'online' ? 'En Pokémon TCG Live, al terminar la partida abre el historial, copia todo el texto y pégalo aquí.' : 'Anota el resultado; con el tiempo verás tus enfrentamientos fuertes y débiles.'}</p></div></div>
+    <div class="page-head"><div><h1>${id ? 'Editar partida' : `${PI.ico} ${isLog ? 'Importar de' : 'Registrar'} ${plat === 'physical' ? `partida física de ${game === 'yugioh' ? 'Yu-Gi-Oh!' : 'Pokémon'}` : PI.t}`}</h1>
+      <p class="muted">${plat === 'ptcgl' ? 'En Pokémon TCG Live, al terminar la partida abre el historial, copia todo el texto y pégalo aquí.'
+        : plat === 'duelingbook' ? 'Abre el enlace de la repetición, cambia <code>replay</code> por <code>log</code> en la dirección (<code>duelingbook.com/log?id=…</code>), copia todo el texto y pégalo aquí. También sirve el JSON de la repetición.'
+        : plat === 'omega' ? 'YGO Omega no exporta el log del duelo: anota el resultado de cada juego y quién fue primero.' : 'Anota el resultado; con el tiempo verás tus enfrentamientos fuertes y débiles.'}</p></div></div>
     <datalist id="deckNames">${deckNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <form id="mf" class="sell-layout" novalidate>
       <div class="sell-main">
-        ${type === 'fisica' && !existing ? `<div class="game-switch match-game" role="tablist" aria-label="Juego">
-          <a role="tab" class="${game === 'pokemon' ? 'active pk' : ''}" href="#/partidas/nueva?tipo=fisica&juego=pokemon">Pokémon</a>
-          <a role="tab" class="${game === 'yugioh' ? 'active yg' : ''}" href="#/partidas/nueva?tipo=fisica&juego=yugioh">Yu-Gi-Oh!</a></div>` : ''}
-        ${type === 'online' ? `
+        ${isLog ? `
         <section class="panel step-card">
           <div class="step-title"><span class="step-num">1</span><div><h2>Pega el log</h2><p class="card-meta">Lo leemos en tu navegador para mostrarte la vista previa.</p></div></div>
-          <textarea name="log" id="logText" rows="9" class="mono" placeholder="Setup&#10;TuNombre chose heads for the opening coin flip.&#10;…">${esc(existing?.log || '')}</textarea>
+          <textarea name="log" id="logText" rows="9" class="mono" placeholder="${plat === 'duelingbook' ? '[0:21] TuNombre: Won Rock-Paper-Scissors&#10;[0:29] TuNombre: Chose to go first&#10;…' : 'Setup&#10;TuNombre chose heads for the opening coin flip.&#10;…'}">${esc(existing?.log || '')}</textarea>
           <div id="logPreview"></div>
         </section>` : ''}
         <section class="panel step-card">
-          <div class="step-title"><span class="step-num">${type === 'online' ? 2 : 1}</span><div><h2>Decks</h2><p class="card-meta">${type === 'online' ? 'Los adivinamos por los Pokémon que se jugaron; corrígelos si hace falta.' : 'Escribe o elige de la lista.'}</p></div></div>
+          <div class="step-title"><span class="step-num">${isLog ? 2 : 1}</span><div><h2>Decks</h2><p class="card-meta">${plat === 'ptcgl' ? 'Los adivinamos por los Pokémon que se jugaron; corrígelos si hace falta.' : plat === 'duelingbook' ? 'Los adivinamos por las cartas que se jugaron; corrígelos si hace falta.' : 'Escribe o elige de la lista.'}</p></div></div>
           <div class="row">
             <div class="field"><label>Mi deck</label><input name="my_deck" list="deckNames" maxlength="60" value="${esc(m.my_deck || '')}" placeholder="${game === 'yugioh' ? 'ej. Snake-Eye' : 'ej. Dragapult Dusknoir'}"></div>
             <div class="field"><label>Deck rival</label><input name="opp_deck" list="deckNames" maxlength="60" value="${esc(m.opp_deck || '')}" placeholder="${game === 'yugioh' ? 'ej. Yubel' : "ej. N's Zoroark"}"></div>
             <div class="field"><label>Rival <span class="card-meta">(opcional)</span></label><input name="opp_name" maxlength="40" value="${esc(m.opp_name || '')}"></div>
           </div>
         </section>
-        ${type === 'fisica' ? `
+        ${manual ? `
         <section class="panel step-card">
           <div class="step-title"><span class="step-num">2</span><div><h2>Resultado</h2></div></div>
           <div class="field"><label>Formato</label>
@@ -4527,10 +4581,10 @@ async function viewMatchForm(params, id) {
           <div class="step-title"><span class="step-num">3</span><div><h2>Detalles</h2></div></div>
           <div class="row">
             <div class="field"><label>Fecha</label><input name="played_at" type="date" value="${esc(m.played_at)}"></div>
-            <div class="field"><label>Evento <span class="card-meta">(opcional)</span></label><input name="event" maxlength="80" value="${esc(m.event || '')}" placeholder="ej. Liga local, Ladder, Regional"></div>
+            <div class="field"><label>Evento <span class="card-meta">(opcional)</span></label><input name="event" maxlength="80" value="${esc(m.event || '')}" placeholder="${game === 'yugioh' ? 'ej. Torneo local, Ladder, YCS' : 'ej. Liga local, Ladder, Regional'}"></div>
           </div>
           <div class="field"><label>Notas <span class="card-meta">(qué aprendiste, qué cambiarías)</span></label><textarea name="notes" rows="3" maxlength="2000">${esc(m.notes || '')}</textarea></div>
-          ${game === 'yugioh' ? `<div class="field"><label>Side deck <span class="card-meta">(qué metiste y qué sacaste para los juegos 2 y 3)</span></label><textarea name="side_notes" rows="2" maxlength="1000" placeholder="ej. +2 Dark Ruler No More, +1 Evenly Matched / −2 Pot of Prosperity, −1 Triple Tactics Talent">${esc(m.side_notes || '')}</textarea></div>` : ''}
+          ${game === 'yugioh' && plat !== 'omega' ? `<div class="field"><label>Side deck <span class="card-meta">(qué metiste y qué sacaste para los juegos 2 y 3)</span></label><textarea name="side_notes" rows="2" maxlength="1000" placeholder="ej. +2 Dark Ruler No More, +1 Evenly Matched / −2 Pot of Prosperity, −1 Triple Tactics Talent">${esc(m.side_notes || '')}</textarea></div>` : ''}
         </section>
       </div>
       <aside class="sell-side"><div class="panel preview-panel">
@@ -4577,6 +4631,7 @@ async function viewMatchForm(params, id) {
   // Vista previa del log (online)
   let guessed = { me: false, opp: false };
   function readLog() {
+    if (plat === 'duelingbook') return readDb();
     const txt = f.log?.value || '';
     const box = document.getElementById('logPreview');
     if (!txt.trim()) { parsed = null; box.innerHTML = ''; renderSummary(); return; }
@@ -4598,12 +4653,47 @@ async function viewMatchForm(params, id) {
     });
     renderSummary();
   }
+  // Duelingbook: varios duelos por match; tú eliges cuál de los dos jugadores eres (se recuerda)
+  function readDb() {
+    const txt = f.log?.value || '';
+    const box = document.getElementById('logPreview');
+    if (!txt.trim()) { parsed = null; box.innerHTML = ''; renderSummary(); return; }
+    parsed = parseDuelingbook(txt);
+    const done = parsed.games.filter(g => g.winner);
+    if (parsed.players.length < 2 || !done.length) { box.innerHTML = '<p class="error">No reconocemos este texto como el log de un duelo de Duelingbook. Copia la página completa de <code>duelingbook.com/log?id=…</code>.</p>'; parsed = null; renderSummary(); return; }
+    if (!parsed.players.includes(meName)) meName = parsed.players.includes(localStorage.getItem('dbName')) ? localStorage.getItem('dbName') : parsed.players[0];
+    const opp = parsed.players.find(p => p !== meName);
+    if (!f.my_deck.value || guessed.me) { f.my_deck.value = guessYgoDeck(cardsOf(parsed, meName), deckNames); guessed.me = true; }
+    if (!f.opp_deck.value || guessed.opp) { f.opp_deck.value = guessYgoDeck(cardsOf(parsed, opp), deckNames); guessed.opp = true; }
+    if (!f.opp_name.value || parsed.players.includes(f.opp_name.value)) f.opp_name.value = opp;
+    const why = { admit: 'se rindió', quit: 'abandonó', lp: 'llegó a 0 LP' };
+    box.innerHTML = `
+      <div class="log-ok">✔ Log leído: ${done.length} duelo${done.length > 1 ? 's' : ''} · ${esc(parsed.players.join(' vs '))}</div>
+      <div class="field"><label>¿Cuál eres tú?</label>
+        <div class="segmented" id="meSel">${parsed.players.map(p => `<button type="button" data-me="${esc(p)}" class="${p === meName ? 'active' : ''}">${esc(p)}</button>`).join('')}</div></div>
+      <ul class="dbl-games">${done.map((g, i) => `<li><span class="res ${g.winner === meName ? 'W' : 'L'}">${g.winner === meName ? 'V' : 'D'}</span>
+        <b>Juego ${i + 1}</b><span>${g.first === meName ? 'Fuiste 1.º' : 'Fuiste 2.º'} · ${g.turns} turnos · ${esc(g.winner === meName ? opp : meName)} ${why[g.reason] || 'perdió'}</span>
+        ${g.handtraps[meName].length ? `<small>Tus hand traps: ${g.handtraps[meName].map(esc).join(', ')}</small>` : ''}</li>`).join('')}</ul>`;
+    document.getElementById('meSel').addEventListener('click', e => {
+      const b = e.target.closest('[data-me]'); if (!b || b.dataset.me === meName) return;
+      meName = b.dataset.me; localStorage.setItem('dbName', meName); guessed = { me: true, opp: true }; f.opp_name.value = ''; readDb();
+    });
+    renderSummary();
+  }
   f.log?.addEventListener('input', () => { clearTimeout(readLog.t); readLog.t = setTimeout(readLog, 250); });
   ['my_deck', 'opp_deck'].forEach(k => f[k].addEventListener('input', () => { guessed[k === 'my_deck' ? 'me' : 'opp'] = false; renderSummary(); }));
 
   function renderSummary() {
     const el = document.getElementById('mSummary');
-    if (type === 'online') {
+    if (plat === 'duelingbook') {
+      if (!parsed) { el.innerHTML = '<p class="card-meta">Pega el log para ver el resumen.</p>'; return; }
+      const gs = gamesFor(parsed, meName), w = gs.filter(g => g.result === 'W').length, l = gs.length - w;
+      const res = gs.length === 1 ? gs[0].result : w > l ? 'W' : l > w ? 'L' : 'T';
+      el.innerHTML = `<div class="big-res ${res}">${RES_TXT[res]}${gs.length > 1 ? ` ${w}-${l}` : ''}</div>
+        <ul class="checklist"><li>${gs.length > 1 ? `Match de ${gs.length} duelos` : 'Un duelo'}</li>
+          <li>Hand traps que usaste: ${gs.reduce((a, g) => a + g.handtraps, 0)}</li>
+          <li>${esc(f.my_deck.value || '¿tu deck?')} vs ${esc(f.opp_deck.value || '¿deck rival?')}</li></ul>`;
+    } else if (plat === 'ptcgl') {
       if (!parsed) { el.innerHTML = '<p class="card-meta">Pega el log para ver el resumen.</p>'; return; }
       const opp = parsed.players.find(p => p !== meName);
       const res = parsed.winner ? (parsed.winner === meName ? 'W' : 'L') : 'T';
@@ -4624,8 +4714,8 @@ async function viewMatchForm(params, id) {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const err = document.getElementById('mErr'); err.textContent = '';
-    const body = { ...formData(f), source: type === 'online' ? 'online' : 'physical', me_name: meName, game };
-    if (type === 'online') { if (!parsed) { err.textContent = 'Pega un log válido.'; return; } body.games = []; body.format = 'bo1'; }
+    const body = { ...formData(f), source: type === 'online' ? 'online' : 'physical', platform: plat, me_name: meName, game };
+    if (isLog) { if (!parsed) { err.textContent = 'Pega un log válido.'; return; } body.games = []; body.format = 'bo1'; }
     else {
       body.games = games.slice(0, f.format.value === 'bo3' ? 3 : 1).filter(g => g.result);
       if (!body.games.length) { err.textContent = 'Marca el resultado.'; return; }
@@ -4637,32 +4727,35 @@ async function viewMatchForm(params, id) {
     } catch (e2) { err.textContent = e2.message; btn.disabled = false; }
   });
 
-  if (type === 'online') readLog(); else renderGames();
+  if (isLog) readLog(); else renderGames();
   renderSummary();
 }
 
 async function viewMatch(id) {
   if (!requireLogin()) return;
   const { match: m } = await api(`/api/my-matches/${id}`);
-  const st = m.log ? parseLog(m.log) : null;
+  const db = platOf(m) === 'duelingbook' && m.log ? parseDuelingbook(m.log) : null;
+  const st = m.log && !db ? parseLog(m.log) : null;
   if (st && m.me_name && st.players.includes(m.me_name)) { st.me = m.me_name; st.opp = st.players.find(p => p !== m.me_name); }
   const an = st ? analyze(st) : null;
   const meName = st?.me, oppName = st?.opp;
   const res = m.result;
 
   $app.innerHTML = `
-    ${torneosNav('partidas')}
+    ${torneosNav('partidas', m.game || 'pokemon')}
     <p><a href="#/partidas">← Mis partidas</a></p>
     <div class="match-hero panel">
       <div class="big-res ${res}">${RES_TXT[res]}${m.format === 'bo3' ? ` ${m.games.filter(g => g.result === 'W').length}-${m.games.filter(g => g.result === 'L').length}` : ''}</div>
       <div class="mh-main">
         <h1>${esc(m.my_deck || 'Mi deck')} <span class="muted">vs</span> ${esc(m.opp_deck || 'Deck rival')}</h1>
-        <p class="card-meta">${m.opp_name ? `Contra ${esc(m.opp_name)} · ` : ''}${m.event ? esc(m.event) + ' · ' : ''}${fmtShort(m.played_at)} · ${m.source === 'online' ? '🌐 Pokémon TCG Live' : m.game === 'yugioh' ? '🃏 Partida física de Yu-Gi-Oh!' : '🃏 Partida física'}</p>
+        <p class="card-meta">${m.opp_name ? `Contra ${esc(m.opp_name)} · ` : ''}${m.event ? esc(m.event) + ' · ' : ''}${fmtShort(m.played_at)} · ${platInfo(m).ico} ${platOf(m) === 'physical' ? `Partida física de ${m.game === 'yugioh' ? 'Yu-Gi-Oh!' : 'Pokémon'}` : platInfo(m).t}</p>
       </div>
       <div class="t-actions"><a class="btn small" href="#/partidas/${m.id}/editar">Editar</a><button class="btn small danger" id="delMatch">Borrar</button></div>
     </div>
-    ${m.game === 'yugioh' ? `<section class="panel"><h2 class="panel-h">Juegos</h2><ul class="mu-list">${m.games.map((g, i) => `<li><span>${m.games.length > 1 ? `Juego ${i + 1}: ` : ''}<b>${RES_TXT[g.result]}</b>${g.first != null ? ` · ${g.first ? 'fui primero' : 'fui segundo'}` : ''}</span><small>${g.handtraps != null ? `${g.handtraps} hand trap(s) en mano` : ''}</small></li>`).join('')}</ul>
+    ${m.game === 'yugioh' ? `<section class="panel"><h2 class="panel-h">Juegos</h2><ul class="mu-list">${m.games.map((g, i) => `<li><span>${m.games.length > 1 ? `Juego ${i + 1}: ` : ''}<b>${RES_TXT[g.result]}</b>${g.first != null ? ` · ${g.first ? 'fui primero' : 'fui segundo'}` : ''}${g.turns ? ` · ${g.turns} turnos` : ''}</span><small>${g.handtraps != null ? `${g.handtraps} hand trap(s) ${db ? 'usadas' : 'en mano'}` : ''}</small></li>`).join('')}</ul>
+      ${db ? dbCardsHTML(db, m.me_name) : ''}
       ${m.side_notes ? `<h3>Side deck</h3><p>${esc(m.side_notes).replace(/\n/g, '<br>')}</p>` : ''}</section>` : ''}
+    ${db ? `<details class="panel raw-log"><summary>Ver log original</summary><pre>${esc(m.log)}</pre></details>` : ''}
     ${an ? `
     <div class="stat-tiles">
       <div class="stat-tile"><span>Turno</span><b>${an.wentFirst ? 'Fuiste 1.º' : 'Fuiste 2.º'}</b><small>${st.coin.winner ? (st.coin.winner === meName ? 'Ganaste la moneda' : 'Perdiste la moneda') + (st.coin.choice ? ` · se eligió ir ${st.coin.choice === 'first' ? 'primero' : 'segundo'}` : '') : ''}</small></div>
@@ -4687,7 +4780,7 @@ async function viewMatch(id) {
       ${st.openingHand.length ? `<div class="opening"><b>Tu mano inicial:</b> ${st.openingHand.map(esc).join(', ')}</div>` : ''}
       <ol class="timeline">${st.turns.map(t => turnCard(t, meName)).join('')}</ol>
     </section>
-    <details class="panel raw-log"><summary>Ver log original</summary><pre>${esc(m.log)}</pre></details>` : `
+    <details class="panel raw-log"><summary>Ver log original</summary><pre>${esc(m.log)}</pre></details>` : m.game === 'yugioh' ? '' : `
     <section class="panel"><h2 class="panel-h">Juegos</h2>
       <table class="mini-table"><thead><tr><th>Juego</th><th>Resultado</th><th>Turno</th><th>Premios tomados</th></tr></thead>
       <tbody>${m.games.map((g, i) => `<tr><td>${i + 1}</td><td><span class="res ${g.result}">${g.result === 'W' ? 'V' : g.result === 'L' ? 'D' : 'E'}</span> ${RES_TXT[g.result]}</td>
@@ -4705,6 +4798,17 @@ async function viewMatch(id) {
     ev.preventDefault(); const el = document.getElementById(`t${a.dataset.jump}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1400);
   }));
+}
+
+// Duelingbook: cartas que se vieron de cada jugador en el match (las del rival ayudan a preparar el side)
+function dbCardsHTML(st, me) {
+  if (!st.players.includes(me)) me = st.players[0];
+  const opp = st.players.find(p => p !== me);
+  const chips = p => [...cardsOf(st, p).entries()].sort((a, b) => b[1] - a[1]).slice(0, 24)
+    .map(([c, n]) => `<span class="dbl-card">${esc(c)}${n > 1 ? ` <small>×${n}</small>` : ''}</span>`).join('') || '<span class="card-meta">Sin cartas registradas.</span>';
+  return `<div class="dbl-cards"><div><h3>Lo que jugó tu rival</h3><div class="dbl-chips">${chips(opp)}</div></div>
+    <div><h3>Lo que jugaste tú</h3><div class="dbl-chips">${chips(me)}</div></div></div>
+    <p class="card-meta">Cartas activadas, invocadas o colocadas según el log, ordenadas por cuántas veces se usaron.</p>`;
 }
 
 function turnCard(t, me) {
