@@ -284,6 +284,7 @@ function setGame(g) {
   let to = null;
   if (/^#\/(competitivo\/proximos|competitivo\/yugioh\/eventos|liga)/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh/eventos' : '#/competitivo/proximos';
   else if (/^#\/(decks$|decks\?|yugioh\/(decks|cartas|carta))/.test(h)) to = decksHref(g);
+  else if (/^#\/(yugioh|pokemon)\/sets/.test(h)) to = g === 'yugioh' ? '#/yugioh/sets' : '#/pokemon/sets';
   else if (/^#\/(competitivo|yugioh\/(deck|sets))/.test(h)) to = g === 'yugioh' ? '#/competitivo/yugioh' : '#/competitivo';
   else if (h.startsWith('#/ranking')) to = `#/ranking?juego=${g}`;
   else if (/^#\/partidas\/nueva/.test(h)) to = `#/partidas/nueva?tipo=fisica&juego=${g}`;
@@ -402,7 +403,7 @@ function markActiveNav() {
   const sec = ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) ? ''
     : ['torneo', 'torneos', 'partidas', 'ranking', 'liga'].includes(first) || /^competitivo\/(proximos|yugioh\/eventos)/.test(h) ? 'torneos'
     : ['decks', 'herramientas'].includes(first) || /^yugioh\/(decks|cartas|carta)/.test(h) ? 'decks'
-    : ['yugioh', 'competitivo'].includes(first) ? 'competitivo' : first;
+    : ['yugioh', 'competitivo', 'pokemon'].includes(first) ? 'competitivo' : first;
   document.querySelectorAll('[data-sec]').forEach(a => a.classList.toggle('active', a.dataset.sec === sec));
 }
 
@@ -3031,7 +3032,7 @@ const SECTION_TABS = {
        '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
-       ['cartas', 'Cartas más usadas', '#/competitivo/cartas?juego=pokemon', '🃏', 'Lo que lleva cada deck']],
+       '|', ['sets', 'Calendario de sets', '#/pokemon/sets', '📦', 'Lanzamientos del TCG']],   // lanzamientos del TCG de Pokémon
   decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks', '📚', 'Arma, importa y exporta'],
     ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas', '🛡️', 'Busca cartas y su estado']] : []), '|',
     ['probabilidad', 'Probabilidades', '#/herramientas', '🎲', 'Calcula tus manos iniciales']],
@@ -3417,26 +3418,77 @@ const techHints = text => TECH_HINTS.filter(([re]) => re.test(text || '')).map((
 
 async function viewMatchups(params) {
   const src = params.get('fuente') === 'online' ? 'online' : 'oficial';
-  const [m, techs] = await Promise.all([loadMeta(), api('/api/meta/techs').catch(() => null)]);
+  const [m, techs, tl, usage] = await Promise.all([loadMeta(), api('/api/meta/techs').catch(() => null), api('/api/meta/pokemon/decks').catch(() => ({ list: [] })), loadCards('pokemon').catch(() => null)]);
   const data = (src === 'oficial' ? m.official : m.online) || {};
   const sprites = m.sprites || {};
   const mu = data.matchups?.decks?.length ? data.matchups : null;
-  const tdecks = techs?.decks || [];
-  let pick = tdecks.find(d => d.key === sessionStorage.getItem('techVs')) || tdecks[0];
+  // Cada deck rival con su tier y el arte de la tier list (mismo diseño que Yu-Gi-Oh!)
+  const slug = v => String(v || '').toLowerCase().replace(/['’]s\b/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const tierBy = new Map();
+  for (const a of tl.list || []) for (const n of [a.name, a.alias].filter(Boolean)) tierBy.set(slug(n), a);
+  const tdecks = (techs?.decks || []).map(d => ({ ...d, tl: tierBy.get(slug(d.name)) || null }));
+  const tierLabel = d => (d.tl?.tier != null ? `Tier ${d.tl.tier}` : 'Rogue');
+  const faceImg = d => (d.tl?.face?.img ? `<img src="${esc(d.tl.face.img)}" alt="" loading="lazy" decoding="async">` : deckIcons(d, sprites));
+  let pick = tdecks.find(d => d.key === (params.get('deck') ? tdecks.find(x => slug(x.name) === slug(params.get('deck')))?.key : sessionStorage.getItem('techVs'))) || tdecks[0];
+  const img = usage?.images || {};
+  const cardImgUrl = c => img[`${c.set}-${c.number}`] || limitlessCardImage(c.set, c.number);
+  // Staples del formato: lo que más se juega en todas las listas, por tipo de carta
+  const STAPLE_COLS = [['trainer', 'Entrenadores', 'Lo que casi todos los decks llevan'], ['pokemon', 'Pokémon', 'Pokémon de apoyo que van en muchos decks'], ['energy', 'Energía', 'Energías especiales y básicas más usadas']];
+  const staples = (usage?.overall || []).length ? STAPLE_COLS.map(([k, t, hint]) => [k, t, hint, usage.overall.filter(c => c.category === k).slice(0, 10)]).filter(x => x[3].length) : [];
+  const stapleRow = c => { const u = cardImgUrl(c); return `<li ${u ? `data-zoom-card="${esc(u.replace('/low.webp', '/high.webp').replace('_SM.png', '_LG.png'))}" data-label="${esc(c.name)}"` : ''}>
+      <span class="st-img">${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">` : ''}</span>
+      <span class="st-name"><b class="one-line">${esc(c.name)}</b><small>×${c.avg} por lista</small></span>
+      <span class="st-pct"><b>${Math.round(c.pct)} %</b><i style="--w:${Math.min(100, c.pct)}%"></i></span></li>`; };
+  // Techs contra el meta: lo que cada carta le sube al deck que la usa contra cada rival, pesado por cuánto se juega el rival
+  const metaTechs = (() => {
+    if (!techs) return [];
+    const by = new Map();
+    const shareOf = d => d.tl?.official?.share || d.tl?.online?.share || 0;
+    const totalShare = tdecks.reduce((a, d) => a + shareOf(d), 0) || 1;
+    for (const d of tdecks) for (const t of (techs.techs[d.key] || []).filter(x => x.lift > 0)) {
+      const c = by.get(t.name) || by.set(t.name, { name: t.name, set: t.set, number: t.number, cat: t.cat, score: 0, cover: 0, beats: [] }).get(t.name);
+      c.score += shareOf(d) * t.lift; c.cover += shareOf(d); c.beats.push({ d, lift: t.lift });
+    }
+    return [...by.values()].filter(c => c.beats.length).sort((a, b) => b.score - a.score).slice(0, 8)
+      .map(c => ({ ...c, coverPct: Math.round(c.cover / totalShare * 100), avg: c.beats.reduce((a, x) => a + x.lift, 0) / c.beats.length }));
+  })();
+  const CAT_ES = { p: 'Pokémon', t: 'Entrenador', e: 'Energía' };
 
   $app.innerHTML = `
     ${compNav('enfrentamientos', 'pokemon')}
-    <div class="page-head"><div><h1>⚔️ Enfrentamientos y techs</h1>
-      <p class="muted">Prepárate contra el deck que te preocupa: qué cartas te ayudan contra él y cómo le va a cada deck contra los demás.</p></div></div>
+    <div class="page-head"><div><h1>⚔️ Matchups y techs</h1>
+      <p class="muted">Prepárate para el torneo: qué cartas rinden contra más decks del meta, cuáles conviene contra el deck que te preocupa y cómo le va a cada deck contra los demás.</p></div></div>
+
+    ${metaTechs.length ? `<section class="panel ms-panel">
+      <div class="panel-title"><h2>🛡️ Techs contra el meta</h2><span class="card-meta">Las ${metaTechs.length} cartas que más % de victorias suman contra el metajuego completo</span></div>
+      <p class="card-meta ms-intro">Se suma lo que cada carta le ayuda al deck que la juega contra cada rival principal, pesado por cuánto se juega ese rival. Arriba: las que rinden contra más decks.</p>
+      <div class="ms-grid">${metaTechs.map((c, i) => { const u = limitlessCardImage(c.set, c.number); return `<article class="ms-card">
+        <div class="ms-img">${u ? `<img src="${esc(u)}" alt="${esc(c.name)}" loading="lazy" data-zoom="${esc(u.replace(/_SM\.png$/, '_LG.png'))}">` : `<span class="db-noimg">${esc(c.name)}</span>`}<span class="tech-rank">${i + 1}</span></div>
+        <div class="ms-body">
+          <b class="ms-name">${esc(c.name)}</b>
+          ${CAT_ES[c.cat] ? `<span class="tech-kind">${CAT_ES[c.cat]}</span>` : ''}
+          <div class="ms-cover"><b>${c.coverPct} %</b><span>del meta le juega peor<br><small>${c.beats.length} deck${c.beats.length === 1 ? '' : 's'} · +${c.avg.toFixed(1)} pts en promedio</small></span></div>
+          <div class="ms-decks">${c.beats.sort((a, b) => b.lift - a.lift).map(({ d, lift }) => `<button type="button" class="ms-deck good" data-go-rival="${esc(d.key)}" title="+${lift.toFixed(1)} pts contra ${esc(d.name)}">${deckIcons(d, sprites)}<span>+${lift.toFixed(1)}</span></button>`).join('')}</div>
+        </div></article>`; }).join('')}</div>
+    </section>` : ''}
+
+    ${staples.length ? `<section class="panel st-panel" id="staples">
+      <div class="panel-title"><h2>📜 Staples del formato</h2><span class="card-meta">En las ${(usage.lists || 0).toLocaleString('es-MX')} listas recientes de torneos online grandes · % de listas que la juegan</span></div>
+      <div class="st-grid">${staples.map(([k, t, hint, list]) => `<div class="st-col ${k}"><h3>${t}</h3><p class="card-meta">${hint}</p><ul>${list.map(stapleRow).join('')}</ul></div>`).join('')}</div>
+      <p class="card-meta st-foot">Las cartas de cada deck (núcleo, flexibles y techs) están en su página: elígelo en la <a href="#/competitivo">tier list</a>.</p>
+    </section>` : ''}
 
     ${tdecks.length ? `<section class="panel tech-panel" id="techPanel">
-      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta" id="techSources">Elige el deck rival</span></div>
-      <div class="tech-rivals">${tdecks.map(d => `<button type="button" class="tech-rival ${d === pick ? 'active' : ''}" data-vs="${esc(d.key)}" aria-pressed="${d === pick}">${deckIcons(d, sprites)}<span>${esc(d.name)}</span></button>`).join('')}</div>
-      <div id="techList" aria-live="polite"></div>
+      <div class="panel-title"><h2>🎯 Techs contra un deck</h2><span class="card-meta" id="techSources">${tdecks.length} decks del meta · elige el que te preocupa</span></div>
+      <nav class="tw-pick" aria-label="Elige el deck rival">${tdecks.map(d => `
+        <button type="button" class="tw-deck pkm ${d === pick ? 'active' : ''}" data-vs="${esc(d.key)}" aria-pressed="${d === pick}" title="${esc(d.name)}">
+          <span class="tw-art">${faceImg(d)}</span>
+          <span class="tw-name"><b>${esc(d.name)}</b><small>${tierLabel(d)}</small></span></button>`).join('')}</nav>
+      <div class="tp-detail" id="techList" aria-live="polite"></div>
       <details class="manual method"><summary>¿Cómo se calcula?</summary>
         <p class="card-meta">Con dos fuentes de Limitless: los <b>torneos oficiales</b> recientes (Regionales e Internacionales; listas de los jugadores que pasaron al día 2 y todas sus partidas) y los <b>torneos online</b> grandes (listas y emparejamientos). Para cada carta se compara el % de victorias contra el rival
         de las listas de un mismo deck que la llevan contra las del mismo deck que no la llevan (así no cuenta que la jueguen decks fuertes), y se combinan
-        todos los decks. Solo aparecen cartas que no son base de su deck y con suficientes partidas; con pocas partidas la ventaja se reduce. Las razones cruzan el texto oficial de la carta con lo que casi
+        todos los decks. Solo aparecen cartas que no son base de su deck y con suficientes partidas; con pocas partidas la ventaja se reduce. Las razones y los puntos débiles cruzan el texto oficial de las cartas con lo que casi
         siempre juega el rival (tipos, debilidades, PS, habilidades, Fase 2). Es una pista estadística para tu preparación: pruébala en tu lista antes de un torneo.</p></details>
     </section>` : '<div class="empty small">Los techs aparecen después de la próxima actualización del metajuego.</div>'}
 
@@ -3448,16 +3500,30 @@ async function viewMatchups(params) {
         : 'Partidas de torneos online de Limitless (sin espejos)' }) : '<div class="empty small">Sin datos de enfrentamientos para esta fuente.</div>'}`;
 
   document.getElementById('srcSel').addEventListener('click', e => { const b = e.target.closest('[data-src]'); if (b) go(`#/competitivo/enfrentamientos?fuente=${b.dataset.src}`); });
+  $app.querySelectorAll('[data-zoom-card]').forEach(li => li.addEventListener('click', () => openLightbox([{ url: li.dataset.zoomCard, label: li.dataset.label }], 0)));
+  $app.querySelectorAll('.ms-img img[data-zoom]').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.dataset.zoom, label: im.alt }], 0)));
   bindMatchupFinder();
   if (!pick) return;
   const srcBox = document.getElementById('techSources');
   if (srcBox && techs.sources) {
     const on = techs.sources.online, off = techs.sources.official?.events || [];
     const parts = [];
-    if (off.length) parts.push(`${off.length} eventos oficiales (${off.map(e => e.name.replace(/^(Regional|Internacional|Special Event) /, '')).join(', ')}; ${off.reduce((n, e) => n + e.lists, 0).toLocaleString('es-MX')} listas del día 2)`);
+    if (off.length) parts.push(`${off.length} eventos oficiales (${off.reduce((n, e) => n + e.lists, 0).toLocaleString('es-MX')} listas del día 2)`);
     if (on) parts.push(`${on.events} torneos online grandes (${(on.lists || 0).toLocaleString('es-MX')} listas)`);
-    srcBox.textContent = parts.length ? `Fuentes: ${parts.join(' + ')}` : 'Elige el deck rival';
+    srcBox.textContent = `${tdecks.length} decks del meta · ${parts.length ? `fuentes: ${parts.join(' + ')}` : 'elige el que te preocupa'}`;
   }
+  // % de A contra B en los enfrentamientos (oficiales y, si no hay, online), por nombre de deck
+  const muAll = ['official', 'online'].map(k => m[k]?.matchups).filter(x => x?.decks?.length);
+  const wrVs = (aName, bName) => {
+    for (const M of muAll) {
+      const ka = M.decks.find(d => slug(d.name) === slug(aName))?.key, kb = M.decks.find(d => slug(d.name) === slug(bName))?.key;
+      if (!ka || !kb) continue;
+      const d = M.cells?.[ka]?.[kb]; if (d) return d;
+      const r = M.cells?.[kb]?.[ka]; if (r) return { games: r.games, wr: 100 - r.wr };
+    }
+    return null;
+  };
+  const muNames = [...new Map(muAll.flatMap(M => M.decks).map(d => [slug(d.name), d])).values()];
 
   const archName = id => techs.archNames?.[id] || id;
   const TYPE_ES = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuridad', Metal: 'Metal', Dragon: 'Dragón', Colorless: 'Incoloro', Fairy: 'Hada' };
@@ -3505,11 +3571,59 @@ async function viewMatchups(params) {
     return out.slice(0, 3);
   }
 
+  // Puntos débiles del rival: lo que casi siempre juega (Pokémon, energía, herramientas) cruzado con el texto de esas cartas
+  const WEAK_IC = { weak: '🎯', stage2: '🪜', prize: '🏅', ability: '✨', bench: '💥', energy: '⚡', tool: '🔧' };
+  const TYPE_ES2 = { Grass: 'Planta', Fire: 'Fuego', Water: 'Agua', Lightning: 'Rayo', Psychic: 'Psíquico', Fighting: 'Lucha', Darkness: 'Oscuridad', Metal: 'Metal', Dragon: 'Dragón', Colorless: 'Incoloro', Fairy: 'Hada' };
+  const weakPoints = (profile, rinfo) => {
+    const core = profile.filter(p => p.cat === 'p' && p.share >= 60).map(p => ({ ...p, ...(rinfo[p.name] || {}) }));
+    const out = [];
+    // Sus atacantes: los Pokémon de su ícono (p. ej. Dragapult ex) y sus evoluciones; no los ex de apoyo (Fezandipiti ex, Meowth ex)
+    const iconWords = (pick.icons || []).flatMap(i => String(i).split('-')).filter(w => w !== 'mega' && w.length > 2);
+    const main = core.filter(p => iconWords.some(w => slug(p.name).split(' ').includes(w)) || p.stage === 'Stage2' || p.stage === 'Stage1');
+    const wk = new Map();
+    for (const p of main) for (const w of p.weaknesses || []) wk.set(w, [...(wk.get(w) || []), p.name]);
+    const topW = [...wk].sort((a, b) => b[1].length - a[1].length)[0];
+    if (topW) out.push({ k: 'weak', t: `Débil a ${TYPE_ES2[topW[0]] || topW[0]}`, d: `${topW[1].slice(0, 2).join(' y ')} recibe${topW[1].length > 1 ? 'n' : ''} el doble de daño de ese tipo`, n: 3 + topW[1].length });
+    const s2 = core.filter(p => p.stage === 'Stage2').map(p => p.name);
+    if (s2.length) out.push({ k: 'stage2', t: 'Depende de evolucionar a Fase 2', d: `${s2.slice(0, 2).join(' y ')}: castiga sus básicos antes de que evolucione`, n: 4 });
+    const megas = core.filter(p => /^mega /i.test(p.name)).map(p => p.name), exs = core.filter(p => / ex$/i.test(p.name) && !/^mega /i.test(p.name)).map(p => p.name);
+    if (megas.length || exs.length >= 2) out.push({ k: 'prize', t: megas.length ? 'Sus Mega ex dan 3 premios' : 'Juega con varios ex (2 premios)', d: `${(megas.length ? megas : exs).slice(0, 2).join(' y ')}: noquéalos para cerrar rápido`, n: megas.length ? 5 : 2 });
+    const ab = core.filter(p => p.abilities?.length && p.share >= 80).map(p => `${p.name} (${p.abilities[0]})`);
+    if (ab.length) out.push({ k: 'ability', t: 'Depende de habilidades', d: ab.slice(0, 2).join(' · '), n: 2 + ab.length });
+    const fragile = core.filter(p => p.stage === 'Basic' && p.hp && p.hp <= 70 && !/ ex$/i.test(p.name)).map(p => `${p.name} (${p.hp} PS)`);
+    if (fragile.length) out.push({ k: 'bench', t: 'Básicos frágiles en la banca', d: fragile.slice(0, 2).join(' · '), n: 1 + fragile.length });
+    const special = profile.filter(p => p.cat === 'e' && p.share >= 50 && !/^(basic )?(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy) energy$/i.test(p.name)).map(p => p.name);
+    if (special.length) out.push({ k: 'energy', t: 'Usa Energía especial', d: special.slice(0, 2).join(' · '), n: 2 });
+    return out.sort((a, b) => b.n - a.n).slice(0, 3);
+  };
+  const header = (weak, loading) => {
+    const R = esc(pick.name), T = pick.tl;
+    const counters = muNames.filter(d => slug(d.name) !== slug(pick.name)).map(d => ({ d, r: wrVs(d.name, pick.name) })).filter(x => x.r && x.r.games >= 30 && x.r.wr >= 52)
+      .sort((a, b) => b.r.wr - a.r.wr).slice(0, 3);
+    const counterHTML = counters.length ? `<li><i>⚔️</i><span><b>Decks que le ganan</b><span class="tph-chips">${counters.map(({ d, r }) => (tdecks.some(x => slug(x.name) === slug(d.name))
+      ? `<button type="button" class="tph-chip" data-go-rival-mu="${esc(tdecks.find(x => slug(x.name) === slug(d.name)).key)}">${esc(d.name)} <em>${Math.round(r.wr)} %</em></button>`
+      : `<span class="tph-chip off">${esc(d.name)} <em>${Math.round(r.wr)} %</em></span>`)).join('')}</span></span></li>` : '';
+    const top = (techs.techs[pick.key] || [])[0];
+    const techTip = top ? `<li><i>🃏</i><span><b>Su mejor tech: ${esc(top.name)}</b><small>el mismo deck gana +${top.lift.toFixed(1)} pts contra ${R} cuando la incluye</small></span></li>` : '';
+    const page = T ? `<li><i>📖</i><span><b><a href="#/competitivo/deck/${encodeURIComponent(T.name)}">Ver su lista y sus cartas</a></b><small>lo que juega, sus mejores y peores enfrentamientos</small></span></li>` : '';
+    return `<header class="tph">
+        <div class="tph-top">
+          <div class="tph-art pkm">${faceImg(pick)}</div>
+          <div class="tph-title"><h3>${deckIcons(pick, sprites)} ${R}</h3><span class="tp-tier t${T?.tier ?? 'r'}">${tierLabel(pick)}</span>
+            <p class="card-meta">${[T?.official ? `${T.official.share.toFixed(1)} % de los jugadores en eventos oficiales` : '', T?.online?.winrate != null ? `gana el ${pct(T.online.winrate)} de sus partidas online` : ''].filter(Boolean).join(' · ')}</p></div>
+        </div>
+        <div class="tph-cols">
+          <section class="tph-col"><h4>Sus puntos débiles</h4>${weak.length ? `<ul class="tph-list weak">${weak.map(w => `<li title="${esc(w.d)}"><i>${WEAK_IC[w.k] || '•'}</i><span><b>${esc(w.t)}</b><small>${esc(w.d)}</small></span></li>`).join('')}</ul>`
+            : `<p class="card-meta">${loading ? 'Revisando sus cartas…' : 'Sin puntos débiles claros en su lista.'}</p>`}</section>
+          <section class="tph-col"><h4>Cómo jugarle</h4><ul class="tph-list">${counterHTML}${techTip}${page}</ul></section>
+        </div>
+      </header>`;
+  };
   const renderTechs = async () => {
     const list = techs.techs[pick.key] || [];
     const profile = techs.profiles?.[pick.key] || [];
     const box = document.getElementById('techList');
-    box.innerHTML = list.length ? `<p class="tech-intro">Cartas que ayudan contra <b>${esc(pick.name)}</b>, de la que más a la que menos:</p>
+    box.innerHTML = header([], true) + (list.length ? `<p class="tech-intro">Cartas que ayudan contra <b>${esc(pick.name)}</b>, de la que más a la que menos:</p>
       <div class="tech-grid">${list.map((t, i) => {
         const img = limitlessCardImage(t.set, t.number);
         const games = t.with.games + t.without.games;
@@ -3526,15 +3640,18 @@ async function viewMatchups(params) {
             <details class="tech-text"><summary>Texto de la carta (inglés)</summary><p data-text="${esc(t.name)}">Cargando…</p></details>
           </div>
         </article>`;
-      }).join('')}</div>` : `<div class="empty small">Todavía no hay suficientes partidas para recomendar techs contra ${esc(pick.name)}.</div>`;
-    box.querySelectorAll('[data-zoom]').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.dataset.zoom, label: im.alt }], 0)));
-    if (!list.length) return;
+      }).join('')}</div>` : `<div class="empty small">Todavía no hay suficientes partidas para recomendar techs contra ${esc(pick.name)}.</div>`);
+    const bindHead = () => box.querySelectorAll('[data-go-rival-mu]').forEach(b => b.addEventListener('click', () => selectRival(b.dataset.goRivalMu)));
+    bindHead();
+    box.querySelectorAll('.tech-img [data-zoom]').forEach(im => im.addEventListener('click', () => openLightbox([{ url: im.dataset.zoom, label: im.alt }], 0)));
     // Texto de los techs y de las cartas clave del rival (para cruzar lo que hace cada tech con lo que juega el rival)
     const rivalNames = profile.filter(p => p.cat === 'p' || p.cat === 'e').slice(0, 8).map(p => p.name);
-    const names = [...new Set([...list.map(t => t.name), ...rivalNames])].slice(0, 18);
+    const names = [...new Set([...rivalNames, ...list.map(t => t.name)])].slice(0, 18);
     const { cards } = await api(`/api/meta/card-text?names=${encodeURIComponent(names.join('|'))}`).catch(() => ({ cards: {} }));
     if (!document.body.contains(box)) return;
     const rinfo = Object.fromEntries(rivalNames.map(n => [n, cards[n] || {}]));
+    const head = box.querySelector('.tph');
+    if (head) { head.outerHTML = header(weakPoints(profile, rinfo), false); bindHead(); }
     for (const t of list) {
       const info = cards[t.name] || {};
       const hints = techHints(info.text);
@@ -3549,12 +3666,16 @@ async function viewMatchups(params) {
       if (txt) txt.textContent = info.text || 'Sin texto disponible todavía.';
     }
   };
-  document.querySelector('.tech-rivals').addEventListener('click', e => {
-    const b = e.target.closest('[data-vs]'); if (!b) return;
-    pick = tdecks.find(d => d.key === b.dataset.vs); sessionStorage.setItem('techVs', pick.key);
-    document.querySelectorAll('.tech-rival').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); });
+  const selectRival = key => {
+    const d = tdecks.find(x => x.key === key); if (!d) return;
+    pick = d; sessionStorage.setItem('techVs', pick.key);
+    document.querySelectorAll('.tw-deck').forEach(x => { const on = x.dataset.vs === key; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); if (on) x.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     renderTechs();
-  });
+  };
+  document.querySelector('.tw-pick').addEventListener('click', e => { const b = e.target.closest('[data-vs]'); if (b) { selectRival(b.dataset.vs); document.getElementById('techList').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+  document.querySelectorAll('[data-go-rival]').forEach(b => b.addEventListener('click', () => {
+    selectRival(b.dataset.goRival); document.getElementById('techPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
   renderTechs();
 }
 
@@ -3756,30 +3877,98 @@ function matchupMatrix({ decks, all, cells, keyOf, iconOf, minGames = 10, note, 
 const moverList = (list, sprites) => `<ul class="movers">${list.map(d => `
   <li>${deckIcons(d, sprites)}<span class="one-line">${esc(d.name)}</span>${trendBadge(d.trend)}<small>${pct(d.recent_share ?? d.share)}</small></li>`).join('')}</ul>`;
 
-async function viewCompEvents(kind) {
-  const m = await loadMeta();
-  const oficial = kind === 'oficiales';
-  const data = (oficial ? m.official : m.online) || {};
+// Resultados de Pokémon: eventos oficiales de Play! Pokémon y los torneos online más grandes de Limitless en una sola
+// lista (como los de Yu-Gi-Oh!): filtro por deck, por tipo de torneo y accesos a los decks que más llegan al top.
+const PKM_EV_TYPES = [['internacional', 'Internacionales', /\b(NA|EU|LA|OC)IC\b|International|Internacional|World/i], ['special', 'Special Events', /Special Event/i],
+  ['regional', 'Regionales', /Regional/i], ['online', 'Online', /^$/]];
+const pkmEvType = (name, src) => (src === 'online' ? 'online' : (PKM_EV_TYPES.find(([k, , re]) => k !== 'online' && re.test(name || ''))?.[0] || 'regional'));
+async function viewCompEvents(kind, params = new URLSearchParams()) {
+  const [m, tl] = await Promise.all([loadMeta(), api('/api/meta/pokemon/decks').catch(() => ({ list: [] }))]);
   const sprites = m.sprites || {};
-  // Oficiales: los más recientes (5 a la vista). Online: los 10 con más jugadores, del más reciente al más viejo.
-  const events = oficial ? (data.list || [])
-    : [...(data.list || [])].sort((a, b) => b.players - a.players).slice(0, 10).sort((a, b) => b.date.localeCompare(a.date));
-  const VISIBLE = oficial ? 5 : 10;
+  // Tier de cada deck (con su nombre online si es distinto) para colorear el resumen del top
+  const slug = v => String(v || '').toLowerCase().replace(/['’]s\b/g, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const tierOf = new Map();
+  for (const a of tl.list || []) for (const n of [a.name, a.alias].filter(Boolean)) if (a.tier != null) tierOf.set(slug(n), a.tier);
+  const tierCls = n => `t${tierOf.get(slug(n)) ?? 'x'}`;
+  const online = [...(m.online?.list || [])].sort((a, b) => b.players - a.players).slice(0, 10);
+  const events = [...(m.official?.list || []).map(ev => ({ ...ev, src: 'official' })), ...online.map(ev => ({ ...ev, src: 'online' }))]
+    .filter(ev => ev.top?.length).map(ev => ({ ...ev, type: pkmEvType(ev.name, ev.src), top: ev.top.map(x => ({ ...x, place_n: x.placing })) }));
+  const week = d => (d ? Math.floor((Date.parse(d) / 86400e3 + 3) / 7) : 0);
+  events.sort((a, b) => week(b.date) - week(a.date) || (a.src === b.src ? 0 : a.src === 'official' ? -1 : 1) || (b.players || 0) - (a.players || 0));
+  const VISIBLE = 6;
+  const icon = d => deckIcons(d, sprites);
+  const archStats = new Map();
+  for (const ev of events) for (const x of ev.top) {
+    const k = x.deck?.name; if (!k) continue;
+    const a = archStats.get(k) || { name: k, icons: x.deck.icons, tops: 0, wins: 0 };
+    a.tops++; if (x.placing === 1) a.wins++;
+    archStats.set(k, a);
+  }
+  const archList = [...archStats.values()].sort((a, b) => b.tops - a.tops || b.wins - a.wins);
+  for (const ev of events) {
+    const cnt = new Map();
+    for (const x of ev.top) if (x.deck?.name) { const c = cnt.get(x.deck.name) || { d: x.deck, n: 0, best: 99 }; c.n++; c.best = Math.min(c.best, x.placing || 99); cnt.set(x.deck.name, c); }
+    const parts = [...cnt.values()].sort((a, b) => b.n - a.n || a.best - b.best);
+    const total = parts.reduce((a, c) => a + c.n, 0) || 1;
+    ev.topbar = `<div class="ev-topbar" aria-label="Decks del top">
+      <div class="etb-bar">${parts.map(c => `<i class="${tierCls(c.d.name)}" style="flex:${c.n}" title="${esc(c.d.name)}: ${c.n} de ${total}"></i>`).join('')}</div>
+      <div class="etb-legend">${parts.map(c => `<span class="etb-item ${tierCls(c.d.name)}">${icon(c.d)}<b>${esc(c.d.name)}</b>${c.n > 1 ? `<small>×${c.n}</small>` : ''}</span>`).join('')}</div></div>`;
+  }
+  const typeCount = Object.fromEntries(PKM_EV_TYPES.map(([k]) => [k, events.filter(ev => ev.type === k).length]));
+  const f = { deck: params.get('deck') || '', tipo: params.get('tipo') || (kind === 'online' ? 'online' : '') };
   $app.innerHTML = `
-    ${compNav(kind, 'pokemon')}
-    ${subTabs([['oficiales', '#/competitivo/oficiales', '🏟️ Oficiales (Play! Pokémon)'], ['online', '#/competitivo/online', '🌐 Online (Limitless)']], kind)}
-    <div class="page-head"><div>
-      <h1>${oficial ? '🏟️ Torneos oficiales recientes' : '🌐 Torneos online recientes'}</h1>
-      <p class="muted">${oficial ? 'Regionales, Internacionales y Special Events de Play! Pokémon (formato Estándar), con la lista del campeón.'
-        : 'Los 10 torneos con más jugadores de las últimas 4 semanas en Limitless, con la lista del campeón.'}</p></div></div>
-    <div class="ev-feed">${events.map((ev, i) => eventCard(ev, sprites, i >= VISIBLE, oficial ? 'official' : 'online')).join('') || '<div class="empty">Sin torneos por ahora.</div>'}</div>
-    ${events.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${events.length - VISIBLE} torneos más</button>` : ''}
-    <p class="card-meta source-note">Fuente: <a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a>.</p>`;
-  document.getElementById('evMore')?.addEventListener('click', e => {
-    $app.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
-    e.currentTarget.remove();
+    ${compNav('resultados', 'pokemon')}
+    <div class="page-head"><div><h1>🏟️ Resultados de Pokémon TCG</h1>
+      <p class="muted">Tops de los eventos oficiales de Play! Pokémon (Regionales, Internacionales y Special Events) y de los torneos online más grandes de Limitless. Toca a cualquier jugador para ver su lista.</p></div></div>
+    <section class="panel ev-filters" aria-label="Filtrar torneos">
+      <div class="evf-row">
+        <label class="evf-search">🔎<input type="search" id="evDeck" list="evDeckList" value="${esc(f.deck)}" placeholder="Buscar deck (p. ej. Dragapult)…" aria-label="Deck"></label>
+        <datalist id="evDeckList">${archList.map(a => `<option value="${esc(a.name)}">`).join('')}</datalist>
+        <div class="segmented" id="evType" role="group" aria-label="Tipo de torneo"><button type="button" data-t="">Todos <small>${events.length}</small></button>${PKM_EV_TYPES.filter(([k]) => typeCount[k]).map(([k, t]) => `<button type="button" data-t="${k}">${t} <small>${typeCount[k]}</small></button>`).join('')}</div>
+      </div>
+      <div class="evf-archs" id="evArchs"><span class="evf-label">Más vistos en los tops:</span>${archList.slice(0, 12).map(a => `<button type="button" class="evf-arch" data-deck="${esc(a.name)}">${icon(a)}<b>${esc(a.name)}</b><small>${a.tops}${a.wins ? ` · ${a.wins} 🏆` : ''}</small></button>`).join('')}</div>
+    </section>
+    <p class="ev-count" id="evCount" aria-live="polite"></p>
+    <div class="ev-feed" id="evFeed"></div>
+    <p class="card-meta source-note">Fuente: <a href="https://limitlesstcg.com" target="_blank" rel="noopener">Limitless TCG</a> (eventos oficiales del formato Estándar y los 10 torneos online con más jugadores de las últimas 4 semanas).</p>`;
+  const feed = document.getElementById('evFeed'), count = document.getElementById('evCount'), deckIn = document.getElementById('evDeck');
+  const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  const render = () => {
+    const q = norm(f.deck);
+    const focus = q ? x => norm(x.deck?.name).includes(q) : null;
+    const list = events.filter(ev => (!f.tipo || ev.type === f.tipo) && (!focus || ev.top.some(focus)));
+    const hits = focus ? list.flatMap(ev => ev.top.filter(focus)) : [];
+    count.innerHTML = list.length ? `<b>${list.length}</b> torneo${list.length === 1 ? '' : 's'}${focus ? ` con <b>${esc(f.deck)}</b> en el top · ${hits.length} lugar${hits.length === 1 ? '' : 'es'} en el top · ${hits.filter(x => x.placing === 1).length} 🏆` : ''}${f.deck || f.tipo ? ' · <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}` : '';
+    let lastWeek = null;
+    const weekLabel = d => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return `Semana del ${t.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}`; };
+    feed.innerHTML = list.map((ev, i) => {
+      const w = ev.date ? week(ev.date) : null;
+      const head = w !== lastWeek && ev.date ? `<h3 class="ev-week" ${i >= VISIBLE ? 'hidden' : ''}>${weekLabel(ev.date)}</h3>` : '';
+      lastWeek = w;
+      return head + eventCard({ ...ev, name: ev.src === 'online' ? `${ev.name}` : ev.name, tag: ev.src === 'online' ? 'Online' : '' }, sprites, i >= VISIBLE, ev.src, icon, focus);
+    }).join('')
+      + (list.length > VISIBLE ? `<button type="button" class="btn ev-more" id="evMore">Ver ${list.length - VISIBLE} torneos más</button>` : '')
+      || `<div class="empty">Ningún torneo reciente coincide con esos filtros.${f.deck || f.tipo ? ' <button type="button" class="link-btn" id="evClear">Quitar filtros</button>' : ''}</div>`;
+    document.querySelectorAll('#evType [data-t]').forEach(b => { const on = b.dataset.t === f.tipo; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('#evArchs [data-deck]').forEach(b => b.classList.toggle('active', norm(b.dataset.deck) === q));
+    const p = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    history.replaceState(null, '', `#/competitivo/oficiales${p.toString() ? `?${p}` : ''}`);
+    bindEventPicks();
+    document.getElementById('evMore')?.addEventListener('click', e => {
+      feed.querySelectorAll('.ev-week[hidden]').forEach(h => { h.hidden = false; });
+      feed.querySelectorAll('.ev-card[hidden]').forEach(c => { c.hidden = false; if (c.querySelector('.ev-list-body .ev-loading')) c.querySelector('.ev-pick.is-active')?.click(); });
+      e.currentTarget.remove();
+    });
+    document.querySelectorAll('#evClear').forEach(b => b.addEventListener('click', () => { f.deck = f.tipo = ''; deckIn.value = ''; render(); }));
+  };
+  let t;
+  deckIn.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { f.deck = deckIn.value.trim(); render(); }, 250); });
+  document.getElementById('evType').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { f.tipo = b.dataset.t; render(); } });
+  document.getElementById('evArchs').addEventListener('click', e => {
+    const b = e.target.closest('[data-deck]'); if (!b) return;
+    f.deck = norm(b.dataset.deck) === norm(f.deck) ? '' : b.dataset.deck; deckIn.value = f.deck; render();
   });
-  bindEventPicks();
+  render();
 }
 
 // Tocar a cualquier jugador del top 8 muestra su lista en la misma tarjeta (se pide al servidor la primera vez)
@@ -3796,7 +3985,8 @@ function bindEventPicks() {
     // (al crecer la lista el navegador mantiene a la vista las filas: por eso se vuelve a llamar cuando termina de cargar)
     const showList = () => { const r = wrap.getBoundingClientRect(); if (r.top < 70 || r.top > innerHeight - 120) wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     const paintList = v => { body.innerHTML = champListHTML(Array.isArray(v) ? v : v.list, 'Este jugador no publicó su lista.');
-      if (src === 'ygo' && v.list) mountYgoListTools(body, v.list, row.dataset.deck, row.dataset.who); };
+      if (src === 'ygo' && v.list) mountYgoListTools(body, v.list, row.dataset.deck, row.dataset.who);
+      else if (src !== 'ygo') mountPkmListTools(body, Array.isArray(v) ? v : v.list, row.dataset.deck, row.dataset.who); };
     if (deckListCache.has(key)) { paintList(deckListCache.get(key)); if (!auto) showList(); return; }
     body.innerHTML = '<div class="ev-list ev-loading" aria-busy="true"><span></span><span></span><span></span><p>Cargando la lista…</p></div>';
     if (!auto) showList();
@@ -3812,6 +4002,12 @@ function bindEventPicks() {
   $app.querySelectorAll('.ev-pick').forEach(row => {
     row.addEventListener('click', () => choose(row));
     row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(row); } });
+  });
+  // Pokémon: la lista que ya viene con la página (la del campeón) también lleva su barra de herramientas
+  $app.querySelectorAll('.ev-list-wrap:not([data-src="ygo"])').forEach(wrap => {
+    const row = wrap.closest('.ev-card').querySelector('.ev-pick.is-active');
+    const cached = row && deckListCache.get(`${wrap.dataset.src}:${wrap.dataset.ev}:${row.dataset.pick}`);
+    if (cached && !wrap.querySelector('.ls-bar')) mountPkmListTools(wrap.querySelector('.ev-list-body'), Array.isArray(cached) ? cached : cached.list, row.dataset.deck, row.dataset.who);
   });
   // Listas que no vienen con la página (Yu-Gi-Oh!): la del campeón se pide sola en los torneos visibles
   $app.querySelectorAll('.ev-pick[data-autoload]').forEach(row => choose(row, true));
@@ -3833,7 +4029,7 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
   return `
     <article class="panel ev-card" ${hidden ? 'hidden' : ''}>
       <header class="ev-head">
-        <div><h2>${ev.country ? `<span class="flag-chip">${esc(ev.country)}</span> ` : ''}${esc(ev.name)}</h2>
+        <div><h2>${ev.country ? `<span class="flag-chip">${esc(ev.country)}</span> ` : ''}${ev.tag ? `<span class="flag-chip online">${esc(ev.tag)}</span> ` : ''}${esc(ev.name)}</h2>
           <span class="card-meta">${ev.date ? `📅 ${fmtShort(ev.date)}` : ''}${ev.date && ev.players ? ' · ' : ''}${ev.players ? `👥 ${Number(ev.players).toLocaleString('es-MX')} jugadores` : ''}</span></div>
         ${ev.url ? `<a class="ev-ext" href="${esc(ev.url)}" target="_blank" rel="noopener">Resultados ↗</a>` : ''}
       </header>
@@ -3990,6 +4186,78 @@ function mountYgoListTools(body, list, deckName, who) {
 }
 
 // Qué trae esta lista que la mayoría no juega (techs), qué deja fuera del núcleo y dónde cambia el número de copias
+// Barra de una lista de Pokémon: copiar a mis decks, copiar para TCG Live y comparar con la lista promedio del deck
+// (mismas herramientas que las listas de Yu-Gi-Oh!)
+const pkmCode = img => { const m = /\/tpci\/([A-Z0-9-]+)\/\1_0*(\d+)_R_/.exec(img || ''); return m ? ` ${m[1]} ${m[2]}` : ''; };
+const pkmListText = list => [['p', 'Pokémon'], ['t', 'Trainer'], ['e', 'Energy']].map(([c, t]) => {
+  const xs = list.filter(x => x[2] === c);
+  return xs.length ? `${t}: ${xs.reduce((n, x) => n + x[0], 0)}\n${xs.map(x => `${x[0]} ${x[1]}${pkmCode(x[3])}`).join('\n')}` : '';
+}).filter(Boolean).join('\n\n');
+function mountPkmListTools(body, list, deckName, who) {
+  if (!list?.length || list.some(x => ['m', 's', 'x', 'd'].includes(x[2]))) return;
+  const card = body.closest('.ev-card');
+  const bar = document.createElement('div');
+  bar.className = 'ls-bar';
+  bar.innerHTML = `<div class="ls-actions" role="group" aria-label="Acciones de la lista">
+      <button type="button" class="ls-btn" data-act="cmp" aria-expanded="false">${iconSVG('sliders')}<span>Comparar con la lista promedio</span></button>
+      <button type="button" class="ls-btn" data-act="txt">${iconSVG('download')}<span>Copiar para TCG Live</span></button>
+      <button type="button" class="ls-btn main" data-act="copy">${iconSVG('books')}<span>Copiar a mis decks</span></button>
+    </div>`;
+  body.append(bar);
+  const closeCmp = btn => { card.querySelector('.ev-cmp')?.remove(); btn?.setAttribute('aria-expanded', 'false'); btn?.classList.remove('on'); };
+  closeCmp();
+  bar.querySelector('.ls-actions').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'copy') {
+      if (!currentUser) return go('#/login');
+      b.disabled = true;
+      try {
+        const { deck } = await api('/api/decks', { method: 'POST', body: { name: `${deckName} · ${who}`.slice(0, 60), game: 'pokemon', description: '', is_public: false, cards: parseDeckText('pokemon', pkmListText(list)) } });
+        toast('Deck creado'); go(`#/decks/${deck.id}/editar`);
+      } catch (err) { toast(err.message); b.disabled = false; }
+    } else if (act === 'txt') {
+      const txt = pkmListText(list);
+      try { await navigator.clipboard.writeText(txt); toast('Lista copiada: pégala en TCG Live (Importar)'); } catch { prompt('Copia la lista:', txt); }
+    } else if (act === 'cmp') {
+      if (card.querySelector('.ev-cmp')) return closeCmp(b);
+      const box = document.createElement('section');
+      box.className = 'ev-cmp';
+      box.innerHTML = '<p class="cmp-wait">Comparando con las listas recientes de este deck…</p>';
+      card.querySelector('.ev-body').after(box);
+      b.setAttribute('aria-expanded', 'true'); b.classList.add('on');
+      try {
+        const { deck: A } = await api(`/api/meta/pokemon/deck?name=${encodeURIComponent(deckName)}`);
+        box.innerHTML = pkmCompareHTML(list, A, who);
+      } catch (err) { box.innerHTML = `<p class="cmp-wait">${esc(err.message)}</p>`; }
+      box.querySelector('[data-cmp-close]')?.addEventListener('click', () => closeCmp(b));
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
+}
+function pkmCompareHTML(list, A, who) {
+  const ref = A.cards?.list || [];
+  if (!ref.length) return '<p class="cmp-wait">Este deck no tiene suficientes listas recientes para comparar.</p>';
+  const k = n => String(n || '').toLowerCase().replace(/^basic\s+/, '');
+  const byName = new Map(ref.map(c => [k(c.name), c]));
+  const mineNames = new Set(list.map(x => k(x[1])));
+  const techs = list.map(x => ({ x, r: byName.get(k(x[1])) })).filter(({ r }) => !r || r.pct < 30).sort((a, b) => (a.r?.pct || 0) - (b.r?.pct || 0));
+  const cut = ref.filter(c => c.pct >= 65 && !mineNames.has(k(c.name))).sort((a, b) => b.pct - a.pct);
+  const copies = list.map(x => ({ x, r: byName.get(k(x[1])) })).filter(({ x, r }) => r?.pct >= 65 && Math.abs(x[0] - r.avg) >= 0.8);
+  const item = (img, name, tag, note) => `<li>${img ? `<img src="${esc(img)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">` : '<span></span>'}
+    <div><b>${esc(name)}</b><small>${note}</small></div><span class="cmp-tag">${tag}</span></li>`;
+  const col = (cls, icon, title, hint, items) => `<div class="cmp-col ${cls}"><header>${iconSVG(icon)}<div><h4>${title} <span>${items.length}</span></h4><p>${hint}</p></div></header>
+    ${items.length ? `<ul class="cmp-list">${items.join('')}</ul>` : '<p class="cmp-none">Ninguna: aquí coincide con lo normal.</p>'}</div>`;
+  return `<header class="cmp-top"><div><h3>Lista de ${esc(who)} contra la lista promedio</h3>
+      <p>Comparada con <b>${A.cards?.lists || 'las'}</b> listas recientes de <a href="#/competitivo/deck/${encodeURIComponent(A.name)}">${esc(A.name)}</a></p></div>
+      <button type="button" class="cmp-close" data-cmp-close aria-label="Cerrar la comparación">✕</button></header>
+    <div class="cmp-grid">
+      ${col('techs', 'target', 'Sus techs', 'Cartas que pocas listas juegan', techs.map(({ x, r }) => item(x[3], x[1], `×${x[0]}`, r ? `solo el ${Math.round(r.pct)} % la juega` : 'nadie más la juega')))}
+      ${col('cut', 'forbid', 'Lo que dejó fuera', 'Cartas que la mayoría sí juega', cut.map(c => item(c.img, c.name, `${Math.round(c.pct)} %`, 'de las listas la juegan')))}
+      ${col('copies', 'refresh', 'Copias distintas', 'Del núcleo, con otro número de copias', copies.map(({ x, r }) => item(x[3], x[1], `×${x[0]}`, `lo común es ×${Math.round(r.avg)}`)))}
+    </div>`;
+}
+
 function compareHTML(cards, A, who) {
   const ref = [...(A.cards?.main || []), ...(A.cards?.extra || [])];
   if (!ref.length) return '<p class="cmp-wait">Este arquetipo no tiene suficientes listas recientes para comparar.</p>';
@@ -4276,6 +4544,8 @@ async function viewCardUsage(params) {
   const game = params.get('juego') === 'yugioh' ? 'yugioh' : 'pokemon';
   // Yu-Gi-Oh!: las cartas de cada deck están en su página; los staples del formato, en Enfrentamientos y techs
   if (game === 'yugioh') { location.replace(params.get('deck') ? `#/competitivo/yugioh/deck/${encodeURIComponent(params.get('deck'))}` : '#/competitivo/yugioh/enfrentamientos'); return; }
+  // Pokémon: igual que en Yu-Gi-Oh!, las cartas de cada deck en su página y los staples en Matchups y techs
+  if (game === 'pokemon') { location.replace(params.get('deck') ? `#/competitivo/deck/${encodeURIComponent((await loadCards('pokemon').catch(() => ({}))).archetypes?.find(a => (a.key || a.name) === params.get('deck'))?.name || params.get('deck'))}` : '#/competitivo/enfrentamientos'); return; }
   const data = await loadCards(game);
   const arch = params.get('deck') || '';
   const archetypes = data.archetypes || [];
@@ -5094,9 +5364,15 @@ async function route(parts, params) {
         if (parts[1] === 'decks') return await (await import('./feat/ygo-decks.js')).viewYgoDecks(featCtx(), params);
         break;
       }
+      case 'pokemon': {
+        // Calendario de sets de Pokémon y la página de cada set
+        const m = await import('./feat/pkm-sets.js');
+        if (parts[1] === 'sets') return parts[2] ? await m.viewPkmSet(featCtx(), parts[2]) : await m.viewPkmSets(featCtx(), params);
+        break;
+      }
       case 'liga': return await viewLeague({ $app, api, esc, toast, go, user: () => currentUser, compressImage, deckSuggestions, deckToText }, parts[1]);
       case 'competitivo':
-        if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1]);
+        if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1], params);
         if (parts[1] === 'yugioh') {
           if (parts[2] === 'eventos') return await (await import('./feat/community.js')).viewYgoEventsCalendar(featCtx(), params);
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
@@ -5104,10 +5380,12 @@ async function route(parts, params) {
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
           return parts[2] === 'torneos' ? await viewYgoEvents(params) : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
         }
+        // Tier list de Pokémon (oficiales + online) y ficha de cada deck
+        if (parts[1] === 'deck') return await (await import('./feat/pkm-arch.js')).viewPkmDeck(featCtx(), decodeURIComponent(parts.slice(2).join('/')));
         if (parts[1] === 'enfrentamientos') return await viewMatchups(params);
         if (parts[1] === 'cartas') return await viewCardUsage(params);
         if (parts[1] === 'proximos') return await viewUpcoming();
-        return await viewMeta(params);
+        return await (await import('./feat/pkm-arch.js')).viewPkmTierList(featCtx(), params);
       case 'partidas':
         if (parts[1] === 'nueva') return await viewMatchForm(params);
         if (parts[1] && parts[2] === 'editar') return await viewMatchForm(params, parts[1]);

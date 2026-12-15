@@ -18,6 +18,8 @@ import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
 import { parseDuelingbook, toLogText, gamesFor } from './public/ygo-log.js';
 import { createYgo } from './ygo-routes.js';
+import { fetchPkmSets, fetchPkmSet, pkmSetType } from './pkm-sets.js';
+import { buildDecks as buildPokeDecks, deckDetail as pokeDeckDetail } from './pkm-power.js';
 import { createUserData } from './user-routes.js';
 import { computeElo } from './ranking.js';
 import { createCommunity } from './community-routes.js';
@@ -1591,6 +1593,65 @@ app.get('/api/meta/yugioh/techs', async (_req, res) => {
   }
   res.set('Cache-Control', 'public, max-age=300');
   res.json({ ...techs, card_info: extra, tourney_lists: snap?.cards?.lists || 0 });
+});
+
+// Tier list de Pokémon (eventos oficiales + torneos online, como la de Yu-Gi-Oh!) y ficha de cada deck
+async function pokeTierData() {
+  const meta = await getMetaSnapshot().catch(() => null);
+  if (!meta) throw new HttpError(502, 'No se pudieron obtener las estadísticas de Limitless ahora. Intenta en unos minutos.');
+  const cards = await repo.getKV(POKE_CARDS_KEY).catch(() => null);
+  return { meta, cards };
+}
+app.get('/api/meta/pokemon/decks', async (_req, res) => {
+  const { meta, cards } = await pokeTierData();
+  const list = buildPokeDecks(meta, cards);
+  const icons = new Set(list.flatMap(a => a.icons));
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ updated_at: meta.updated_at, list, sprites: Object.fromEntries(Object.entries(meta.sprites || {}).filter(([k]) => icons.has(k))),
+    official: { events: meta.official?.events || 0, total: meta.official?.total || 0 }, online: { events: meta.online?.events || 0, total: meta.online?.total || 0 },
+    predictions: (meta.official?.predictions || []).slice(0, 8) });
+});
+app.get('/api/meta/pokemon/deck', async (req, res) => {
+  const { meta, cards } = await pokeTierData();
+  const techs = await repo.getKV(TECHS_KEY).catch(() => null);
+  const d = pokeDeckDetail(meta, cards, techs, String(req.query.name || '').slice(0, 80));
+  if (!d) throw new HttpError(404, 'Ese deck no aparece en el metajuego reciente.');
+  const icons = new Set([...d.icons, ...d.matchups.flatMap(m => (meta.official?.decks || []).concat(meta.online?.decks || []).find(x => x.name === m.vs)?.icons || [])]);
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ updated_at: meta.updated_at, deck: d, sprites: Object.fromEntries(Object.entries(meta.sprites || {}).filter(([k]) => icons.has(k))) });
+});
+
+// Calendario de sets de Pokémon (TCGdex, se revisa cada 24 h) y cartas de cada set con su uso en el meta
+const PKM_SETS_KEY = 'pokemon-sets-v1';
+let pkmSetsBuilding = null;
+app.get('/api/pokemon/sets', async (_req, res) => {
+  const cur = await repo.getKV(PKM_SETS_KEY).catch(() => null);
+  let data = cur;
+  if (!cur || Date.now() - Date.parse(cur.updated_at) > 24 * 3600e3) {
+    pkmSetsBuilding ??= fetchPkmSets(cur).then(async sets => { if (!sets.length) throw new Error('sin sets');
+      const snap = { updated_at: new Date().toISOString(), sets }; await repo.putKV(PKM_SETS_KEY, snap); return snap; }).finally(() => { pkmSetsBuilding = null; });
+    data = cur ? (pkmSetsBuilding.catch(() => null), cur) : await pkmSetsBuilding.catch(err => { console.error('pkm sets:', err.message); return null; });
+  }
+  if (!data) throw new HttpError(502, 'No se pudo leer la lista de sets de Pokémon ahora. Intenta en unos minutos.');
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json({ ...data, sets: data.sets.map(x => ({ ...x, type: pkmSetType(x) })) });
+});
+app.get('/api/pokemon/sets/:id', async (req, res) => {
+  const id = str(req.params.id, 20);
+  if (!/^[a-z0-9.-]+$/i.test(id)) throw new HttpError(404, 'Set no encontrado.');
+  const key = `pokemon-set-${id.toLowerCase()}`;
+  let d = await repo.getKV(key).catch(() => null);
+  if (!d || Date.now() - Date.parse(d.updated_at) > 3 * 86400e3) {
+    const fresh = await fetchPkmSet(id).catch(() => null);
+    if (fresh) { d = { ...fresh, updated_at: new Date().toISOString() }; await repo.putKV(key, d).catch(() => {}); }
+  }
+  if (!d) throw new HttpError(404, 'Set no encontrado.');
+  // Uso en el meta: % de listas recientes que juegan cada carta de este set (por código de expansión y número)
+  const usage = await repo.getKV(POKE_CARDS_KEY).catch(() => null);
+  const meta = {};
+  if (d.set.code) for (const c of usage?.overall || []) if (c.set === d.set.code) meta[String(Number(c.number))] = { pct: c.pct, avg: c.avg };
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json({ ...d, cards: d.cards.map(c => ({ ...c, meta: meta[String(Number(c.n))] || null })), lists: usage?.lists || 0 });
 });
 
 // Cartas más usadas (staples, side deck, techs por arquetipo)

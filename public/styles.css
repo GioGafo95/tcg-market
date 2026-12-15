@@ -3897,3 +3897,37 @@ button.tph-chip:hover { box-shadow: inset 0 0 0 1px var(--yg-gold-2); background
   .mp-txt small { display: none; }
   .mp-cta { padding: 0; font-size: .72rem; }
 }
+
+/* Pokémon: tier list con el arte de la carta principal del deck (se recorta la ilustración de la carta) */
+.arch-tile.pkm .at-art img, .arch-hero.pkm .ah-art.card img { position: absolute; left: -14%; top: 50%; width: 128%; max-width: none; height: auto; object-fit: initial; translate: 0 -33%; }
+.arch-hero.pkm .ah-art.card img { left: 0; width: 100%; translate: 0 -34%; }
+.at-art.oa img, .ah-art.oa img { object-fit: contain; object-position: center; padding: .4rem 0 1.6rem; filter: drop-shadow(0 6px 14px rgba(0,0,0,.6)); }
+.at-art.oa.ok img, .ah-art.oa.ok img { filter: drop-shadow(0 6px 14px rgba(0,0,0,.6)); }
+.ah-art.oa img { margin-left: auto; width: 50%; }
+.arch-tile.pkm .at-info b { display: flex; align-items: center; gap: .35rem; }
+.arch-tile.pkm .at-info .deck-icons img { width: 26px; height: 26px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+.arch-tile.pkm .at-info .deck-icons { flex: none; }
+.arch-hero.pkm h1 { display: flex; align-items: center; gap: .5rem; }
+.arch-hero.pkm h1 .deck-icons img { width: 44px; height: 44px; }
+a.pred-card { color: inherit; text-decoration: none; }
+/* Pokémon: arte del deck rival (ilustración recortada de su carta principal) en el selector y en su ficha */
+.tph-art.pkm { width: 84px; height: 84px; flex: none; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: #3a2412; box-shadow: 0 4px 12px rgba(40,25,5,.3); }
+.tph-art.pkm > img, .tw-deck.pkm .tw-art > img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; transform: scale(1.7); transform-origin: 50% 27%; }
+.tph-art.pkm .deck-icons img { width: 40px; height: 40px; }
+.tph-title h3 .deck-icons img { width: 28px; height: 28px; vertical-align: middle; }
+@media (max-width: 700px) { .tph-art.pkm { width: 60px; height: 60px; border-radius: 10px; } }
+
+/* Pokémon: sets con su logo (fondo transparente) sobre un fondo oscuro, o el arte de una carta del set */
+.set-pic.pkm { background: radial-gradient(circle at 50% 40%, #2d3b52, #121a28); }
+.set-pic.pkm img { mix-blend-mode: normal; }
+.set-pic.pkm.logo img { inset: 12%; width: 76%; height: 76%; filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)); }
+.set-pic.pkm.art img { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; transform: scale(1.45); transform-origin: 50% 26%; }
+.set-pic.pkm .set-ph { color: #e8d9b0; }
+.cal-t-main, .t-main { --tc: #b8862b; } .cal-t-special, .t-special { --tc: #6a4fa3; } .cal-t-other, .t-other { --tc: #3a6fa0; }
+.pset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: .55rem; }
+.pset-card { position: relative; padding: 0; border: 0; border-radius: 7px; overflow: hidden; aspect-ratio: 63 / 88; background: #e6d3a8; cursor: zoom-in; box-shadow: 0 2px 6px rgba(40,25,5,.25); }
+.pset-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pset-card[hidden] { display: none !important; }
+.pset-n { position: absolute; left: 4px; bottom: 4px; padding: 0 .35rem; border-radius: 4px; font-size: .7rem; font-weight: 700; color: #fff; background: rgba(20,14,6,.75); }
+.pset-meta { position: absolute; right: 4px; top: 4px; padding: .05rem .4rem; border-radius: 4px; font-size: .72rem; font-weight: 800; color: #241a05; background: linear-gradient(135deg, #ffe69a, #e2b850); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+@media (max-width: 600px) { .pset-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); } }
