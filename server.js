@@ -552,6 +552,8 @@ function validateTournament(body, current = null) {
   const config = {
     ...(current?.config?.top_cut_resolved != null ? { top_cut_resolved: current.config.top_cut_resolved } : {}),
     ...(current?.config?.timer ? { timer: current.config.timer } : {}),
+    ...(current?.config?.guests ? { guests: current.config.guests } : {}),
+    ...(current?.config?.host_key ? { host_key: current.config.host_key, host_name: current.config.host_name } : {}),
     top_cut: top,
     best_of: Number(c.best_of) === 1 ? 1 : 3,
     round_minutes: Math.min(120, Math.max(10, Number(c.round_minutes) || (game === 'yugioh' ? 50 : 50))),
@@ -585,13 +587,16 @@ function structureOf(t, players) {
   return { rounds: t.rounds || rec.rounds, top_cut: top === 'auto' || top === undefined ? autoTop : Number(top), recommended: rec };
 }
 
-const lite = p => p && { user_id: p.user_id, username: p.username, display_name: p.display_name };
+const lite = p => p && { user_id: p.user_id, username: p.username, display_name: p.display_name, ...(p.guest ? { guest: true } : {}) };
 
 async function loadTournament(id) {
   const t = await repo.getTournament(str(id, 40));
   if (!t) throw new HttpError(404, 'Torneo no encontrado.');
   if (t.source === 'tdf') return loadTdfTournament(t);
-  const [players, matches] = await Promise.all([repo.getTournamentPlayers(t.id), repo.getMatches(t.id)]);
+  const [registered, matches] = await Promise.all([repo.getTournamentPlayers(t.id), repo.getMatches(t.id)]);
+  const guests = (t.config?.guests || []).map(g => ({ user_id: g.id, guest: true, username: null, display_name: g.name, location: '',
+    deck: g.deck || '', dropped: g.dropped || 0, joined_at: g.joined_at || '', pokemon_id: '', konami_id: '' }));
+  const players = [...registered, ...guests].sort((a, b) => String(a.joined_at).localeCompare(String(b.joined_at)));
   const table = standings(players, matches, gameOf(t));
   return { t, players, matches, table, final: finalPlacement(table, matches) };
 }
@@ -625,7 +630,18 @@ async function loadTdfTournament(t) {
 }
 
 // Quien organiza el torneo, o un administrador, puede gestionarlo
-const isOrganizer = (t, user) => !!user && (sameId(t.organizer_id, user.id) || isAdmin(user));
+// También quien creó el torneo sin cuenta: guarda en su navegador la llave de organizador (en el torneo solo queda su hash)
+const hashKey = k => createHash('sha256').update(String(k)).digest('hex');
+const tKey = req => str(req.get('x-tournament-key'), 80);
+const isOrganizer = (t, user, key = '') => (!!user && (sameId(t.organizer_id, user.id) || isAdmin(user)))
+  || (!!key && !!t.config?.host_key && hashKey(key) === t.config.host_key);
+// Jugadores sin cuenta que agrega el organizador (viven en config.guests; su id empieza con "g-")
+const isGuestId = id => String(id ?? '').startsWith('g-');
+// Torneo hacia afuera: sin el hash de la llave; si lo organiza alguien sin cuenta, su nombre
+const pubTournament = t => {
+  const { host_key, guests, ...config } = t.config || {};
+  return { ...t, config, organizer_host: config.host_name || null, organizer_username: t.organizer_username || null };
+};
 // Clave del usuario dentro de un torneo: su id en la app, o su ID de jugador si el torneo viene de TOM
 const playerKey = (L, user) => (L.tdf ? user.pokemon_id || null : user.id);
 
@@ -651,7 +667,7 @@ function currentMatch({ t, tdf, players, matches, table }, userId) {
 const resultsIn = (matches, userId) => matches.map(m => outcome(m, userId)).filter(Boolean);
 
 app.get('/api/tournaments', async (_req, res) => {
-  res.json({ tournaments: await repo.listTournaments() });
+  res.json({ tournaments: (await repo.listTournaments()).map(pubTournament) });
 });
 
 // Panel personal: ID vinculado, partidas en curso, historial y rachas en todos los torneos
@@ -681,9 +697,23 @@ app.get('/api/tournaments/me', requireAuth, async (req, res) => {
   res.json({ pokemon_id: req.user.pokemon_id || '', overall: streaks(all), active, history });
 });
 
-app.post('/api/tournaments', requireAuth, async (req, res) => {
-  const t = await repo.createTournament(req.user.id, validateTournament(req.body));
-  res.status(201).json({ tournament: t });
+// Cualquiera puede organizar: con cuenta queda a su nombre; sin cuenta recibe una llave de organizador
+const guestCreates = new Map();   // ip → fechas de los torneos creados sin cuenta (máx. 5 por hora)
+app.post('/api/tournaments', async (req, res) => {
+  const v = validateTournament(req.body);
+  let key = null;
+  if (!req.user) {
+    const host = str(req.body.host_name, 60).replace(/\s+/g, ' ');
+    if (host.length < 2) throw new HttpError(400, 'Escribe tu nombre como organizador.');
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+    const recent = (guestCreates.get(ip) || []).filter(x => Date.now() - x < 3600e3);
+    if (recent.length >= 5) throw new HttpError(429, 'Creaste varios torneos seguidos. Espera un rato o crea una cuenta.');
+    guestCreates.set(ip, [...recent, Date.now()]);
+    key = randomBytes(24).toString('base64url');
+    v.config = { ...v.config, host_key: hashKey(key), host_name: host };
+  }
+  const t = await repo.createTournament(req.user?.id ?? null, v);
+  res.status(201).json({ tournament: pubTournament(t), ...(key ? { manage_key: key } : {}) });
 });
 
 // Organizador según el TDF, mostrado como nombre + inicial ("Carlos A.")
@@ -699,7 +729,7 @@ const roundLabel = (round, topcut, count) => (!topcut ? `Ronda ${round}`
 app.get('/api/tournaments/:id', async (req, res) => {
   const L = await loadTournament(req.params.id);
   const { t, players, matches, table } = L;
-  const manage = isOrganizer(t, req.user);
+  const manage = isOrganizer(t, req.user, tKey(req));
   // En un TDF la clave interna es el ID de jugador: hacia afuera se usa un alias (j1, j2…) para no exponerlo
   const alias = L.tdf ? new Map(players.map((p, i) => [String(p.user_id), `j${i + 1}`])) : null;
   const pub = id => (alias ? alias.get(String(id)) ?? null : id);
@@ -727,12 +757,12 @@ app.get('/api/tournaments/:id', async (req, res) => {
   res.json({
     rules: L.tdf ? null : { game: gameOf(t), label: RULESET[gameOf(t)].label, ties: RULESET[gameOf(t)].ties, ...struct },
     timer: L.tdf ? null : timerState(t), server_now: new Date().toISOString(),
-    tournament: { ...tournament, player_count: players.length,
+    tournament: { ...pubTournament(tournament), player_count: players.length,
                   ...(L.tdf ? { organizer_tom: organizerName(tdf_data.organizer), categories: tdf_data.categories.map(c => c.label) } : {}) },
     can_manage: manage,
     // El ID de jugador solo lo ve quien organiza (para capturarlo en el reporte oficial)
     players: players.map(p => ({ ...lite(p), user_id: pub(p.user_id), location: p.location, category: p.category, deck: p.deck || '',
-                                 dropped: p.dropped || 0, ...(manage ? { pokemon_id: p.pokemon_id, konami_id: p.konami_id || '' } : {}) })),
+                                 dropped: p.dropped || 0, ...(p.guest ? { guest: true } : {}), ...(manage ? { pokemon_id: p.pokemon_id, konami_id: p.konami_id || '' } : {}) })),
     standings: (L.final || table).map(({ opponents, ...r }) => ({ ...r, user_id: pub(r.user_id) })),
     rounds: [...rounds.values()].map(r => ({ ...r, label: roundLabel(r.round, r.topcut, r.matches.length) })),
     round_complete: matches.filter(m => m.round === t.current_round).every(m => m.result),
@@ -748,7 +778,7 @@ const hideOpponentId = (L, cm) => (cm && L.tdf && cm.opponent ? { ...cm, opponen
 
 async function managedTournament(req) {
   const L = await loadTournament(req.params.id);
-  if (!isOrganizer(L.t, req.user)) throw new HttpError(403, 'Solo quien organiza el torneo puede hacer esto.');
+  if (!isOrganizer(L.t, req.user, tKey(req))) throw new HttpError(403, 'Solo quien organiza el torneo puede hacer esto.');
   if (L.tdf) throw new HttpError(400, 'Este torneo viene de TOM: se actualiza subiendo un TDF nuevo.');
   return L;
 }
@@ -823,7 +853,7 @@ app.post('/api/tournaments/:id/leave', requireAuth, async (req, res) => {
 });
 
 // Genera la siguiente ronda. En la primera se fija la estructura (rondas y top cut) según los jugadores.
-app.post('/api/tournaments/:id/rounds', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/rounds', async (req, res) => {
   const { t, players, matches, table } = await managedTournament(req);
   if (t.status === 'finished') throw new HttpError(400, 'El torneo ya terminó. Reábrelo si necesitas otra ronda.');
   const active = players.filter(p => !p.dropped);
@@ -854,7 +884,7 @@ app.post('/api/tournaments/:id/rounds', requireAuth, async (req, res) => {
 });
 
 // Inicia el top cut con los mejores N del suizo (sembrados 1 vs N, 2 vs N-1…)
-app.post('/api/tournaments/:id/topcut', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/topcut', async (req, res) => {
   const { t, players, matches, table } = await managedTournament(req);
   if (t.phase === 'top') throw new HttpError(400, 'El top cut ya empezó.');
   if (matches.some(m => m.round === t.current_round && !m.result && m.player2_id != null)) throw new HttpError(400, 'Faltan resultados de la ronda actual.');
@@ -868,7 +898,7 @@ app.post('/api/tournaments/:id/topcut', requireAuth, async (req, res) => {
 });
 
 // Deshace la ronda actual (borra sus emparejamientos y resultados)
-app.delete('/api/tournaments/:id/rounds/current', requireAuth, async (req, res) => {
+app.delete('/api/tournaments/:id/rounds/current', async (req, res) => {
   const { t, matches } = await managedTournament(req);
   if (!t.current_round) throw new HttpError(400, 'No hay rondas que deshacer.');
   const wasTop = matches.some(m => m.round === t.current_round && m.topcut);
@@ -880,7 +910,7 @@ app.delete('/api/tournaments/:id/rounds/current', requireAuth, async (req, res) 
 });
 
 // Rehace los emparejamientos de la ronda actual del suizo (p. ej. si alguien se retiró antes de empezar)
-app.post('/api/tournaments/:id/rounds/current/repair', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/rounds/current/repair', async (req, res) => {
   const { t, players, matches } = await managedTournament(req);
   if (!t.current_round || t.phase === 'top') throw new HttpError(400, 'Solo se pueden rehacer los emparejamientos de una ronda de suizo.');
   await repo.deleteRoundMatches(t.id, t.current_round);
@@ -891,7 +921,7 @@ app.post('/api/tournaments/:id/rounds/current/repair', requireAuth, async (req, 
 });
 
 // Intercambia de lugar a dos jugadores en la ronda actual (corrige emparejamientos a mano)
-app.post('/api/tournaments/:id/rounds/current/swap', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/rounds/current/swap', async (req, res) => {
   const { t, matches } = await managedTournament(req);
   const cur = matches.filter(m => m.round === t.current_round).map(m => ({ ...m }));
   const a = String(req.body.a), b = String(req.body.b);
@@ -907,7 +937,7 @@ app.post('/api/tournaments/:id/rounds/current/swap', requireAuth, async (req, re
 });
 
 // Captura o corrige el resultado de cualquier partida (las clasificaciones se recalculan solas)
-app.put('/api/tournaments/:id/matches/:round/:table', requireAuth, async (req, res) => {
+app.put('/api/tournaments/:id/matches/:round/:table', async (req, res) => {
   const { t, matches } = await managedTournament(req);
   const round = Number(req.params.round), table = Number(req.params.table);
   const m = matches.find(x => x.round === round && x.table_no === table);
@@ -951,23 +981,28 @@ app.post('/api/tournaments/:id/report', requireAuth, async (req, res) => {
     else status = 'conflict';
   }
   await repo.putKV(reportsKey(t.id), all);
-  if (status === 'waiting' && !L.tdf) userData.notify(other, { kind: 'tournament', text: `Tu rival reportó el resultado de la mesa ${m.table_no} en ${t.name}. Confírmalo.`, href: `#/torneo/${t.id}` }).catch(() => {});
-  if (status === 'conflict') userData.notify(t.organizer_id, { kind: 'tournament', text: `Mesa ${m.table_no} de ${t.name}: los jugadores reportaron resultados distintos.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  if (status === 'waiting' && !L.tdf && !isGuestId(other)) userData.notify(other, { kind: 'tournament', text: `Tu rival reportó el resultado de la mesa ${m.table_no} en ${t.name}. Confírmalo.`, href: `#/torneo/${t.id}` }).catch(() => {});
+  if (status === 'conflict' && t.organizer_id != null) userData.notify(t.organizer_id, { kind: 'tournament', text: `Mesa ${m.table_no} de ${t.name}: los jugadores reportaron resultados distintos.`, href: `#/torneo/${t.id}` }).catch(() => {});
   res.json({ status });
 });
 
 // Editar datos y configuración del torneo (nombre, fecha, juego, rondas, top cut, registro…)
-app.put('/api/tournaments/:id', requireAuth, async (req, res) => {
+app.put('/api/tournaments/:id', async (req, res) => {
   const { t, matches } = await managedTournament(req);
   const v = validateTournament(req.body, t);
   if (t.status !== 'registration' && v.game !== gameOf(t)) throw new HttpError(400, 'No se puede cambiar el juego de un torneo que ya empezó.');
   const swissPlayed = Math.max(0, ...matches.filter(m => !m.topcut).map(m => m.round));
   if (v.rounds && v.rounds < swissPlayed) throw new HttpError(400, `Ya se jugaron ${swissPlayed} rondas de suizo; no puedes poner menos.`);
-  res.json({ tournament: await repo.updateTournament(t.id, v) });
+  res.json({ tournament: pubTournament(await repo.updateTournament(t.id, v)) });
 });
 
 // Buscar usuarios registrados (para que el organizador los agregue)
-app.get('/api/users-search', requireAuth, async (req, res) => {
+app.get('/api/users-search', async (req, res) => {
+  // Con sesión, o como organizador sin cuenta de un torneo (?t=<id> + su llave)
+  if (!req.user) {
+    const t = req.query.t ? await repo.getTournament(str(String(req.query.t), 40)) : null;
+    if (!t || !isOrganizer(t, null, tKey(req))) return res.status(401).json({ error: 'Debes iniciar sesión.' });
+  }
   const q = str(req.query.q, 40);
   if (q.length < 2) return res.json({ users: [] });
   const users = await repo.searchUsers(q, 12);
@@ -976,9 +1011,24 @@ app.get('/api/users-search', requireAuth, async (req, res) => {
 });
 
 // El organizador agrega a un jugador registrado (también como inscripción tardía con el torneo en curso)
-app.post('/api/tournaments/:id/players', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/players', async (req, res) => {
   const { t, players } = await managedTournament(req);
   if (t.status === 'finished') throw new HttpError(400, 'El torneo ya terminó.');
+  // Jugadores sin cuenta: solo su nombre (uno o varios, uno por renglón)
+  if (req.body.guest_names != null) {
+    const raw = Array.isArray(req.body.guest_names) ? req.body.guest_names : String(req.body.guest_names).split(/\n|,/);
+    const names = [...new Set(raw.map(n => str(String(n), 40).replace(/\s+/g, ' ')).filter(n => n.length >= 2))];
+    if (!names.length) throw new HttpError(400, 'Escribe el nombre del jugador (mínimo 2 letras).');
+    const guests = [...(t.config?.guests || [])];
+    if (guests.length + names.length > 256) throw new HttpError(400, 'Máximo 256 jugadores sin cuenta por torneo.');
+    const taken = new Set(players.map(p => String(p.display_name).toLowerCase()));
+    const dup = names.filter(n => taken.has(n.toLowerCase()));
+    if (dup.length) throw new HttpError(409, `Ya hay un jugador llamado «${dup.join('», «')}». Agrega la inicial del apellido para distinguirlos.`);
+    const at = Date.now();
+    names.forEach((name, i) => guests.push({ id: `g-${randomBytes(5).toString('hex')}`, name, joined_at: new Date(at + i).toISOString() }));
+    await repo.updateTournament(t.id, { config: { ...t.config, guests } });
+    return res.status(201).json({ ok: true, added: names.length, late: t.status === 'running' });
+  }
   const user = req.body.user_id ? await repo.getUser(str(String(req.body.user_id), 40)) : await repo.findUserByUsername(str(req.body.username, 30));
   if (!user || user.blocked) throw new HttpError(404, 'No existe ese usuario registrado.');
   if (players.some(p => sameId(p.user_id, user.id))) throw new HttpError(409, `@${user.username} ya está inscrito.`);
@@ -989,10 +1039,20 @@ app.post('/api/tournaments/:id/players', requireAuth, async (req, res) => {
 });
 
 // Quitar (antes de empezar) o dar de baja (con el torneo en curso) a un jugador; ?undo=1 lo reactiva
-app.delete('/api/tournaments/:id/players/:userId', requireAuth, async (req, res) => {
+app.delete('/api/tournaments/:id/players/:userId', async (req, res) => {
   const { t, players } = await managedTournament(req);
   const p = players.find(x => sameId(x.user_id, req.params.userId));
   if (!p) throw new HttpError(404, 'Ese jugador no está inscrito.');
+  if (p.guest) {
+    const guests = (t.config?.guests || []).map(g => ({ ...g }));
+    const g = guests.find(x => x.id === p.user_id);
+    let out;
+    if (req.query.undo === '1') { g.dropped = 0; out = { dropped: 0 }; }
+    else if (t.status === 'registration') { guests.splice(guests.indexOf(g), 1); out = { removed: true }; }
+    else { g.dropped = Math.max(1, t.current_round); out = { dropped: t.current_round }; }
+    await repo.updateTournament(t.id, { config: { ...t.config, guests } });
+    return res.json({ ok: true, ...out });
+  }
   if (req.query.undo === '1') { await repo.setPlayerDropped(t.id, p.user_id, 0); return res.json({ ok: true, dropped: 0 }); }
   if (t.status === 'registration') { await repo.leaveTournament(t.id, p.user_id); return res.json({ ok: true, removed: true }); }
   await repo.setPlayerDropped(t.id, p.user_id, Math.max(1, t.current_round));
@@ -1008,7 +1068,7 @@ app.get('/api/tournaments/:id/timer', async (req, res) => {
 });
 
 // El organizador controla el reloj: start | pause | resume | add (minutos, puede ser negativo) | reset
-app.post('/api/tournaments/:id/timer', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/timer', async (req, res) => {
   const { t } = await managedTournament(req);
   if (t.status !== 'running' || !t.current_round) throw new HttpError(400, 'El reloj se usa con una ronda en curso.');
   const cur = timerState(t);
@@ -1046,14 +1106,14 @@ app.post('/api/tournaments/:id/timer', requireAuth, async (req, res) => {
 });
 
 // Reabrir un torneo terminado (para corregir algo o jugar otra ronda)
-app.post('/api/tournaments/:id/reopen', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/reopen', async (req, res) => {
   const { t } = await managedTournament(req);
   if (t.status !== 'finished') throw new HttpError(400, 'El torneo no está terminado.');
   await repo.updateTournament(t.id, { status: 'running' });
   res.json({ ok: true });
 });
 
-app.post('/api/tournaments/:id/finish', requireAuth, async (req, res) => {
+app.post('/api/tournaments/:id/finish', async (req, res) => {
   const { t, matches } = await managedTournament(req);
   if (t.status !== 'running') throw new HttpError(400, 'El torneo no está en curso.');
   if (matches.some(m => m.round === t.current_round && !m.result && m.player2_id != null)) throw new HttpError(400, 'Faltan resultados de la ronda actual.');
@@ -1061,10 +1121,10 @@ app.post('/api/tournaments/:id/finish', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete('/api/tournaments/:id', requireAuth, async (req, res) => {
+app.delete('/api/tournaments/:id', async (req, res) => {
   const t = await repo.getTournament(str(req.params.id, 40));
   if (!t) throw new HttpError(404, 'Torneo no encontrado.');
-  if (!isOrganizer(t, req.user)) throw new HttpError(403, 'Solo quien organiza el torneo puede hacer esto.');
+  if (!isOrganizer(t, req.user, tKey(req))) throw new HttpError(403, 'Solo quien organiza el torneo puede hacer esto.');
   // Un torneo importado de TOM se puede quitar siempre (se puede volver a importar); uno de la app, también (con confirmación)
   await repo.deleteTournament(t.id);
   res.json({ ok: true });
@@ -1996,11 +2056,13 @@ async function ranking(game, season) {
   const key = `${game}|${season}`;
   const hit = rankingMem.get(key);
   if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
-  const all = (await repo.listTournaments()).filter(t => gameOf(t) === game && t.source !== 'tdf' && (season === 'all' || String(t.starts_at || t.created_at || '').startsWith(season)))
+  const all = (await repo.listTournaments()).filter(t => gameOf(t) === game && t.source !== 'tdf' && t.organizer_id != null && (season === 'all' || String(t.starts_at || t.created_at || '').startsWith(season)))
     .sort((a, b) => String(a.starts_at || a.created_at).localeCompare(String(b.starts_at || b.created_at)));
   const full = [];
   for (const t of all) {
-    const [matches, players] = await Promise.all([repo.getMatches(t.id), repo.getTournamentPlayers(t.id)]);
+    const [allMatches, players] = await Promise.all([repo.getMatches(t.id), repo.getTournamentPlayers(t.id)]);
+    // Las partidas contra jugadores sin cuenta no cuentan para el Elo
+    const matches = allMatches.filter(m => !isGuestId(m.player1_id) && !isGuestId(m.player2_id));
     if (matches.some(m => m.result)) full.push({ id: t.id, name: t.name, starts_at: t.starts_at || t.created_at, matches, players });
   }
   const data = { players: computeElo(full), tournaments: full.length, seasons: [...new Set((await repo.listTournaments()).filter(t => gameOf(t) === game).map(t => String(t.starts_at || t.created_at || '').slice(0, 4)).filter(Boolean))].sort().reverse() };

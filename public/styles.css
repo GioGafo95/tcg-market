@@ -3931,3 +3931,19 @@ a.pred-card { color: inherit; text-decoration: none; }
 .pset-n { position: absolute; left: 4px; bottom: 4px; padding: 0 .35rem; border-radius: 4px; font-size: .7rem; font-weight: 700; color: #fff; background: rgba(20,14,6,.75); }
 .pset-meta { position: absolute; right: 4px; top: 4px; padding: .05rem .4rem; border-radius: 4px; font-size: .72rem; font-weight: 800; color: #241a05; background: linear-gradient(135deg, #ffe69a, #e2b850); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 @media (max-width: 600px) { .pset-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); } }
+
+/* Torneos sin cuenta: organizador con enlace-llave y jugadores agregados por nombre */
+.guest-tag { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: .7rem; letter-spacing: .02em;
+  background: rgba(120, 100, 70, .14); color: var(--muted, #8a7a62); border: 1px dashed rgba(120, 100, 70, .45); vertical-align: middle; }
+.guest-host { padding: 12px 14px; margin-bottom: 14px; border-radius: 10px; background: rgba(184, 134, 43, .08); border: 1px solid rgba(184, 134, 43, .35); }
+.guest-host p { margin: 0 0 10px; }
+.host-link { border: 1px solid rgba(184, 134, 43, .55); }
+.host-link h3 { margin-top: 0; }
+.host-link .search-row input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: .82rem; }
+.host-link.fresh { box-shadow: 0 0 0 3px rgba(224, 122, 47, .45); animation: hostPulse 1.6s ease-out 2; }
+@keyframes hostPulse { 50% { box-shadow: 0 0 0 7px rgba(224, 122, 47, .15); } }
+.add-player h3 { margin: 18px 0 10px; font-size: 1.05rem; }
+.add-player #addMode { margin-bottom: 10px; }
+.add-mode textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 78px; font: inherit; padding: 10px 12px; border-radius: 8px; }
+.add-mode .t-actions { margin-top: 8px; align-items: center; }
+.add-mode[hidden] { display: none !important; }

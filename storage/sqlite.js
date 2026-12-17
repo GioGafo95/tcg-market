@@ -180,6 +180,29 @@ if (!db.prepare('PRAGMA table_info(matches)').all().some(c => c.name === 'topcut
   }
 }
 
+// Torneos organizados sin cuenta (organizer_id NULL) y partidas contra jugadores sin cuenta (ids "g-…"):
+// se reconstruyen las tablas sin esas restricciones, conservando los datos
+for (const [table, fix] of [
+  ['tournaments', sql => sql.replace(/organizer_id\s+INTEGER NOT NULL/, 'organizer_id  INTEGER')],
+  ['matches', sql => sql.replace(/(player[12]_id\s+INTEGER(?: NOT NULL)?) REFERENCES users\(id\) ON DELETE CASCADE/g, '$1')],
+]) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table).sql;
+  const next = fix(sql);
+  if (next === sql) continue;
+  const colList = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name).join(', ');
+  const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL").all(table).map(r => r.sql);
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(next.replace(new RegExp(`CREATE TABLE "?${table}"?`), `CREATE TABLE ${table}_new`));
+    db.exec(`INSERT INTO ${table}_new (${colList}) SELECT ${colList} FROM ${table}`);
+    db.exec(`DROP TABLE ${table}`);
+    db.exec(`ALTER TABLE ${table}_new RENAME TO ${table}`);
+    for (const q of idx) db.exec(q);
+    db.exec('COMMIT');
+  } catch (err) { db.exec('ROLLBACK'); throw err; } finally { db.exec('PRAGMA foreign_keys = ON'); }
+}
+
 // Migraciones de columnas añadidas después de la primera versión
 const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
 for (const name of ['first_name', 'last_name', 'pokemon_id', 'role', 'konami_id']) {
@@ -256,7 +279,7 @@ const TOURNAMENT_SELECT = `
   SELECT t.*, u.username AS organizer_username, u.display_name AS organizer_name,
     CASE WHEN t.source = 'tdf' THEN t.tdf_players
          ELSE (SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id = t.id) END AS player_count
-  FROM tournaments t JOIN users u ON u.id = t.organizer_id`;
+  FROM tournaments t LEFT JOIN users u ON u.id = t.organizer_id`;
 
 // withData: el detalle incluye los datos importados del TDF; los listados no (son más pesados)
 function tournamentOut(t, withData) {

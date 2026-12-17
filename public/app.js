@@ -188,10 +188,18 @@ async function compressImage(file) {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
+// Llaves de organizador de los torneos creados sin cuenta en este navegador: { [id]: llave }
+const tKeys = {
+  all() { try { return JSON.parse(localStorage.getItem('macai-tkeys') || '{}'); } catch { return {}; } },
+  get(id) { return this.all()[String(id)] || ''; },
+  set(id, key) { const a = this.all(); a[String(id)] = key; try { localStorage.setItem('macai-tkeys', JSON.stringify(a)); } catch { /* sin almacenamiento */ } },
+};
 async function api(path, { method = 'GET', body } = {}) {
+  const tid = /^\/api\/(?:tournaments\/([^/?]+)|users-search\?(?:.*&)?t=([^&]+))/.exec(path);
+  const tkey = tid ? tKeys.get(tid[1] || tid[2]) : '';
   const res = await fetch(path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(tkey ? { 'X-Tournament-Key': tkey } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });
@@ -1661,7 +1669,7 @@ function tournamentTile(t) {
       <div class="card-name">${esc(t.name)}</div>
       <div class="card-meta">📅 ${fmtDate(t.starts_at)}</div>
       ${t.location ? `<div class="card-meta">📍 ${esc(t.location)}</div>` : ''}
-      <div class="card-meta">👥 ${t.player_count} jugador(es)${t.rounds ? ` · ${t.rounds} rondas` : ''} · ${t.source === 'tdf' ? 'importado por' : 'organiza'} @${esc(t.organizer_username)}</div>
+      <div class="card-meta">👥 ${t.player_count} jugador(es)${t.rounds ? ` · ${t.rounds} rondas` : ''} · ${t.source === 'tdf' ? 'importado por' : 'organiza'} ${t.organizer_username ? `@${esc(t.organizer_username)}` : esc(t.organizer_host || '—')}</div>
     </a>`;
 }
 
@@ -1684,9 +1692,9 @@ async function viewTournaments() {
         <h1>La arena del reino</h1>
         <p class="muted">Vincula tus IDs de jugador, inscríbete en torneos de tu zona y entérate al instante de contra quién juegas cada ronda.</p>
       </div>
-      ${currentUser ? `<div class="t-actions">
-        <a class="btn" href="#/torneos/importar">⬆ Importar TDF de TOM</a>
-        <a class="btn primary" href="#/torneos/nuevo">+ Organizar torneo</a></div>` : ''}
+      <div class="t-actions">
+        ${currentUser ? '<a class="btn" href="#/torneos/importar">⬆ Importar TDF de TOM</a>' : ''}
+        <a class="btn primary" href="#/torneos/nuevo">+ Organizar torneo</a></div>
     </div>
 
     ${me ? `
@@ -1723,6 +1731,7 @@ async function viewTournaments() {
         </div>` : ''}`
     : `<div class="empty"><a href="#/login">Inicia sesión</a> o <a href="#/registro">crea una cuenta</a> para vincular tu ID de jugador y entrar a torneos.</div>`}
 
+    ${(hosted => hosted.length ? section('🔑 Organizas desde este navegador', hosted, '') : '')(tournaments.filter(t => tKeys.get(t.id) && !t.organizer_username))}
     ${section('En curso', group('running'), 'No hay torneos en curso.')}
     ${section('Próximos', [...group('registration')].reverse(), 'No hay torneos con inscripciones abiertas.')}
     ${section('Terminados', group('finished'), 'Aún no hay torneos terminados.')}`;
@@ -1758,9 +1767,9 @@ function tournamentFields(t = {}) {
       <div class="field"><label>Minutos por ronda</label><input name="round_minutes" type="number" min="10" max="120" value="${esc(c.round_minutes || 50)}"></div>
     </div>
     <label class="switch"><input type="checkbox" name="open_registration" ${c.open_registration !== false ? 'checked' : ''}><span class="switch-ui"></span>
-      <span><b>Inscripción abierta</b><small>Los jugadores se inscriben solos. Si la apagas, solo tú agregas jugadores registrados.</small></span></label>
+      <span><b>Inscripción abierta</b><small>Los jugadores se inscriben solos. Si la apagas, solo tú agregas a los jugadores (con o sin cuenta).</small></span></label>
     <label class="switch"><input type="checkbox" name="require_id" ${c.require_id !== false ? 'checked' : ''}><span class="switch-ui"></span>
-      <span><b>Pedir ID oficial</b><small>Play! Pokémon ID o KONAMI CARD GAME ID vinculado en el perfil (recomendado para torneos oficiales).</small></span></label>`;
+      <span><b>Pedir ID oficial</b><small>Play! Pokémon ID o KONAMI CARD GAME ID vinculado en el perfil para inscribirse (recomendado para torneos oficiales). No aplica a los jugadores sin cuenta que agregas tú.</small></span></label>`;
 }
 function tournamentBody(f) {
   const d = formData(f);
@@ -1780,7 +1789,6 @@ function bindTournamentFields(f) {
 }
 
 function viewTournamentForm() {
-  if (!requireLogin()) return;
   $app.innerHTML = `
     ${torneosNav('torneos')}
     <p><a href="#/torneos">← Torneos</a></p>
@@ -1788,6 +1796,11 @@ function viewTournamentForm() {
       <h1>Organizar torneo</h1>
       <p class="muted">Suizo con las reglas oficiales de cada juego. Las rondas y el top cut se calculan solos según los jugadores (puedes cambiarlos).</p>
       <form id="f" class="t-form">
+        ${currentUser ? '' : `<div class="guest-host">
+          <p><b>Organiza sin cuenta.</b> Al crearlo te damos un <b>enlace de organizador</b> para administrarlo (se guarda en este navegador).
+            Los jugadores pueden ir sin cuenta: los agregas con su nombre. <a href="#/login">¿Tienes cuenta? Inicia sesión</a>.</p>
+          <div class="field"><label>Tu nombre (organizador)</label><input name="host_name" required minlength="2" maxlength="60" placeholder="ej. Tienda Dragón o Ana López"></div>
+        </div>`}
         ${tournamentFields()}
         <div class="error" id="err"></div>
         <button class="btn primary">Crear torneo</button>
@@ -1798,7 +1811,10 @@ function viewTournamentForm() {
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { tournament } = await api('/api/tournaments', { method: 'POST', body: tournamentBody(f) });
+      const body = tournamentBody(f);
+      if (!currentUser) body.host_name = f.host_name.value;
+      const { tournament, manage_key } = await api('/api/tournaments', { method: 'POST', body });
+      if (manage_key) { tKeys.set(tournament.id, manage_key); viewTournament.fresh = String(tournament.id); }
       toast('¡Torneo creado!'); go(`#/torneo/${tournament.id}`);
     } catch (err) { document.getElementById('err').textContent = err.message; }
   });
@@ -1813,7 +1829,7 @@ async function viewTournament(id) {
   const isMe = (p) => p && myKey != null && String(p.user_id) === String(myKey);
   const multiCat = isTdf && (t.categories || []).length > 1;
   const nameOf = (p) => (p ? `${p.username ? `<a href="#/vendedor/${encodeURIComponent(p.username)}">${esc(p.display_name)}</a> <span class="muted">@${esc(p.username)}</span>`
-                                           : esc(p.display_name)}` : '—');
+                                           : `${esc(p.display_name)}${p.guest ? ' <span class="guest-tag" title="Jugador sin cuenta, agregado por quien organiza">sin cuenta</span>' : ''}`}` : '—');
   // Ronda en curso de cada categoría (en un TDF cada categoría numera sus rondas)
   const lastRound = {};
   for (const r of d.rounds) lastRound[r.category || ''] = Math.max(lastRound[r.category || ''] || 0, r.round);
@@ -1854,13 +1870,13 @@ async function viewTournament(id) {
         ${isTdf ? `<span class="badge t-tom">Importado de TOM</span> ${(t.categories || []).map(c => `<span class="badge cond">${esc(c)}</span>`).join(' ')}` : ''}
         <h1>${esc(t.name)}</h1>
         <p class="muted">📅 ${fmtDate(t.starts_at)}${t.location ? ` · 📍 ${esc(t.location)}` : ''} · 👥 ${t.player_count} jugador(es) ·
-          ${isTdf ? `organiza ${esc(t.organizer_tom || '—')} · importado por @${esc(t.organizer_username)}` : `organiza @${esc(t.organizer_username)}`}</p>
+          ${isTdf ? `organiza ${esc(t.organizer_tom || '—')} · importado por @${esc(t.organizer_username)}` : `organiza ${t.organizer_username ? `@${esc(t.organizer_username)}` : esc(t.organizer_host || '—')}`}</p>
       </div>
       <div class="t-actions">
         ${t.status === 'registration' && currentUser
           ? (me.joined ? '<button class="btn" id="leave">Salir del torneo</button>' : d.tournament.config?.open_registration === false ? '<span class="badge cond">El organizador agrega a los jugadores</span>' : '<button class="btn primary" id="join">Inscribirme</button>')
           : ''}
-        ${!currentUser && t.status === 'registration' ? '<a class="btn primary" href="#/login">Inicia sesión para inscribirte</a>' : ''}
+        ${!currentUser && t.status === 'registration' && !d.can_manage ? '<a class="btn primary" href="#/login">Inicia sesión para inscribirte</a>' : ''}
       </div>
     </div>
     <div class="error" id="err"></div>
@@ -1910,6 +1926,13 @@ async function viewTournament(id) {
         </div>
       </div>` : ''}
 
+    ${d.can_manage && !isTdf && tKeys.get(id) && !t.organizer_username ? `<div class="panel host-link${viewTournament.fresh === String(id) ? ' fresh' : ''}">
+      <h3>🔑 Tu enlace de organizador</h3>
+      <p class="muted">Organizas este torneo sin cuenta: este enlace es la llave para administrarlo. Guárdalo (o mándatelo por WhatsApp) para abrirlo desde otro teléfono o computadora. No lo compartas con los jugadores.</p>
+      <div class="search-row"><input id="hostLink" readonly value="${esc(`${location.origin}${location.pathname}#/torneo/${id}?llave=${encodeURIComponent(tKeys.get(id))}`)}">
+        <button type="button" class="btn small primary" id="copyHost">Copiar</button></div>
+      <p class="card-meta">Para el público, comparte el enlace normal del torneo: <b>${esc(`${location.origin}${location.pathname}#/torneo/${id}`)}</b></p>
+    </div>` : ''}
     ${d.can_manage && !isTdf ? organizerPanel(d) : ''}
 
     ${t.status === 'finished' ? standingsHTML : ''}
@@ -1932,7 +1955,7 @@ async function viewTournament(id) {
     ${isTdf ? '<p class="muted">Los jugadores con cuenta en la app aparecen con su usuario; los demás, con nombre e inicial del apellido.</p>' : ''}
     ${d.players.length ? `<div class="panel" style="overflow-x:auto">
       <table class="mine"><thead><tr><th>Jugador</th>${isTdf ? '<th>Categoría</th>' : '<th>Zona</th><th>Deck</th>'}${d.can_manage ? `<th>${d.rules?.game === 'yugioh' ? 'CARD GAME ID' : 'ID Pokémon'}</th>` : ''}${d.can_manage && !isTdf ? '<th></th>' : ''}</tr></thead>
-      <tbody>${d.players.map(p => `<tr class="${isMe(p) ? 'mine-row' : ''}${p.dropped ? ' dropped' : ''}"><td>${nameOf(p)}${p.dropped ? ` <span class="badge cond">Retirado R${p.dropped}</span>` : ''}</td><td>${esc((isTdf ? p.category : p.location) || '—')}</td>${isTdf ? '' : `<td>${esc(p.deck || '—')}</td>`}${d.can_manage ? `<td class="mono">${esc((d.rules?.game === 'yugioh' ? p.konami_id : p.pokemon_id) || '—')}</td>` : ''}${d.can_manage && !isTdf ? `<td class="actions">${t.status === 'registration' ? `<button class="btn small" data-rm="${esc(p.user_id)}">Quitar</button>` : p.dropped ? `<button class="btn small" data-undrop="${esc(p.user_id)}">Reactivar</button>` : t.status === 'running' ? `<button class="btn small" data-drop="${esc(p.user_id)}">Dar de baja</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>
+      <tbody>${d.players.map(p => `<tr class="${isMe(p) ? 'mine-row' : ''}${p.dropped ? ' dropped' : ''}"><td>${nameOf(p)}${p.dropped ? ` <span class="badge cond">Retirado R${p.dropped}</span>` : ''}</td><td>${esc((isTdf ? p.category : p.location) || '—')}</td>${isTdf ? '' : `<td>${esc(p.deck || '—')}</td>`}${d.can_manage ? `<td class="mono">${p.guest ? '<span class="muted">—</span>' : esc((d.rules?.game === 'yugioh' ? p.konami_id : p.pokemon_id) || '—')}</td>` : ''}${d.can_manage && !isTdf ? `<td class="actions">${t.status === 'registration' ? `<button class="btn small" data-rm="${esc(p.user_id)}">Quitar</button>` : p.dropped ? `<button class="btn small" data-undrop="${esc(p.user_id)}">Reactivar</button>` : t.status === 'running' ? `<button class="btn small" data-drop="${esc(p.user_id)}">Dar de baja</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>
     </div>` : '<p class="muted">Todavía no hay jugadores inscritos.</p>'}`;
 
   const reload = () => viewTournament(id);
@@ -2027,6 +2050,12 @@ async function viewTournament(id) {
   bindPokemonIdForm(reload);
   bindKonamiIdForm(reload);
   if (d.can_manage && !isTdf) bindOrganizer(d, id, reload);
+  document.getElementById('copyHost')?.addEventListener('click', async () => {
+    const inp = document.getElementById('hostLink');
+    try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand('copy'); }
+    toast('Enlace de organizador copiado');
+  });
+  viewTournament.fresh = null;
   if (!isTdf && t.status === 'running' && d.timer) bindTimer(d, id, reload);
 }
 
@@ -2154,9 +2183,17 @@ function organizerPanel(d) {
       </details>` : ''}
       ${t.status !== 'finished' ? `
       <div class="add-player">
-        <label>➕ Agregar jugador registrado${t.status === 'running' ? ' (entra desde la siguiente ronda)' : ''}</label>
-        <div class="search-row"><input id="playerSearch" type="search" placeholder="Busca por usuario o nombre…" autocomplete="off"></div>
-        <div id="playerResults" class="player-results"></div>
+        <h3>➕ Agregar jugadores${t.status === 'running' ? ' <small class="muted">(entran desde la siguiente ronda)</small>' : ''}</h3>
+        <div class="segmented" id="addMode"><button type="button" data-mode="guest" class="active">Sin cuenta</button><button type="button" data-mode="user">Con cuenta en Macai</button></div>
+        <form id="guestForm" class="add-mode" data-mode="guest">
+          <textarea name="names" rows="3" maxlength="4000" placeholder="Escribe un nombre por renglón&#10;ej. Ana López&#10;Carlos R."></textarea>
+          <div class="t-actions"><button class="btn primary small">Agregar</button><span class="card-meta">Solo se pide el nombre. Sus resultados los capturas tú.</span></div>
+        </form>
+        <div class="add-mode" data-mode="user" hidden>
+          <div class="search-row"><input id="playerSearch" type="search" placeholder="Busca por usuario o nombre…" autocomplete="off"></div>
+          <div id="playerResults" class="player-results"></div>
+          <p class="card-meta">Los jugadores con cuenta ven su mesa, reportan su resultado y suman al ranking.</p>
+        </div>
       </div>` : ''}
       <details class="manual org-tools"><summary>⚙️ Configuración del torneo</summary>
         <form id="tEdit" class="t-form">${tournamentFields({ ...t, starts_at: String(t.starts_at).slice(0, 16) })}
@@ -2181,7 +2218,22 @@ function bindOrganizer(d, id, reload) {
   $app.querySelectorAll('[data-drop]').forEach(b => b.addEventListener('click', () => confirm('¿Dar de baja a este jugador? Ya no se le empareja; su récord se conserva.') && call(`/players/${b.dataset.drop}`, { method: 'DELETE' }, 'Jugador dado de baja')));
   $app.querySelectorAll('[data-undrop]').forEach(b => b.addEventListener('click', () => call(`/players/${b.dataset.undrop}?undo=1`, { method: 'DELETE' }, 'Jugador reactivado')));
 
-  // Buscar y agregar jugadores registrados
+  // Agregar jugadores: sin cuenta (por nombre) o registrados (búsqueda)
+  document.getElementById('addMode')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]'); if (!b) return;
+    $app.querySelectorAll('#addMode button').forEach(x => x.classList.toggle('active', x === b));
+    $app.querySelectorAll('.add-mode').forEach(x => { x.hidden = x.dataset.mode !== b.dataset.mode; });
+    $app.querySelector(`.add-mode[data-mode="${b.dataset.mode}"] textarea, .add-mode[data-mode="${b.dataset.mode}"] input`)?.focus();
+  });
+  document.getElementById('guestForm')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const names = e.target.names.value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (!names.length) return;
+    try {
+      const r = await api(`/api/tournaments/${id}/players`, { method: 'POST', body: { guest_names: names } });
+      toast(r.added === 1 ? 'Jugador agregado' : `${r.added} jugadores agregados`); reload();
+    } catch (err) { toast(err.message); document.getElementById('err').textContent = err.message; }
+  });
   const input = document.getElementById('playerSearch'), out = document.getElementById('playerResults');
   let timer;
   input?.addEventListener('input', () => {
@@ -2189,7 +2241,7 @@ function bindOrganizer(d, id, reload) {
     const q = input.value.trim();
     if (q.length < 2) { out.innerHTML = ''; return; }
     timer = setTimeout(async () => {
-      const { users } = await api(`/api/users-search?q=${encodeURIComponent(q)}`);
+      const { users } = await api(`/api/users-search?q=${encodeURIComponent(q)}&t=${encodeURIComponent(id)}`);
       const inT = new Set(d.players.map(p => String(p.user_id)));
       const needId = d.tournament.config?.require_id !== false;
       out.innerHTML = users.map(u => {
@@ -2197,7 +2249,7 @@ function bindOrganizer(d, id, reload) {
         return `<div class="pr-row"><span><b>${esc(u.display_name)}</b> <span class="muted">@${esc(u.username)}${u.location ? ' · ' + esc(u.location) : ''}</span>
           ${has ? '<span class="badge legal">ID vinculado</span>' : '<span class="badge cond">Sin ID</span>'}</span>
           ${inT.has(String(u.id)) ? '<span class="card-meta">Ya inscrito</span>' : `<button class="btn small" data-add="${esc(u.id)}" ${needId && !has ? 'title="Necesita vincular su ID"' : ''}>Agregar</button>`}</div>`;
-      }).join('') || '<p class="card-meta">Sin coincidencias. El jugador debe tener cuenta en Macai TCG.</p>';
+      }).join('') || '<p class="card-meta">Sin coincidencias. Si no tiene cuenta, agrégalo en <b>Sin cuenta</b> solo con su nombre.</p>';
       out.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => call('/players', { method: 'POST', body: { user_id: b.dataset.add } }, 'Jugador agregado')));
     }, 250);
   });
@@ -5346,7 +5398,10 @@ async function route(parts, params) {
       case 'editar': return await viewListingForm(parts[1]);
       case 'perfil': return viewProfile();
       case 'torneos': return parts[1] === 'nuevo' ? viewTournamentForm() : parts[1] === 'importar' ? viewTdfImport() : await viewTournaments();
-      case 'torneo': return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
+      case 'torneo':
+        // Enlace de organizador (#/torneo/<id>?llave=…): guarda la llave en este navegador y la quita de la barra
+        if (params.get('llave')) { tKeys.set(parts[1], params.get('llave')); history.replaceState(null, '', `#/torneo/${parts[1]}`); }
+        return parts[2] === 'reloj' ? await viewTournamentClock(parts[1]) : await viewTournament(parts[1]);
       case 'admin': return await viewAdmin(params);
       case 'busco': { const r = await viewWanted({ $app, api, esc, toast, go, user: () => currentUser, requireLogin, safeImg, money, GAME_LABEL, CONDITIONS, SEARCH_HINT, mercadoNav }, params, parts[1]);
         if (parts[1] === 'nueva') prefillLookup(params);

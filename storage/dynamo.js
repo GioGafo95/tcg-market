@@ -636,7 +636,7 @@ const matchSK = (round, table) => `MATCH#${String(round).padStart(3, '0')}#${Str
 
 // Añade a cada torneo el usuario y nombre de quien lo organiza
 async function withOrganizers(list) {
-  const users = await getUsers(list.map(t => t.organizer_id));
+  const users = await getUsers(list.map(t => t.organizer_id).filter(id => id != null));
   return list.map(t => {
     const u = users.get(t.organizer_id) || {};
     return { ...t, player_count: t.player_count || 0, organizer_username: u.username, organizer_name: u.display_name };
