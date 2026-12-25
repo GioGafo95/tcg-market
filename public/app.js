@@ -1,5 +1,6 @@
 // Macai TCG — SPA en JavaScript puro con rutas por hash (#/...)
 import { sceneSVG, emblemSVG } from './scene.js';
+import { rsz, imgAttrs, bucket } from './img.js';
 import { SECTIONS, SECTION_LABEL, CATEGORY_LABEL, MAX_QTY, deckSummary, deckToText, parseDeckText, mergeCards, sortPokemonDeck, TRAINER_TYPES, TRAINER_LABEL, limitlessCardImage,
   sortYgoDeck, YGO_FRAMES, YGO_FRAME_LABEL, parseYdk, parseYdke, looksLikeYdk, deckToYdk, deckToYdke, ygoPasscode } from './deck-rules.js';
 import { parseLog, analyze, guessDeck, turnSummary } from './ptcgl-log.js';
@@ -449,7 +450,7 @@ function cardTile(l, { showSeller = true } = {}) {
   const cat = ACC_CATEGORIES[l.category];
   return `
     <a class="card ${acc ? 'acc' : ''}" href="#/carta/${l.id}">
-      <div class="card-img">${img ? `<img src="${esc(img)}" alt="${esc(l.card_name)}" loading="lazy">`
+      <div class="card-img">${img ? `<img ${imgAttrs(img, 230, { sizes: '(max-width: 600px) 46vw, 230px' })} alt="${esc(l.card_name)}" loading="lazy" decoding="async">`
                                   : `<span class="placeholder">${acc ? cat?.icon || '✨' : '✦'}</span>`}
         ${l.photo_count ? `<span class="photo-badge" title="Fotos reales del vendedor">📷 ${l.photo_count}</span>` : ''}</div>
       <div class="card-body">
@@ -611,7 +612,7 @@ async function viewCatalog(params) {
   // Hasta tres cartas reales flotando en la portada (o dorsos decorativos si aún no hay)
   const showcase = listings.filter(coverImg).slice(0, 3);
   const floaters = [0, 1, 2].map(i => showcase[i]
-    ? `<a class="floater f${i}" href="#/carta/${showcase[i].id}"><img src="${esc(coverImg(showcase[i]))}" alt="${esc(showcase[i].card_name)}"></a>`
+    ? `<a class="floater f${i}" href="#/carta/${showcase[i].id}"><img ${imgAttrs(coverImg(showcase[i]), 160)} alt="${esc(showcase[i].card_name)}" decoding="async"></a>`
     : `<div class="floater f${i} back"><span>✦</span></div>`).join('');
 
   // Con sesión iniciada la portada es más baja y muestra accesos rápidos; sin sesión, la portada completa
@@ -1095,7 +1096,7 @@ async function viewMine(params = new URLSearchParams()) {
           <thead><tr><th></th><th>Publicación</th><th>Juego</th><th>Estado</th><th>Precio</th><th>Cant.</th><th>Venta</th><th></th></tr></thead>
           <tbody>${listings.map(l => `
             <tr>
-              <td>${coverImg(l) ? `<img src="${esc(coverImg(l))}" alt="" loading="lazy">` : ''}</td>
+              <td>${coverImg(l) ? `<img ${imgAttrs(coverImg(l), 60)} alt="" loading="lazy" decoding="async">` : ''}</td>
               <td><a href="#/carta/${l.id}">${esc(l.card_name)}</a><div class="card-meta">${isAcc(l) ? `${ACC_CATEGORIES[l.category]?.icon || ''} ${esc(ACC_CATEGORIES[l.category]?.label || 'Accesorio')}${l.set_name ? ' · ' + esc(l.set_name) : ''}` : esc([l.set_name, l.card_code].filter(Boolean).join(' · '))}</div></td>
               <td><span class="badge ${l.game}">${GAME_LABEL[l.game] || ''}</span></td>
               <td>${esc(condLabel(l))}</td>
@@ -4106,12 +4107,12 @@ function eventCard(ev, sprites, hidden, src, iconOf = d => deckIcons(d, sprites)
 
 // Lista del campeón agrupada por tipo: [[copias, nombre, categoría p|t|e, imagen]]
 // Cartas de Yu-Gi-Oh! en las listas: siempre la imagen grande (421 px), para que se vean nítidas en cualquier pantalla
-const ygoFull = img => (img || '').replace(/^\/img\/ygo\/small\//, '/img/ygo/full/');
+const ygoFull = img => { const m = /\/img\/ygo\/(?:small|full)(?:\/w\d+)?\/(\d{1,10})\.(?:jpg|webp)/.exec(img || ''); return m ? rsz(`/img/ygo/full/${m[1]}.jpg`, 800) : (img || ''); };
 // Carta de Yu-Gi-Oh! en una cuadrícula: la grande (813 px) reducida a ~90 px se ve granulada en pantallas normales,
 // así que el navegador elige la miniatura (168 px) cuando le basta y la grande solo en pantallas de alta densidad.
 const ygoSrcset = (img, sizes = '(max-width: 700px) 80px, 120px') => {
   const m = /^\/img\/ygo\/(?:small|full)\/(\d{1,10})\.jpg$/.exec(img || '');
-  return m ? `src="/img/ygo/small/${m[1]}.jpg" srcset="/img/ygo/small/${m[1]}.jpg 168w, /img/ygo/full/${m[1]}.jpg 813w" sizes="${sizes}"` : `src="${esc(img)}"`;
+  return m ? imgAttrs(`/img/ygo/small/${m[1]}.jpg`, 120, { sizes }) : `src="${esc(img)}"`;
 };
 // Si una imagen no carga: un respaldo con el nombre de la carta (no el ícono roto del navegador)
 // Imagen de carta que falló por un error pasajero del servidor: se reintenta 2 veces; si sigue, queda el reverso
@@ -4120,12 +4121,13 @@ const ygoSrcset = (img, sizes = '(max-width: 700px) 80px, 120px') => {
 document.addEventListener('load', ev => {
   const im = ev.target;
   if (!(im instanceof HTMLImageElement) || im.dataset.hq || im.srcset) return;
-  const m = /\/img\/ygo\/small\/(\d{1,10})\.jpg/.exec(im.currentSrc || im.src);
-  // La miniatura mide 168 px: solo se cambia cuando se mostraría bastante más grande que eso
-  if (!m || im.clientWidth * (window.devicePixelRatio || 1) < 190) return;
+  const m = /\/img\/ygo\/(small|art)\/(\d{1,10})\.jpg/.exec(im.currentSrc || im.src);
+  // Solo se cambia cuando se mostraría bastante más grande que la imagen que cargó; se pide el ancho justo en WebP
+  const need = im.clientWidth * (window.devicePixelRatio || 1);
+  if (!m || need < im.naturalWidth * 1.15) return;
   im.dataset.hq = '1';
   const hi = new Image();
-  hi.src = `/img/ygo/full/${m[1]}.jpg`;
+  hi.src = rsz(`/img/ygo/${m[1] === 'small' ? 'full' : 'art'}/${m[2]}.jpg`, Math.min(need, 800));
   hi.decode().then(() => { if (im.isConnected) im.src = hi.src; }).catch(() => {});
 }, true);
 window.ygoImgRetry = im => {
@@ -4158,7 +4160,7 @@ function champListHTML(list, emptyMsg = 'La lista del campeón aún no está pub
         const y = id ? ` data-ygo="${esc(id)}" data-ygo-link title="${n}× ${esc(name)}"` : ` title="${n}× ${esc(name)}"`;
         const ban = inf && inf.l < 3 ? banBadge(inf.l, true) : '';
         return img
-          ? `<figure class="ev-cardimg"${y}><img ${ygo ? ygoSrcset(img) : `src="${esc(img)}"`} alt="${esc(name)}" loading="lazy" decoding="async">${ban}<b>${n}</b></figure>`
+          ? `<figure class="ev-cardimg"${y}><img ${ygo ? ygoSrcset(img) : imgAttrs(img, 120, { sizes: '(max-width: 700px) 80px, 120px' })} alt="${esc(name)}" loading="lazy" decoding="async">${ban}<b>${n}</b></figure>`
           : `<figure class="ev-cardimg noimg"${y}><span>${esc(name)}</span>${ban}<b>${n}</b></figure>`; }).join('')}</div></div>`;
   }).join('')}</div>`;
 }
@@ -4320,7 +4322,7 @@ function compareHTML(cards, A, who) {
   const techs = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ r }) => !r || r.pct < 30).sort((a, b) => (a.r?.pct || 0) - (b.r?.pct || 0));
   const cut = ref.filter(c => c.pct >= 65 && !mineNames.has(c.name.toLowerCase())).sort((a, b) => b.pct - a.pct);
   const copies = mine.map(x => ({ x, r: byName.get(x[1].toLowerCase()) })).filter(({ x, r }) => r?.pct >= 65 && r.dist && x[0] !== mode(r));
-  const item = (id, name, tag, note) => `<li data-ygo="${esc(id)}" data-ygo-link><img src="/img/ygo/art/${esc(id)}.jpg" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+  const item = (id, name, tag, note) => `<li data-ygo="${esc(id)}" data-ygo-link><img ${imgAttrs(`/img/ygo/art/${esc(id)}.jpg`, 48)} alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
     <div><b>${esc(name)}</b><small>${note}</small></div><span class="cmp-tag">${tag}</span></li>`;
   const col = (cls, icon, title, hint, items) => `<div class="cmp-col ${cls}"><header>${iconSVG(icon)}<div><h4>${title} <span>${items.length}</span></h4><p>${hint}</p></div></header>
     ${items.length ? `<ul class="cmp-list">${items.join('')}</ul>` : '<p class="cmp-none">Ninguna: aquí coincide con lo normal.</p>'}</div>`;
@@ -4482,7 +4484,7 @@ async function loadCards(game) {
 // Imagen de una carta de Yu-Gi-Oh! (guardada en nuestro almacenamiento) o una inicial si aún no está
 // Miniatura de un deck: el arte recortado de su carta principal (624 px, nítido a cualquier tamaño)
 const ygoFace = (id, images, name = '?') => (id && (images?.[id] || /^\d{1,10}$/.test(String(id)))
-  ? `<img class="ygo-face" src="${/^\d{1,10}$/.test(String(id)) ? `/img/ygo/art/${esc(id)}.jpg` : esc(images[id])}" alt="" loading="lazy" decoding="async" data-ygo="${esc(id)}">`
+  ? `<img class="ygo-face" ${/^\d{1,10}$/.test(String(id)) ? imgAttrs(`/img/ygo/art/${esc(id)}.jpg`, 64) : `src="${esc(images[id])}"`} alt="" loading="lazy" decoding="async" data-ygo="${esc(id)}">`
   : `<span class="deck-ico fallback" ${id ? `data-ygo="${esc(id)}"` : ''}>${esc(String(name)[0] || '?')}</span>`);
 const tierBadge = t => (t ? `<span class="tier t${t}">Tier ${t}</span>` : '<span class="tier">—</span>');
 
@@ -5273,7 +5275,7 @@ async function viewAdmin(params) {
         && (!st || (st === 'blocked' ? l.seller_blocked : l.status === st)));
       document.getElementById('lRows').innerHTML = rows.map(l => `
         <tr>
-          <td>${coverImg(l) ? `<img src="${esc(coverImg(l))}" alt="" loading="lazy">` : ''}</td>
+          <td>${coverImg(l) ? `<img ${imgAttrs(coverImg(l), 60)} alt="" loading="lazy" decoding="async">` : ''}</td>
           <td><a href="#/carta/${l.id}">${esc(l.card_name)}</a>
             <div class="card-meta">${isAcc(l) ? esc(ACC_CATEGORIES[l.category]?.label || 'Accesorio') : `<span class="badge ${l.game}">${GAME_LABEL[l.game] || ''}</span> ${esc([l.set_name, l.card_code].filter(Boolean).join(' · '))}`}</div></td>
           <td><a href="#/vendedor/${encodeURIComponent(l.username || '')}">@${esc(l.username)}</a>${l.seller_blocked ? ' <span class="badge sold">Suspendida</span>' : ''}</td>

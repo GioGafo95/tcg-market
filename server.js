@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { repo, STORAGE, putFile, deleteFile, publicUrl, uploadsHandler, putPrivateFile, getPrivateFile, deletePrivateFile, getFile, fileExists } from './storage/index.js';
 import { buildArchetypes } from './ygo-power.js';
 import { createYgoDb } from './ygo-db.js';
+import { createImages, sharpStatus } from './img-service.js';
 import { refreshPrices } from './ygo-prices.js';
 import { mountLeague } from './league-routes.js';
 import { searchCards, getCardByRef, cacheRefImage, pokemonCardInfo, pokemonCardText, ygoResolve } from './cards.js';
@@ -95,7 +96,7 @@ app.set('json replacer', (_k, v) => {
   return v;
 });
 
-app.get('/healthz', (_req, res) => res.json({ ok: true, storage: STORAGE }));
+app.get('/healthz', async (_req, res) => res.json({ ok: true, storage: STORAGE, arch: process.arch, images: await sharpStatus() }));
 
 // ---------- Utilidades ----------
 
@@ -2105,6 +2106,8 @@ const banById = async () => {
   return banIdMemo.map;
 };
 ygoDb.mount(app, { banMap: banById });
+// Imágenes adaptables (WebP al ancho que se muestra)
+createImages({ getFile, putFile, ygoImage: (kind, id) => ygoDb.image(kind, id) }).mount(app);
 
 // ---------- Liga El Lobby ----------
 mountLeague(app, { repo, requireAuth, requireAdmin, HttpError, str, sameId, isAdmin, putPrivateFile, getPrivateFile, deletePrivateFile });

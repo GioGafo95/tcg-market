@@ -1,6 +1,7 @@
 // Yu-Gi-Oh!: ficha de carta, banlist TCG y sets (con valor esperado de un sobre).
 // Se carga solo al abrir estas páginas (import dinámico desde app.js) y recibe las utilidades comunes en ctx.
 import { banBadge } from '../card-preview.js';
+import { imgAttrs } from '../img.js';
 
 let ctx;
 const e = v => ctx.esc(v);
@@ -95,12 +96,13 @@ export async function viewYgoCard(c, id) {
 // ---------- Sets ----------
 // Imagen del producto (caja, sobre o tin). Si no hay, una tapa con el código del set.
 // (Se intenta aunque YGOPRODeck no la marque en su lista: a veces sí la tiene. Si falla por saturación, se reintenta.)
-const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.code ? `<img src="/img/ygo/set/${e(s.code)}.jpg" data-code="${e(s.code)}" alt="" loading="lazy" decoding="async"
+const setPic = s => `<span class="set-pic"><span class="set-ph">${e(s.code)}</span>${s.code ? `<img ${imgAttrs(`/img/ygo/set/${s.code}.jpg`, 240, { sizes: '(max-width: 700px) 45vw, 240px' })} data-code="${e(s.code)}" alt="" loading="lazy" decoding="async"
   onload="this.parentNode.classList.add('ok')" onerror="ygoSetImgFail(this)">` : ''}</span>`;
 // Sin imagen del producto: se reintenta una vez y luego se usa el arte de una carta del set
 window.ygoSetImgFail ??= im => {
   const n = Number(im.dataset.retry || 0);
-  if (n === 0) { im.dataset.retry = 1; setTimeout(() => { im.src = `${im.src.split('?')[0]}?r=1`; }, 2500); return; }
+  // Primer fallo: se reintenta con la imagen original (sin las versiones redimensionadas)
+  if (n === 0) { im.dataset.retry = 1; setTimeout(() => { im.removeAttribute('srcset'); im.src = `/img/ygo/set/${im.dataset.code}.jpg?r=1`; }, 1500); return; }
   if (n === 1 && im.dataset.code) { im.dataset.retry = 2; im.parentNode.classList.add('art'); im.src = `/img/ygo/setart/${im.dataset.code}.jpg`; return; }
   im.parentNode.classList.add('fail');
 };

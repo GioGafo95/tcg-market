@@ -1,5 +1,6 @@
 // Pokémon: tier list combinada (eventos oficiales + torneos online de Limitless) y ficha de cada deck con su lista
 // promedio, cartas que juega, enfrentamientos, cómo ganarle y resultados recientes. Mismo diseño que la de Yu-Gi-Oh!.
+import { imgAttrs } from '../img.js';
 import { iconSVG } from '../icons.js';
 import { parseDeckText } from '../deck-rules.js';
 
@@ -34,7 +35,7 @@ const deckTile = (a, sprites, big, eager) => {
   const art = artworkOf(a, sprites);
   const t = trendOf(a);
   return `<a class="arch-tile pkm ${big ? 'big' : ''}" href="${pkmDeckHref(a.name)}" title="${e(a.name)}">
-    <span class="at-art ${art?.cls || ''}">${art ? `<img src="${e(art.src)}" alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
+    <span class="at-art ${art?.cls || ''}">${art ? `<img ${imgAttrs(art.src, big ? 460 : 260, { sizes: big ? '(max-width: 700px) 64vw, 460px' : '(max-width: 700px) 44vw, 260px' })} alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
     ${seal(a.power, 'at-power')}
     ${t != null && Math.abs(t) >= 0.5 ? `<span class="at-trend ${t > 0 ? 'up' : 'down'}" title="Cambio de uso en 2 semanas">${t > 0 ? '▲' : '▼'} ${Math.abs(t).toFixed(1)}</span>` : ''}
     <span class="at-info"><b>${icons(a, sprites)} ${e(a.name)}</b>
@@ -177,7 +178,7 @@ export async function viewPkmDeck(c, name) {
   const art = artworkOf(a, sprites);
   const ucard = (x, i) => `<article class="usage-card" data-kind="${e(x.category || '')}">
       <button type="button" class="uc-img" ${x.img ? `data-zoom="${e(x.img.replace('/low.webp', '/high.webp').replace('_SM.png', '_LG.png'))}" data-label="${e(x.name)}"` : ''}>
-        ${x.img ? `<img src="${e(x.img)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">` : ''}
+        ${x.img ? `<img ${imgAttrs(x.img, 120)} alt="" loading="lazy" decoding="async" onerror=""this.style.display='none'">` : ''}
         <span class="uc-seal">${i + 1}</span>${x.role ? `<span class="uc-ribbon ${x.role}" title="${ROLE_TIP[x.role]}">${ROLE[x.role]}</span>` : ''}</button>
       <b class="one-line" title="${e(x.name)}">${e(x.name)}</b>
       <div class="uc-bar"><i style="width:${Math.min(100, x.pct)}%"></i></div>
@@ -189,7 +190,7 @@ export async function viewPkmDeck(c, name) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('meta', 'pokemon')}
     <header class="arch-hero pkm">
-      <span class="ah-art ${art?.cls || ''}">${art ? `<img src="${e(art.src)}" alt="" decoding="async" fetchpriority="high">` : ''}</span><span class="ah-shade"></span>
+      <span class="ah-art ${art?.cls || ''}">${art ? `<img ${imgAttrs(art.src, 640, { sizes: '100vw' })} alt="" decoding="async" fetchpriority="high">` : ''}</span><span class="ah-shade"></span>
       <div class="ah-content">
         <a class="ah-back" href="#/competitivo">← Tier list</a>
         <div class="ah-badges">${a.tier != null ? `<span class="tier t${a.tier}">${iconSVG(TIER_LORE[a.tier][1])} Tier ${a.tier} · ${TIER_LORE[a.tier][0]}</span>` : '<span class="tier">Rogue</span>'}<span class="ah-rank">#${a.rank} de ${a.total}</span></div>
@@ -214,7 +215,7 @@ export async function viewPkmDeck(c, name) {
       </div>
       <div class="sug-list">${Object.entries(CAT).map(([k, t]) => { const xs = sug.filter(x => x.category === k); return xs.length ? `<div><h3>${t} <small>${xs.reduce((n, x) => n + x.qty, 0)}</small></h3>
         <div class="vdeck">${xs.map(x => `<button type="button" class="vcard" ${x.img ? `data-zoom="${e(x.img.replace('/low.webp', '/high.webp').replace('_SM.png', '_LG.png'))}" data-label="${e(x.name)}"` : ''} title="${e(x.name)}">
-          ${x.img ? `<img src="${e(x.img)}" alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
+          ${x.img ? `<img ${imgAttrs(x.img, 120)} alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
           <span class="vc-qty">×${x.qty}</span></button>`).join('')}</div></div>` : ''; }).join('')}</div>
     </section>` : ''}
     ${a.cards?.list?.length ? `<section class="panel" id="archCards"><div class="panel-title"><h2>🃏 Cartas que juega</h2><span class="card-meta">En ${a.cards.lists} listas recientes · % de listas y copias promedio</span></div>

@@ -2,11 +2,12 @@
 // cartas que juega (núcleo, flexibles y techs, con sus copias), costo en pesos, enfrentamientos y cómo ganarle.
 import { archHref, artUrl } from './ygo.js';
 import { iconSVG } from '../icons.js';
+import { imgAttrs } from '../img.js';
 
 let ctx;
 const e = v => ctx.esc(v);
 const pctf = (n, d = 1) => (n == null ? '—' : `${Number(n).toFixed(d)}%`);
-const face = (id, img, name) => (id && (img[id] || artUrl(id)) ? `<img class="ygo-face" src="${e(artUrl(id) || img[id])}" alt="" loading="lazy" decoding="async" data-ygo="${e(id)}">`
+const face = (id, img, name) => (id && (img[id] || artUrl(id)) ? `<img class="ygo-face" ${artUrl(id) ? imgAttrs(artUrl(id), 64) : `src="${e(img[id])}"`} alt="" loading="lazy" decoding="async" data-ygo="${e(id)}">`
   : `<span class="deck-ico fallback">${e(String(name || '?')[0])}</span>`);
 const TIER_DESC = { 0: 'Domina el formato', 1: 'Para ganar torneos', 2: 'Competitivo', 3: 'Rogue · puede sorprender' };
 // Cada tier es una orden del grimorio, con su emblema
@@ -23,7 +24,7 @@ const archTile = (a, img, big, eager) => {
   const art = artUrl(a.face);
   const trend = a.omega?.trend;
   return `<a class="arch-tile ${big ? 'big' : ''}" href="${archHref(a.name)}" title="${e(a.name)}">
-    <span class="at-art">${art ? `<img src="${e(art)}" alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
+    <span class="at-art">${art ? `<img ${imgAttrs(art, big ? 360 : 200, { sizes: big ? '(max-width: 700px) 50vw, 360px' : '(max-width: 700px) 34vw, 200px' })} alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
     ${seal(a.power, 'at-power')}
     ${trend != null && Math.abs(trend) >= 0.5 ? `<span class="at-trend ${trend > 0 ? 'up' : 'down'}" title="Cambio de uso en la ladder en 2 semanas">${trend > 0 ? '▲' : '▼'} ${Math.abs(trend).toFixed(1)}</span>` : ''}
     <span class="at-info"><b>${e(a.name)}</b>
@@ -49,7 +50,7 @@ const SHOW_WEEKLY = false;
 
 // La grande (813 px) reducida a una miniatura se ve granulada; el navegador elige según la densidad de la pantalla
 const ygoSrc = v => { const m = /\/img\/ygo\/(?:small|full)\/(\d{1,10})\.jpg$/.exec(String(v || ''));
-  return m ? `src="/img/ygo/small/${m[1]}.jpg" srcset="/img/ygo/small/${m[1]}.jpg 168w, /img/ygo/full/${m[1]}.jpg 813w" sizes="(max-width: 700px) 30vw, 110px"` : `src="${e(String(v || ''))}"`; };
+  return m ? imgAttrs(`/img/ygo/small/${m[1]}.jpg`, 110, { sizes: '(max-width: 700px) 30vw, 110px' }) : `src="${e(String(v || ''))}"`; };
 export async function viewTierList(c, params = new URLSearchParams()) {
   ctx = c;
   const { list, images: img, updated_at, weeks = [], ladder_at, events_lists } = await ctx.api('/api/meta/yugioh/archetypes');
@@ -195,7 +196,7 @@ export async function viewArchetype(c, name) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('tier', 'yugioh')}
     <header class="arch-hero">
-      <span class="ah-art">${artUrl(a.face) ? `<img src="${e(artUrl(a.face))}" alt="" decoding="async" fetchpriority="high">` : ''}</span><span class="ah-shade"></span>
+      <span class="ah-art">${artUrl(a.face) ? `<img ${imgAttrs(artUrl(a.face), 640, { sizes: '100vw' })} alt="" decoding="async" fetchpriority="high">` : ''}</span><span class="ah-shade"></span>
       <div class="ah-content">
         <a class="ah-back" href="#/competitivo/yugioh">← Tier list</a>
         <div class="ah-badges">${a.tier != null ? `<span class="tier t${a.tier}">${iconSVG(TIER_LORE[a.tier][1])} ${TIER_TXT[a.tier]} · ${TIER_LORE[a.tier][0]}</span>` : '<span class="tier">Sin tier</span>'}<span class="ah-rank">#${a.rank} de ${a.total}</span></div>

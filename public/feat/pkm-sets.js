@@ -1,5 +1,7 @@
 // Pokémon: calendario de sets (TCGdex) con el mismo diseño que el de Yu-Gi-Oh! — años, meses y filtro por tipo —
 // y la página de cada set con sus cartas y cuáles se juegan en el meta.
+import { imgAttrs } from '../img.js';
+
 let ctx;
 // Tocar una carta la abre en grande (galería con las demás cartas de la página)
 const bindZoom = root => { const z = [...root.querySelectorAll('[data-zoom]')]; z.forEach((b, i) => b.addEventListener('click', () => ctx.openLightbox(z.map(x => ({ url: x.dataset.zoom, label: x.dataset.label || x.title || '' })), i))); };
@@ -9,10 +11,10 @@ const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 
 const MON3 = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
 // Portada: el logo del set (fondo transparente) o, si no tiene, el arte de una de sus cartas
 const setPic = s => `<span class="set-pic pkm ${s.logo ? 'logo' : 'art'}">${s.logo || s.art
-  ? `<img src="${e(s.logo || `${s.art}/high.webp`)}" alt="" loading="lazy" decoding="async" onload="this.parentNode.classList.add('ok')" onerror="pkmSetImgFail(this)" ${s.art ? `data-art="${e(s.art)}"` : ''}>` : ''}
+  ? `<img ${imgAttrs(s.logo || `${s.art}/high.webp`, 220, { sizes: '(max-width: 700px) 45vw, 220px' })} alt="" loading="lazy" decoding="async" onload="this.parentNode.classList.add('ok')" onerror="pkmSetImgFail(this)" ${s.art ? `data-art="${e(s.art)}"` : ''}>` : ''}
   <span class="set-ph">${e(s.code || s.name)}</span></span>`;
 window.pkmSetImgFail ??= im => {
-  if (im.dataset.art && !im.dataset.tried) { im.dataset.tried = 1; im.parentNode.classList.replace('logo', 'art'); im.src = `${im.dataset.art}/high.webp`; return; }
+  if (im.dataset.art && !im.dataset.tried) { im.dataset.tried = 1; im.parentNode.classList.replace('logo', 'art'); im.removeAttribute('srcset'); im.src = `${im.dataset.art}/high.webp`; return; }
   im.parentNode.classList.add('fail');
 };
 
@@ -127,13 +129,13 @@ export async function viewPkmSet(c, id) {
       <p class="muted">${[d.set.code, d.set.serie, `${d.set.cards} cartas${d.set.total > d.set.cards ? ` + ${d.set.total - d.set.cards} secretas` : ''}`, d.set.date ? new Date(d.set.date + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' }) : ''].filter(Boolean).map(e).join(' · ')}</p></div></div>
     ${meta.length ? `<section class="panel"><div class="panel-title"><h2>🏆 Cartas de este set que se juegan</h2><span class="card-meta">% de las ${(d.lists || 0).toLocaleString('es-MX')} listas recientes de torneos online grandes que la usan</span></div>
       <div class="usage-grid">${meta.slice(0, 18).map((x, i) => `<article class="usage-card">
-        <button type="button" class="uc-img" data-zoom="${e(big(x.img))}" data-label="${e(x.name)}">${x.img ? `<img src="${e(x.img)}" alt="" loading="lazy" decoding="async">` : ''}<span class="uc-seal">${i + 1}</span></button>
+        <button type="button" class="uc-img" data-zoom="${e(big(x.img))}" data-label="${e(x.name)}">${x.img ? `<img ${imgAttrs(x.img, 120)} alt="" loading="lazy" decoding="async">` : ''}<span class=""uc-seal">${i + 1}</span></button>
         <b class="one-line" title="${e(x.name)}">${e(x.name)}</b>
         <div class="uc-bar"><i style="width:${Math.min(100, x.meta.pct)}%"></i></div>
         <div class="uc-stats"><span><b>${Math.round(x.meta.pct)} %</b> de las listas</span><span>×${x.meta.avg}</span></div></article>`).join('')}</div></section>` : ''}
     <section class="panel"><div class="panel-title"><h2>📋 Lista completa</h2><input type="search" id="setCardQ" class="mini-search" placeholder="Filtrar…" aria-label="Filtrar cartas"></div>
       <div class="pset-grid">${d.cards.map(x => `<button type="button" class="pset-card" data-name="${e(x.name.toLowerCase())}" ${x.img ? `data-zoom="${e(big(x.img))}" data-label="${e(x.name)}"` : ''} title="${e(x.name)}">
-        ${x.img ? `<img src="${e(x.img)}" alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
+        ${x.img ? `<img ${imgAttrs(x.img, 120)} alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
         <span class="pset-n">${e(x.n)}</span>${x.meta ? `<span class="pset-meta" title="En el ${Math.round(x.meta.pct)} % de las listas">${Math.round(x.meta.pct)} %</span>` : ''}</button>`).join('')}</div></section>
     <p class="card-meta source-note">Fuente: <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>. ¿Buscas alguna? <a href="#/?game=pokemon">Revisa el mercado</a>.</p>`;
   bindZoom(ctx.$app);
