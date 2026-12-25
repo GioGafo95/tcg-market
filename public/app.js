@@ -409,7 +409,7 @@ async function openNotifications() {
 // Resalta la sección actual en las dos barras
 function markActiveNav() {
   const h = location.hash.slice(2), first = h.split(/[/?]/)[0];
-  const sec = ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) ? ''
+  const sec = /^coleccion\/armar/.test(h) ? 'decks' : ['carta', 'vendedor', 'accesorios', 'busco', 'coleccion', 'mis-cartas', 'vender', 'vender-accesorio'].includes(first) ? ''
     : ['torneo', 'torneos', 'partidas', 'ranking', 'liga'].includes(first) || /^competitivo\/(proximos|yugioh\/eventos)/.test(h) ? 'torneos'
     : ['decks', 'herramientas'].includes(first) || /^yugioh\/(decks|cartas|carta)/.test(h) ? 'decks'
     : ['yugioh', 'competitivo', 'pokemon'].includes(first) ? 'competitivo' : first;
@@ -3090,11 +3090,12 @@ const SECTION_TABS = {
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
        '|', ['sets', 'Calendario de sets', '#/pokemon/sets', '📦', 'Lanzamientos del TCG']],   // lanzamientos del TCG de Pokémon
   decks: g => [['misdecks', 'Mis decks', g === 'yugioh' ? '#/yugioh/decks' : '#/decks', '📚', 'Arma, importa y exporta'],
-    ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas', '🛡️', 'Busca cartas y su estado']] : []), '|',
+    ...(g === 'yugioh' ? [['db', 'Cartas y banlist', '#/yugioh/cartas', '🛡️', 'Busca cartas y su estado'],
+      ['armar', '¿Qué puedo armar?', '#/coleccion/armar', '🧩', 'Decks del meta con tus cartas']] : []), '|',
     ['probabilidad', 'Probabilidades', '#/herramientas', '🎲', 'Calcula tus manos iniciales']],
 };
 const SECTION_OF = { cartas: 'mercado', accesorios: 'mercado', busco: 'mercado', coleccion: 'mercado',
-  misdecks: 'decks', db: 'decks', carta: 'decks', probabilidad: 'decks', comunidad: 'decks' };
+  misdecks: 'decks', db: 'decks', carta: 'decks', armar: 'decks', probabilidad: 'decks', comunidad: 'decks' };
 const TAB_ALIAS = { oficiales: 'resultados', online: 'resultados', carta: 'db', comunidad: 'misdecks' };
 const decksHref = (g = curGame()) => g === 'yugioh' ? '#/yugioh/decks' : '#/decks';
 // Barra de sección: tarjetas que llenan el ancho (ícono, nombre y qué hay ahí); '|' separa grupos
@@ -5412,7 +5413,9 @@ async function route(parts, params) {
         if (parts[1] === 'nueva') prefillLookup(params);
         return r; }
       case 'ranking': return await (await import('./feat/players.js')).viewRanking(featCtx(), params);
-      case 'coleccion': return await (await import('./feat/collection.js')).viewCollection(featCtx(), params);
+      case 'coleccion':
+        if (parts[1] === 'armar') return await (await import('./feat/ygo-build.js')).viewBuildable(featCtx(), params);
+        return await (await import('./feat/collection.js')).viewCollection(featCtx(), params);
       case 'herramientas': return (await import('./feat/collection.js')).viewProbCalc(featCtx());
       case 'yugioh': {
         const m = await import('./feat/ygo.js');

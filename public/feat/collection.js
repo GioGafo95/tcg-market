@@ -31,6 +31,7 @@ export async function viewCollection(c, params) {
       <div class="stat-tile"><span>Cartas</span><b>${total}</b><small>${ids.length} distintas</small></div>
       <div class="stat-tile"><span>Valor estimado</span><b>${value ? ctx.money(Math.round(value)) : '—'}</b><small>precio más bajo de TCGplayer</small></div>
       <div class="stat-tile"><span>Mis decks de Yu-Gi-Oh!</span><b>${decks.length}</b><small><a href="#/decks">ver decks</a></small></div>
+      <a class="stat-tile hl-tile" href="#/coleccion/armar"><span>🧩 ¿Qué deck puedo armar?</span><b class="tile-deck">Ver decks del meta</b><small>con lo que ya tienes y cuánto te falta</small></a>
       <div class="stat-tile"><span>Herramientas</span><b class="tile-deck"><a href="#/herramientas/probabilidad">🎲 Probabilidades</a></b><small>calcula tus manos iniciales</small></div>
     </div>
     <section class="panel"><div class="panel-title"><h2>➕ Agregar cartas</h2></div>

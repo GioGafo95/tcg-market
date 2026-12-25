@@ -17,6 +17,7 @@ import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
 import { buildOcgSnapshot } from './ygo-ocg.js';
 import { mergeDeckIndex, deckFromIndex } from './deck-index.js';
 import { buildBanHistory, riskList, comebackList } from './ygo-banhist.js';
+import { buildable } from './ygo-buildable.js';
 import { placeNum } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
@@ -1704,6 +1705,22 @@ app.get('/api/ygo/banlist/history', async (_req, res) => {
     cadence: avg && ds[0] ? { avg_days: avg, last: h.tcg[0].date, next: new Date(ds[0] + avg * 864e5).toISOString().slice(0, 10) } : null,
     meta_lists: tcg?.tournaments?.lists || 0,
   });
+});
+
+// ¿Qué deck puedo armar con mi colección? (núcleo de cada arquetipo y la lista ganadora más cercana)
+app.get('/api/collection/buildable', requireAuth, async (req, res) => {
+  const [coll, snap, idx, db] = await Promise.all([
+    repo.getKV(`collection-${req.user.id}`).catch(() => null), repo.getKV(YGO_KEY).catch(() => null),
+    repo.getKV(EXPLORER_KEY('tcg')).catch(() => null), ygoDb.load().catch(() => null)]);
+  if (!snap?.cards?.archetypes?.length) throw new HttpError(503, 'El meta de Yu-Gi-Oh! se está actualizando; intenta en unos minutos.');
+  const archInfo = (() => { try { return buildArchetypes(snap); } catch { return []; } })();
+  const r = buildable({ collection: coll?.cards || {}, snap, idx, db, archInfo });
+  const mxn = usd => toMxn(usd, req.fx);
+  const withMxn = c => ({ ...c, mxn: mxn(c.usd), missing: c.missing.map(m => ({ ...m, mxn: mxn(m.usd) })) });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...r, fx: fxInfo(req.fx), meta_lists: idx?.decks?.length || 0,
+    archetypes: r.archetypes.map(a => ({ ...a, core: withMxn(a.core), best: a.best && withMxn(a.best) })),
+    key_cards: r.key_cards.map(k => ({ ...k, mxn: mxn(k.usd) })) });
 });
 
 // Explorador de decks ganadores: el índice completo (el navegador filtra) y cada lista con sus imágenes
