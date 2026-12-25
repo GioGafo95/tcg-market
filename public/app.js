@@ -3083,6 +3083,7 @@ const SECTION_TABS = {
     ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
        ['explorador', 'Explorador', '#/competitivo/yugioh/explorador', '🔎', 'Filtra todas las listas ganadoras'],
+       ['banlist', 'Banlist', '#/yugioh/banlist', '⚖️', 'Historial y cartas en riesgo'],
        ['ocg', 'OCG · el futuro', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
        '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
@@ -5417,8 +5418,8 @@ async function route(parts, params) {
         const m = await import('./feat/ygo.js');
         if (parts[1] === 'carta') return await m.viewYgoCard(featCtx(), parts[2]);
         if (parts[1] === 'cartas') return await (await import('./feat/ygo-db.js')).viewCardDb(featCtx(), params);
-        // La banlist vive en la base de datos (filtro Banlist)
-        if (parts[1] === 'banlist') return location.replace('#/yugioh/cartas?ban=0,1,2');
+        // La banlist vigente vive en la base de datos (filtro Banlist); aquí, su historial y las cartas en riesgo
+        if (parts[1] === 'banlist') return await (await import('./feat/ygo-ban.js')).viewBanHistory(featCtx(), params);
         if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
         if (parts[1] === 'decks') return await (await import('./feat/ygo-decks.js')).viewYgoDecks(featCtx(), params);
         break;

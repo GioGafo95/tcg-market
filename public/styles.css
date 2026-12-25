@@ -4060,3 +4060,46 @@ button.hl-tile { font: inherit; color: inherit; text-align: left; cursor: pointe
   .ex-head { grid-template-columns: 44px 1fr auto; } .ex-art { width: 44px; height: 44px; }
   .ex-meta { grid-column: 2 / 4; grid-row: 2; justify-items: start; display: flex; gap: .6rem; margin-top: -.3rem; }
 }
+
+/* ---------- Banlist: historial y cartas en riesgo ---------- */
+#banTabs { margin: .4rem 0 .9rem; }
+.bh-risk { display: grid; gap: .5rem; }
+.bh-rrow { display: grid; grid-template-columns: 26px 44px 1fr 190px; gap: .7rem; align-items: center; padding: .55rem .7rem; border-radius: 12px; cursor: pointer;
+  background: rgba(255, 255, 255, .35); border: 1px solid rgba(0, 0, 0, .08); }
+.bh-rrow img, .bh-list img, .bh-card img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; display: block; }
+.bh-rank { font-weight: 800; font-size: 1.05rem; text-align: center; opacity: .7; }
+.bh-rinfo { min-width: 0; } .bh-rinfo b { display: block; }
+.bh-rinfo ul { margin: .15rem 0 0; padding-left: 1rem; font-size: .8rem; opacity: .85; }
+.bh-rside { display: grid; gap: .25rem; justify-items: end; }
+.bh-meter { width: 100%; height: 8px; border-radius: 99px; background: rgba(0, 0, 0, .1); overflow: hidden; }
+.bh-meter i { display: block; height: 100%; border-radius: inherit; }
+.bh-meter i.hi { background: linear-gradient(90deg, #c2620c, #a8242c); } .bh-meter i.mid { background: linear-gradient(90deg, #a88a0a, #c2620c); } .bh-meter i.lo { background: #a88a0a; }
+.bh-rside small { font-size: .76rem; } .bh-chips { display: flex; gap: .3rem; }
+.bh-fmt { margin-bottom: .8rem; }
+.bh-rel { padding: .2rem .9rem; } .bh-rel + .bh-rel { margin-top: .6rem; }
+.bh-rel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; cursor: pointer; padding: .6rem 0; list-style: none; }
+.bh-rel > summary::-webkit-details-marker { display: none; }
+.bh-rel > summary::after { content: '▾'; margin-left: auto; opacity: .6; } .bh-rel[open] > summary::after { content: '▴'; }
+.bh-date { display: grid; } .bh-date small { opacity: .7; font-size: .78rem; }
+.bh-count { display: flex; gap: .4rem; } .bh-count i { font-style: normal; font-weight: 800; font-size: .82rem; padding: .15rem .5rem; border-radius: 999px; }
+.bh-count .down { background: rgba(168, 36, 44, .14); color: #a8242c; } .bh-count .up { background: rgba(47, 122, 74, .14); color: #2f7a4a; }
+.bh-most { font-size: .8rem; opacity: .8; }
+.bh-list { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .45rem; }
+.bh-list li { display: grid; grid-template-columns: 44px 1fr auto; gap: .6rem; align-items: center; padding: .35rem .5rem; border-radius: 10px; cursor: pointer;
+  background: rgba(255, 255, 255, .3); border: 1px solid rgba(0, 0, 0, .07); }
+.bh-list li > span:nth-child(2) { display: grid; min-width: 0; }
+.bh-list b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; } .bh-list small { opacity: .7; font-size: .74rem; }
+.bh-move { display: flex; align-items: center; gap: .25rem; } .bh-move i { font-style: normal; opacity: .6; }
+.bh-move .lim-chip, .bh-chips .lim-chip { min-width: 0; padding: .15rem .4rem; }
+.bh-card { display: flex; align-items: center; gap: .6rem; margin: .8rem 0 .4rem; cursor: pointer; }
+.bh-time { list-style: none; margin: .5rem 0 0; padding: 0 0 0 1rem; border-left: 2px solid rgba(138, 90, 0, .4); display: grid; gap: .55rem; }
+.bh-time li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; position: relative; }
+.bh-time li::before { content: ''; position: absolute; left: -1.38rem; width: 10px; height: 10px; border-radius: 50%; background: #8a5a00; }
+.bh-tfmt { font-size: .66rem; font-weight: 800; padding: .1rem .4rem; border-radius: 6px; color: #fff; background: #2b4a7a; } .bh-tfmt.ocg { background: #7a2b5a; }
+@media (max-width: 700px) {
+  .bh-rrow { grid-template-columns: 22px 40px 1fr; } .bh-rside { grid-column: 2 / 4; justify-items: start; grid-template-columns: 1fr auto; align-items: center; }
+  .bh-rside .bh-meter { grid-column: 1 / 3; } .bh-rrow img { width: 40px; height: 40px; }
+  .bh-list { grid-template-columns: 1fr; }
+  .bh-list li { grid-template-columns: 38px 1fr; } .bh-list li .bh-move { grid-column: 2; } .bh-list img { width: 38px; height: 38px; }
+}
+@media (max-width: 700px) { .page-head + .stat-tiles.hl-tiles .stat-tile b { font-size: 1.15rem; } }

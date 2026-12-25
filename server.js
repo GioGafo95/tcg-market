@@ -16,6 +16,7 @@ import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
 import { buildOcgSnapshot } from './ygo-ocg.js';
 import { mergeDeckIndex, deckFromIndex } from './deck-index.js';
+import { buildBanHistory, riskList, comebackList } from './ygo-banhist.js';
 import { placeNum } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
@@ -1619,6 +1620,7 @@ app.post('/api/meta/refresh', async (req, res) => {
     return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
   }
   // Regionales oficiales de México (lista LATAM de KONAMI)
+  if (req.query.part === 'banhist') { const h = await rebuildBanHist(); return res.json({ ok: true, part: 'banhist', tcg: h.tcg.length, ocg: h.ocg.length }); }
   if (req.query.part === 'ocg') {
     const cur = await repo.getKV(OCG_KEY).catch(() => null);
     const hasIndex = !!(await repo.getKV(EXPLORER_KEY('ocg')).catch(() => null));
@@ -1667,6 +1669,41 @@ app.get('/api/meta/yugioh', async (_req, res) => {
   const { _info, _stored, cards, ...rest } = snap;
   res.set('Cache-Control', 'public, max-age=300');
   res.json(rest);
+});
+
+// Historial de la banlist (TCG y OCG) y cartas en riesgo
+const BANHIST_KEY = 'ygo-banhist-v1';
+let banHistBuilding = null;
+function rebuildBanHist() {
+  banHistBuilding ??= (async () => {
+    const prev = await repo.getKV(BANHIST_KEY).catch(() => null);
+    const h = await buildBanHistory(prev);
+    await repo.putKV(BANHIST_KEY, h);
+    return h;
+  })().finally(() => { banHistBuilding = null; });
+  return banHistBuilding;
+}
+app.get('/api/ygo/banlist/history', async (_req, res) => {
+  let h = await repo.getKV(BANHIST_KEY).catch(() => null);
+  if (!h) h = await rebuildBanHist().catch(err => { console.error('banhist:', err.message); return null; });
+  else if (Date.now() - Date.parse(h.updated_at) > 24 * 3600e3) rebuildBanHist().catch(err => console.error('banhist:', err.message));
+  if (!h) throw new HttpError(502, 'No se pudo leer el historial de la banlist ahora. Intenta en unos minutos.');
+  const [tcg, db] = await Promise.all([repo.getKV(YGO_KEY).catch(() => null), ygoDb.load().catch(() => null)]);
+  const arch = id => db?.byId?.get(String(id))?.ar || '';
+  const nm = id => h.names[id]?.[0] || db?.byId?.get(String(id))?.n || `Carta ${id}`;
+  const expand = r => ({ ...r, changes: r.changes.map(c => ({ ...c, name: nm(c.id), kind: h.names[c.id]?.[1] || '', arch: arch(c.id) }))
+    .sort((a, b) => a.to - b.to || a.name.localeCompare(b.name)) });
+  // Cada cuánto sale una banlist TCG (promedio de las últimas 8) y cuándo tocaría la siguiente
+  const ds = h.tcg.map(r => Date.parse(r.date)).slice(0, 9);
+  const gaps = ds.slice(0, -1).map((d, i) => (d - ds[i + 1]) / 864e5);
+  const avg = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
+  res.set('Cache-Control', 'public, max-age=1800');
+  res.json({
+    updated_at: h.updated_at, tcg: h.tcg.map(expand), ocg: h.ocg.map(expand),
+    risk: riskList(h, tcg, arch).map(c => ({ ...c, arch: arch(c.id) })), comeback: comebackList(h),
+    cadence: avg && ds[0] ? { avg_days: avg, last: h.tcg[0].date, next: new Date(ds[0] + avg * 864e5).toISOString().slice(0, 10) } : null,
+    meta_lists: tcg?.tournaments?.lists || 0,
+  });
 });
 
 // Explorador de decks ganadores: el índice completo (el navegador filtra) y cada lista con sus imágenes
