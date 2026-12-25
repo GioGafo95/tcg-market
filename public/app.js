@@ -3081,11 +3081,11 @@ const SECTION_TABS = {
     ['busco', 'Se busca', '#/busco', '🔎', 'Cartas que piden los jugadores'], '|', ['coleccion', 'Mi colección', '#/coleccion', '📒', 'Lo que tienes y cuánto vale']],
   meta: g => g === 'yugioh'
     ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
-       ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
+       ['enfrentamientos', 'Matchups', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
        ['explorador', 'Explorador', '#/competitivo/yugioh/explorador', '🔎', 'Filtra todas las listas ganadoras'],
        ['banlist', 'Banlist', '#/yugioh/banlist', '⚖️', 'Historial y cartas en riesgo'],
-       ['ocg', 'OCG · el futuro', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
-       '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
+       ['ocg', 'OCG', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
+       '|', ['sets', 'Sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
        '|', ['sets', 'Calendario de sets', '#/pokemon/sets', '📦', 'Lanzamientos del TCG']],   // lanzamientos del TCG de Pokémon
