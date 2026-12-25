@@ -14,6 +14,7 @@ import { parseTdf, TdfError, shortName } from './tdf.js';
 import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './public/deck-rules.js';
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
+import { buildOcgSnapshot } from './ygo-ocg.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
@@ -1313,6 +1314,18 @@ const TECHS_OFFICIAL_KEY = 'pokemon-techs-official-v1';  // candidatos de los to
 const CARD_TEXT_KEY = 'pokemon-card-text-v2';     // texto de cartas (para explicar los techs)
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
+const OCG_KEY = 'ygo-ocg-v1';
+// Meta OCG: se arma con las listas de Japón y Asia y se compara con la foto del TCG y su banlist
+let ocgBuilding = null;
+function rebuildOcg() {
+  ocgBuilding ??= (async () => {
+    const [tcg, bl] = await Promise.all([repo.getKV(YGO_KEY).catch(() => null), ygo.getBanlist().catch(() => null)]);
+    const snap = await buildOcgSnapshot({ tcg, tcgBan: bl?.cards || {} });
+    await repo.putKV(OCG_KEY, snap);
+    return snap;
+  })().finally(() => { ocgBuilding = null; });
+  return ocgBuilding;
+}
 const YGO_TECHS_KEY = 'ygo-techs-v1';            // techs contra cada arquetipo de Yu-Gi-Oh! (YGO Omega)
 const YGO_TECHS_WIDE_KEY = 'ygo-techs-v2';       // techs para todos los decks de la tier list (Omega + listas de torneo)
 const YGO_TECHS_EXTRA_KEY = 'ygo-techs-omega-extra-v1';   // páginas de Omega de los arquetipos 13 a 24 (se leen cada ~20 h)
@@ -1595,6 +1608,13 @@ app.post('/api/meta/refresh', async (req, res) => {
     return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
   }
   // Regionales oficiales de México (lista LATAM de KONAMI)
+  if (req.query.part === 'ocg') {
+    const cur = await repo.getKV(OCG_KEY).catch(() => null);
+    if (cur && !(req.query.force === '1' && isAdmin(req.user)) && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
+      return res.json({ ok: true, part: 'ocg', refreshed: false, updated_at: cur.updated_at });
+    const snap = await rebuildOcg();
+    return res.json({ ok: true, part: 'ocg', refreshed: true, lists: snap.lists, updated_at: snap.updated_at });
+  }
   if (req.query.part === 'ygoevents') { const r = await community.refreshOfficial(); return res.json({ ok: true, part: 'ygoevents', events: r.items.length }); }
   if (req.query.part === 'ygoprices') return res.json({ ok: true, part: 'ygoprices', ...(await refreshPrices(20000)) });
   if (req.query.part === 'ygodb') return res.json({ ok: true, part: 'ygodb', ...(await ygoDb.refresh({ force: req.query.force === '1' && isAdmin(req.user) })) });
@@ -1633,6 +1653,16 @@ app.get('/api/meta/yugioh', async (_req, res) => {
   const { _info, _stored, cards, ...rest } = snap;
   res.set('Cache-Control', 'public, max-age=300');
   res.json(rest);
+});
+
+// Meta de OCG (el adelanto del TCG): si la foto tiene más de 12 h se entrega igual y se rehace por detrás
+app.get('/api/meta/yugioh/ocg', async (_req, res) => {
+  let snap = await repo.getKV(OCG_KEY).catch(() => null);
+  if (!snap) snap = await rebuildOcg().catch(err => { console.error('ocg:', err.message); return null; });
+  else if (Date.now() - Date.parse(snap.updated_at) > 12 * 3600e3) rebuildOcg().catch(err => console.error('ocg:', err.message));
+  if (!snap) throw new HttpError(502, 'No se pudo obtener el meta de OCG ahora. Intenta en unos minutos.');
+  res.set('Cache-Control', 'public, max-age=600');
+  res.json(snap);
 });
 
 // Techs contra cada arquetipo de Yu-Gi-Oh! (cartas que le bajan el % de victorias, con razones y su lista de referencia)

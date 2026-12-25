@@ -278,3 +278,92 @@ export async function viewArchetype(c, name) {
     } catch (err) { ctx.toast(err.message); ev.currentTarget.disabled = false; }
   });
 }
+
+// ---------- OCG: el futuro del meta ----------
+// En Japón y Asia (OCG) las cartas salen meses antes que en el TCG: sus torneos muestran qué decks y cartas vienen,
+// y su banlist qué podría castigar KONAMI aquí.
+const LIM = { 0: ['ban0', 'Prohibida'], 1: ['ban1', 'Limitada'], 2: ['ban2', 'Semilimitada'], 3: ['ban3', 'Sin límite'] };
+const limChip = (l, where) => `<span class="lim-chip ${LIM[l][0]}" title="${LIM[l][1]} en ${where}"><small>${where}</small>${LIM[l][1]}</span>`;
+const STATUS = { nuevo: ['st-new', 'Aún no se juega en TCG'], sube: ['st-up', 'Más fuerte en OCG que en TCG'], baja: ['st-down', 'Más débil en OCG'], igual: ['st-eq', 'Parecido en los dos'] };
+const daysAgo = d => { const n = Math.round((Date.now() - Date.parse(d)) / 864e5); return n <= 0 ? 'hoy' : n === 1 ? 'hace 1 día' : n < 60 ? `hace ${n} días` : `hace ${Math.round(n / 30)} meses`; };
+const cardImg = (c, w = 110) => `<button type="button" class="oc-card" data-ygo="${e(c.id)}" title="${e(c.name)}">
+  <img ${imgAttrs(`/img/ygo/small/${c.id}.jpg`, w, { sizes: `(max-width: 700px) 28vw, ${w}px` })} alt="${e(c.name)}" loading="lazy" decoding="async">${c.ocg_only ? '<i class="oc-new" title="Aún no sale en TCG">OCG</i>' : ''}</button>`;
+
+export async function viewOcg(c) {
+  ctx = c;
+  ctx.$app.innerHTML = `${ctx.compNav('ocg', 'yugioh')}<p class="muted">Leyendo los torneos de Japón y Asia…</p>`;
+  const s = await ctx.api('/api/meta/yugioh/ocg');
+  const A = s.archetypes || [];
+  const tiers = [1, 2, 3].map(t => ({ t, list: A.filter(a => a.tier === t) })).filter(g => g.list.length);
+  const coming = A.filter(a => a.status === 'nuevo' && a.lists >= 3)[0];
+  const stricter = s.banlist?.stricter || [];
+  const risky = stricter.filter(b => b.tcg_use >= 5);
+  const fmt = d => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '');
+  const tile = (a, big, eager) => {
+    const art = artUrl(a.cover), st = STATUS[a.status];
+    return `<button type="button" class="arch-tile oc-tile ${big ? 'big' : ''}" data-arch="${e(a.name)}" title="${e(a.name)}">
+      <span class="at-art">${art ? `<img ${imgAttrs(art, big ? 360 : 200, { sizes: big ? '(max-width: 700px) 50vw, 360px' : '(max-width: 700px) 34vw, 200px' })} alt="" decoding="async" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}>` : ''}</span><span class="at-shade"></span>
+      ${st ? `<span class="oc-status ${st[0]}">${a.status === 'nuevo' ? '✦ Llega al TCG' : a.status === 'sube' ? '▲ Sube' : a.status === 'baja' ? '▼ Baja' : '≈ Igual'}</span>` : ''}
+      <span class="at-info"><b>${e(a.name)}</b><small>${pctf(a.share)} de las listas · ${a.wins} 1.º · ${a.top4} top 4${a.tcg_share != null ? ` · TCG ${pctf(a.tcg_share)}` : ''}</small></span></button>`;
+  };
+  ctx.$app.innerHTML = `
+    ${ctx.compNav('ocg', 'yugioh')}
+    <div class="page-head"><div><h1>🔮 OCG · el futuro del meta</h1>
+      <p class="muted">Japón y Asia reciben las cartas meses antes que el TCG: lo que gana allá hoy es una pista de lo que viene aquí.
+        ${s.lists} listas de torneo del ${fmt(s.since)} al ${fmt(s.until)} (${s.by_format?.ocg || 0} de Japón · ${s.by_format?.ae || 0} de Asia en inglés) · actualizado ${new Date(s.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div></div>
+    <div class="stat-tiles hl-tiles">
+      ${A[0] ? `<button type="button" class="stat-tile hl-tile" data-arch="${e(A[0].name)}"><span>👑 El deck a vencer en OCG</span><b class="tile-deck">${face(A[0].cover, {}, A[0].name)} ${e(A[0].name)}</b><small>${pctf(A[0].share)} de las listas · ${A[0].wins} campeonatos</small></button>` : ''}
+      ${coming ? `<button type="button" class="stat-tile hl-tile" data-arch="${e(coming.name)}"><span>✦ El que viene al TCG</span><b class="tile-deck">${face(coming.cover, {}, coming.name)} ${e(coming.name)}</b><small>${pctf(coming.share)} en OCG · aún no aparece en torneos TCG</small></button>` : ''}
+      ${s.incoming?.[0] ? `<button type="button" class="stat-tile hl-tile" data-go="ocgIncoming"><span>🃏 La carta más esperada</span><b class="tile-deck">${face(s.incoming[0].id, {}, s.incoming[0].name)} ${e(s.incoming[0].name)}</b><small>en el ${pctf(s.incoming[0].pct)} de las listas OCG · salió allá ${daysAgo(s.incoming[0].ocg_date)}</small></button>` : ''}
+      ${s.banlist ? `<button type="button" class="stat-tile hl-tile" data-go="ocgBan"><span>⚠️ Cartas en riesgo</span><b>${risky.length}</b><small>se juegan en el TCG y OCG ya las restringió (${stricter.length} más duras allá)</small></button>` : ''}
+    </div>
+    <div class="tierboard">${tiers.map(g => `<section class="tier-band t${g.t}">
+      <header class="tb-head"><span class="tb-emblem">${iconSVG(TIER_LORE[g.t][1])}</span>
+        <div><b>Tier ${g.t} <em>· ${TIER_LORE[g.t][0]}</em></b><span>${g.t === 1 ? 'Dominan los torneos de OCG' : g.t === 2 ? 'Competitivos allá' : 'Con resultados'} · ${g.list.length} deck${g.list.length === 1 ? '' : 's'}</span></div></header>
+      <div class="tb-decks ${g.t <= 1 ? 'big' : ''}">${g.list.map((a, i) => tile(a, g.t <= 1, g.t <= 1 || i < 4)).join('')}</div></section>`).join('')}</div>
+    <section class="panel oc-detail" id="ocgDetail" hidden></section>
+    ${s.incoming?.length ? `<section class="panel" id="ocgIncoming"><div class="panel-title"><h2>🃏 Cartas que vienen en camino</h2></div>
+      <p class="card-meta">Ya se juegan en OCG pero todavía no salen en el TCG. Ordenadas por el % de listas OCG que las usan: las de arriba son las que más van a mover el meta (y su precio) cuando lleguen.</p>
+      <div class="oc-grid">${s.incoming.map(x => `<figure class="oc-item">${cardImg(x, 120)}<figcaption><b>${e(x.name)}</b>
+        <small>${pctf(x.pct)} de las listas · salió en OCG ${daysAgo(x.ocg_date)}</small><small class="oc-archs">${x.archetypes.map(a => e(a)).join(' · ')}</small></figcaption></figure>`).join('')}</div></section>` : ''}
+    ${s.banlist ? `<section class="panel" id="ocgBan"><div class="panel-title"><h2>⚖️ Banlist OCG vs TCG</h2></div>
+      <p class="card-meta">KONAMI maneja una lista distinta en cada región, pero cuando una carta ya se castigó en OCG y en el TCG se juega mucho, es buena idea no invertir de más en ella.</p>
+      <h3 class="oc-h3">⚠️ Más restringidas en OCG <span class="muted">(${stricter.length})</span></h3>
+      <div class="oc-ban" id="ocBanList">${stricter.map((b, i) => `<div ${i >= 12 ? 'hidden' : ''} class="oc-ban-row ${b.tcg_use >= 5 ? 'risk' : ''}" data-ygo="${e(b.id)}">
+        <img ${imgAttrs(`/img/ygo/art/${b.id}.jpg`, 44)} alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+        <span class="ob-name"><b>${e(b.name)}</b><small>${b.tcg_use ? `En el ${pctf(b.tcg_use)} de las listas TCG${b.tcg_use >= 5 ? ' · en riesgo' : ''}` : 'Poco jugada en el TCG ahora'}</small></span>
+        ${limChip(b.ocg, 'OCG')}${limChip(b.tcg, 'TCG')}</div>`).join('')}</div>
+      ${stricter.length > 12 ? `<button type="button" class="btn small" id="ocBanMore">Ver las ${stricter.length}</button>` : ''}
+      ${s.banlist.looser?.length ? `<details class="oc-more"><summary>🔓 Más libres en OCG que en TCG (${s.banlist.looser.length}) · podrían volver</summary>
+        <div class="oc-ban">${s.banlist.looser.map(b => `<div class="oc-ban-row" data-ygo="${e(b.id)}"><img ${imgAttrs(`/img/ygo/art/${b.id}.jpg`, 44)} alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
+          <span class="ob-name"><b>${e(b.name)}</b></span>${limChip(b.ocg, 'OCG')}${limChip(b.tcg, 'TCG')}</div>`).join('')}</div></details>` : ''}
+    </section>` : ''}
+    ${s.events?.length ? `<section class="panel"><div class="panel-title"><h2>🏯 Torneos recientes de OCG</h2></div>
+      <div class="oc-events">${s.events.map(ev => `<article class="oc-event"><header><b>${e(ev.name)}</b><small>${fmt(ev.date)}${ev.players ? ` · ${ev.players} jugadores` : ''} · ${ev.src === 'ae' ? 'Asia (inglés)' : 'Japón'}</small></header>
+        <ol>${ev.top.slice(0, 4).map(x => `<li>${face(x.cover, {}, x.archetype)}<span><b>${e(x.archetype)}</b><small>${e(x.placing || '')}${x.name ? ` · ${e(x.name)}` : ''}</small></span>${x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener" title="Ver la lista en YGOPRODeck">↗</a>` : ''}</li>`).join('')}</ol></article>`).join('')}</div></section>` : ''}
+    <p class="card-meta source-note">Fuentes: <a href="https://ygoprodeck.com/category/format/tournament%20meta%20decks%20ocg" target="_blank" rel="noopener">listas de torneo OCG de YGOPRODeck</a> y su base de cartas (fechas de salida en OCG y TCG, banlist OCG). Comparado con ${s.tcg_lists} listas recientes del TCG.</p>`;
+  revealArt(ctx.$app);
+
+  const detail = document.getElementById('ocgDetail');
+  const show = name => {
+    const a = A.find(x => x.name === name); if (!a) return;
+    const st = STATUS[a.status];
+    detail.hidden = false;
+    detail.innerHTML = `<div class="panel-title"><h2>${face(a.cover, {}, a.name)} ${e(a.name)}</h2><button type="button" class="btn small ghost" id="ocClose">Cerrar</button></div>
+      <div class="oc-kpis"><span><b>${pctf(a.share)}</b><small>de las listas OCG</small></span><span><b>${a.lists}</b><small>listas</small></span><span><b>${a.wins}</b><small>campeonatos</small></span><span><b>${a.top4}</b><small>top 4</small></span>
+        <span><b>${a.tcg_share != null ? pctf(a.tcg_share) : '—'}</b><small>en el TCG</small></span></div>
+      ${st ? `<p class="oc-verdict ${st[0]}">${a.status === 'nuevo' ? `Todavía no aparece en los torneos del TCG. ${a.new_cards.length ? `Le faltan cartas que aún no salen aquí: cuando lleguen, puede entrar directo al meta.` : 'Podría llegar con el próximo set o simplemente no se está jugando aquí.'}`
+        : a.status === 'sube' ? 'Allá rinde más que aquí: probablemente sus cartas nuevas de OCG lo hacen más fuerte. Vale la pena seguirlo.'
+        : a.status === 'baja' ? 'En OCG pierde fuerza frente a los decks nuevos: puede bajar en el TCG cuando lleguen.' : 'Se juega parecido en las dos regiones.'}</p>` : ''}
+      ${a.new_cards.length ? `<h3 class="oc-h3">✦ Cartas que aún no salen en el TCG</h3><div class="oc-row">${a.new_cards.map(x => `<figure class="oc-item">${cardImg({ ...x, ocg_only: true }, 110)}<figcaption><b>${e(x.name)}</b><small>${pctf(x.pct)} de sus listas</small></figcaption></figure>`).join('')}</div>` : ''}
+      ${a.core.length ? `<h3 class="oc-h3">Núcleo (Main Deck)</h3><div class="oc-row">${a.core.map(x => `<figure class="oc-item">${cardImg(x, 100)}<figcaption><small>${x.avg}× · ${pctf(x.pct, 0)}</small></figcaption></figure>`).join('')}</div>` : ''}
+      ${a.extra.length ? `<h3 class="oc-h3">Extra Deck</h3><div class="oc-row">${a.extra.map(x => `<figure class="oc-item">${cardImg(x, 100)}<figcaption><small>${pctf(x.pct, 0)}</small></figcaption></figure>`).join('')}</div>` : ''}
+      ${a.tcg_share != null ? `<p><a class="btn small" href="${archHref(a.name)}">Ver cómo se juega en el TCG →</a></p>` : ''}`;
+    document.getElementById('ocClose').addEventListener('click', () => { detail.hidden = true; });
+    detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  ctx.$app.querySelectorAll('[data-arch]').forEach(b => b.addEventListener('click', () => show(b.dataset.arch)));
+  // (no son enlaces #: el router usa el hash)
+  ctx.$app.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
+  document.getElementById('ocBanMore')?.addEventListener('click', ev => { document.querySelectorAll('#ocBanList > [hidden]').forEach(x => { x.hidden = false; }); ev.currentTarget.remove(); });
+}

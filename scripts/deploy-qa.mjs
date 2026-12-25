@@ -8,7 +8,7 @@
 //
 // Requisitos: AWS CLI v2 reciente (con "aws lambda-web") y credenciales configuradas.
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 
 const REGION = process.env.AWS_REGION || 'us-east-1';
 const ENV = 'qa';
@@ -54,8 +54,14 @@ mkdirSync('.build');
 const rootJs = readdirSync('.').filter(f => f.endsWith('.js'));
 for (const p of ['package.json', 'package-lock.json', ...rootJs, 'storage', 'public']) cpSync(p, `.build/${p}`, { recursive: true });
 console.log(`  incluidos: ${rootJs.join(', ')}, storage/, public/`);
-execFileSync(process.platform === 'win32' ? 'npm.cmd ci --omit=dev --no-fund --no-audit' : 'npm ci --omit=dev --no-fund --no-audit',
+// La Web Function corre en Linux ARM (arm64): las dependencias con binario (sharp, para las imágenes) se instalan para
+// esa plataforma aunque el paquete se arme en otra máquina. Se quitan las variantes que no se usan (musl, wasm).
+const ARCH = process.env.LAMBDA_ARCH || 'arm64';
+execFileSync(`${process.platform === 'win32' ? 'npm.cmd' : 'npm'} ci --omit=dev --no-fund --no-audit --os=linux --cpu=${ARCH} --libc=glibc`,
   { cwd: '.build', stdio: 'inherit', shell: true });
+for (const d of readdirSync('.build/node_modules/@img', { withFileTypes: true }).filter(d => /musl|wasm/.test(d.name)))
+  rmSync(`.build/node_modules/@img/${d.name}`, { recursive: true, force: true });
+if (!existsSync(`.build/node_modules/@img/sharp-linux-${ARCH}`)) throw new Error(`Falta sharp para linux-${ARCH}`);
 
 // Seguro: arrancar el paquete tal cual se va a subir; si falta un archivo o dependencia, no se despliega
 step('Verificando que el paquete arranca');

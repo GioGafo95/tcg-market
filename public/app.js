@@ -3082,6 +3082,7 @@ const SECTION_TABS = {
   meta: g => g === 'yugioh'
     ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
+       ['ocg', 'OCG · el futuro', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
        '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
@@ -5435,6 +5436,7 @@ async function route(parts, params) {
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
           // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
+          if (parts[2] === 'ocg') return await (await import('./feat/ygo-arch.js')).viewOcg(featCtx());
           return parts[2] === 'torneos' ? await viewYgoEvents(params) : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
         }
         // Tier list de Pokémon (oficiales + online) y ficha de cada deck

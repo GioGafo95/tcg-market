@@ -16,16 +16,16 @@ const YGOPRO_DECKS = 'https://ygoprodeck.com/api/decks/getDecks.php?format=Tourn
 const YGOPRO_API = 'https://db.ygoprodeck.com/api/v7';
 const UA = 'MacaiTCG/1.0 (estadisticas de metajuego)';
 const OMEGA_MATCHUP_DECKS = 12;   // arquetipos de los que se leen enfrentamientos, techs y lista de referencia (cada página ~600 KB)
-const YGOPRO_PAGES = 6;           // 6 × 20 listas ≈ las últimas 2-3 semanas
+const YGOPRO_PAGES = 12;          // 12 × 20 listas ≈ el último mes (YGOPRODeck sube ~400 listas al mes)
 const IMAGE_BUDGET = 180;         // imágenes nuevas por actualización (pequeñas, ~15 KB)
 
-async function get(url, type = 'json') {
+export async function get(url, type = 'json') {
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
   if (res.status === 429) throw new Error('Demasiadas peticiones');
   if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
   return type === 'json' ? res.json() : type === 'buffer' ? Buffer.from(await res.arrayBuffer()) : res.text();
 }
-async function pool(items, n, fn) {
+export async function pool(items, n, fn) {
   const out = new Array(items.length); let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
     while (i < items.length) { const k = i++; out[k] = await Promise.resolve().then(() => fn(items[k], k)).catch(() => null); }
@@ -142,26 +142,26 @@ function approxDate(v) {
 }
 const parseIds = v => { try { return (Array.isArray(v) ? v : JSON.parse(v || '[]')).map(String); } catch { return []; } };
 
-async function fetchYgoproDecks() {
-  const pages = await pool([...Array(YGOPRO_PAGES).keys()], 2, i => get(`${YGOPRO_DECKS}${i ? `&offset=${i * 20}` : ''}`));
+export async function fetchYgoproDecks(base = YGOPRO_DECKS, nPages = YGOPRO_PAGES, tag = null) {
+  const pages = await pool([...Array(nPages).keys()], 3, i => get(`${base}${i ? `&offset=${i * 20}` : ''}`));
   const seen = new Set();
   return pages.flat().filter(Boolean).filter(d => d.deckNum && !seen.has(d.deckNum) && seen.add(d.deckNum)).map((d, idx) => ({
     id: d.deckNum, order: idx, archetype: decode(d.deck_name || '').trim() || 'Sin nombre', date: approxDate(d.submit_date),
     tournament: decode(d.tournamentName || ''), placement: decode(d.tournamentPlacement || ''),
     players: Number(d.tournamentPlayerCount) || null, player: decode(d.tournamentPlayerName || ''),
     cover: String(d.cover_card || ''), url: d.pretty_url ? `https://ygoprodeck.com/deck/${d.pretty_url}` : null,
-    main: parseIds(d.main_deck), extra: parseIds(d.extra_deck), side: parseIds(d.side_deck),
+    main: parseIds(d.main_deck), extra: parseIds(d.extra_deck), side: parseIds(d.side_deck), ...(tag ? { src: tag } : {}),
   }));
 }
 
 // Lugar aproximado como número (Winner=1, Top 4=4, Top 8=8, "2nd"=2…)
-const placeNum = p => { const s = String(p).toLowerCase(); if (/winner|1st|champ/.test(s)) return 1; if (/2nd|finalist|runner/.test(s)) return 2;
+export const placeNum = p => { const s = String(p).toLowerCase(); if (/winner|1st|champ/.test(s)) return 1; if (/2nd|finalist|runner/.test(s)) return 2;
   const t = /top\s*(\d+)/.exec(s); if (t) return Number(t[1]); const n = parseInt(s, 10); return Number.isFinite(n) ? n : 99; };
 
 // La portada de una lista la elige quien la sube y a veces es una carta genérica (Ash Blossom, Maxx "C"…).
 // Genérica = la juegan listas de 3 o más arquetipos, o es portada en 2 o más arquetipos.
 // Esas portadas se cambian por la carta más representativa del arquetipo.
-function fixCovers(decks) {
+export function fixCovers(decks) {
   const playedBy = new Map(), coverOf = new Map();
   const add = (m, id, a) => { if (!id) return; if (!m.has(id)) m.set(id, new Set()); m.get(id).add(a); };
   for (const d of decks) { for (const id of new Set([...d.main, ...d.extra])) add(playedBy, id, d.archetype); add(coverOf, d.cover, d.archetype); }
@@ -182,7 +182,7 @@ function fixCovers(decks) {
   }
 }
 
-function ygoArchetypes(decks) {
+export function ygoArchetypes(decks) {
   const n = decks.length || 1;
   const half = Math.floor(decks.length / 2);          // las listas vienen de la más nueva a la más vieja
   const map = new Map();
@@ -203,7 +203,7 @@ function ygoArchetypes(decks) {
   })).sort((a, b) => b.lists - a.lists);
 }
 
-function ygoCardUsage(decks) {
+export function ygoCardUsage(decks) {
   const n = decks.length || 1;
   const sections = { main: new Map(), extra: new Map(), side: new Map() };
   const archOf = new Map();                            // carta → arquetipos que la usan (para detectar "staples")
@@ -242,12 +242,12 @@ function ygoCardUsage(decks) {
 }
 
 // Nombres y tipos de las cartas (API v7 de YGOPRODeck, de a 40 ids por petición)
-async function cardInfo(ids, known = {}) {
+export async function cardInfo(ids, known = {}) {
   const out = { ...known };
   const todo = [...new Set(ids)].filter(id => id && (!out[id] || out[id].price === undefined));
   const batches = [];
   for (let i = 0; i < todo.length; i += 40) batches.push(todo.slice(i, i + 40));
-  await pool(batches.slice(0, 26), 3, async b => {
+  await pool(batches.slice(0, 40), 4, async b => {
     const { data = [] } = await get(`${YGOPRO_API}/cardinfo.php?id=${b.join(',')}`);
     for (const c of data) {
       const kind = /spell/i.test(c.type) ? 'spell' : /trap/i.test(c.type) ? 'trap' : /fusion|synchro|xyz|link/i.test(c.frameType || '') ? 'extra' : 'monster';
@@ -419,7 +419,7 @@ function buildYgoTechs(decks, against, samples, det) {
   return { decks: decks.filter(d => techs[d.name]), techs, avoid, samples: outSamples };
 }
 
-const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'torneo';
+export const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'torneo';
 const CAT_LETTER = { monster: 'm', spell: 's', trap: 't', extra: 'x' };
 
 export async function buildYgoSnapshot(previous = null) {
