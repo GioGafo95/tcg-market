@@ -4007,3 +4007,56 @@ button.hl-tile { font: inherit; color: inherit; text-align: left; cursor: pointe
   .oc-ban-row { grid-template-columns: 38px 1fr auto auto; gap: .4rem; } .oc-ban-row img { width: 38px; height: 38px; }
   .lim-chip { min-width: 0; font-size: .64rem; }
 }
+
+/* ---------- Explorador de decks ganadores ---------- */
+.ex-filters { display: grid; gap: .8rem; }
+.ex-row { display: flex; flex-wrap: wrap; gap: .7rem 1rem; align-items: end; }
+.ex-field { display: grid; gap: .25rem; min-width: 0; }
+.ex-field > span { font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
+.ex-field select, .ex-field input { min-width: 170px; max-width: 100%; }
+.ex-field.grow { flex: 1 1 240px; } .ex-field.grow input { width: 100%; }
+.ex-chips { display: flex; flex-wrap: wrap; gap: .4rem; } .ex-chips:empty { display: none; }
+.ex-chip { font: inherit; font-size: .82rem; border-radius: 999px; padding: .25rem .7rem; cursor: pointer; border: 1px solid currentColor; background: transparent; }
+.ex-chip.inc { color: #1f7a45; } .ex-chip.exc { color: #a8242c; } .ex-chip.clear { color: inherit; opacity: .7; border-style: dashed; }
+.ex-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ex-bars { display: grid; gap: .35rem; }
+.ex-bar { display: grid; grid-template-columns: 30px minmax(110px, 1.2fr) 2fr 44px 76px; align-items: center; gap: .6rem; font: inherit; color: inherit;
+  background: none; border: 0; padding: .3rem .4rem; border-radius: 8px; cursor: pointer; text-align: left; }
+.ex-bar:hover { background: rgba(0, 0, 0, .05); }
+.ex-bar .ygo-face, .ex-bar .deck-ico { width: 30px; height: 30px; }
+.ex-bar-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-bar-track { height: 10px; border-radius: 99px; background: rgba(0, 0, 0, .1); overflow: hidden; }
+.ex-bar-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8a5a00, #d39a2c); }
+.ex-bar small { opacity: .7; font-size: .76rem; }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: .7rem; }
+.ex-card { margin: 0; display: grid; gap: .25rem; }
+.ex-card figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .35rem; font-size: .82rem; }
+.ex-card figcaption small { opacity: .7; }
+.ex-add { font: inherit; font-size: .72rem; padding: 0; border: 0; background: none; color: #8a5a00; cursor: pointer; text-decoration: underline; }
+.ex-list { display: grid; gap: .5rem; }
+.ex-deck { padding: 0; overflow: hidden; }
+.ex-head { display: grid; grid-template-columns: 52px 1fr auto auto; align-items: center; gap: .7rem; width: 100%; padding: .55rem .7rem;
+  font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+.ex-art { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: rgba(0, 0, 0, .15); box-shadow: 0 0 0 2px rgba(138, 90, 0, .45); }
+.ex-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ex-main { display: grid; min-width: 0; } .ex-main b { font-size: 1rem; }
+.ex-main small { opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-place { font-size: .78rem; font-weight: 800; padding: .2rem .6rem; border-radius: 999px; background: rgba(0, 0, 0, .08); white-space: nowrap; }
+.ex-place.p1 { background: #d9a425; color: #2a1d00; } .ex-place.p2 { background: #b8c0cc; color: #1c2230; }
+.ex-meta { display: grid; justify-items: end; font-size: .78rem; opacity: .75; white-space: nowrap; }
+.ex-head[aria-expanded="true"] { border-bottom: 1px solid rgba(0, 0, 0, .1); }
+.ex-deck .ev-body { display: block; padding: .7rem; }
+.ex-deck .ev-body[hidden] { display: none; }
+.ex-empty p { margin: 0; }
+#exMore { margin-top: .8rem; }
+.oc-links { display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 700px) {
+  .ex-field select { min-width: 0; width: 100%; } .ex-row > .ex-field { flex: 1 1 45%; }
+  .ex-row .segmented { flex-wrap: wrap; }
+  .ex-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ex-bar { grid-template-columns: 26px 1fr 64px; } .ex-bar-track { display: none; } .ex-bar small { grid-column: 2 / 4; margin-top: -.35rem; }
+  .ex-bar .ygo-face, .ex-bar .deck-ico { width: 26px; height: 26px; }
+  .ex-grid { grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+  .ex-head { grid-template-columns: 44px 1fr auto; } .ex-art { width: 44px; height: 44px; }
+  .ex-meta { grid-column: 2 / 4; grid-row: 2; justify-items: start; display: flex; gap: .6rem; margin-top: -.3rem; }
+}

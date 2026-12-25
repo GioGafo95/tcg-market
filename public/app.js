@@ -3082,6 +3082,7 @@ const SECTION_TABS = {
   meta: g => g === 'yugioh'
     ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups y techs', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
+       ['explorador', 'Explorador', '#/competitivo/yugioh/explorador', '🔎', 'Filtra todas las listas ganadoras'],
        ['ocg', 'OCG · el futuro', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
        '|', ['sets', 'Calendario de sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
     : [['meta', 'Tier list', '#/competitivo', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/oficiales', '🏆', 'Top cuts y listas ganadoras'],
@@ -5321,7 +5322,7 @@ function requireLogin() {
 // Utilidades que reciben los módulos de cada sección (public/feat/*.js, se cargan al abrir la página)
 const featCtx = () => ({ $app, api, esc, money, usd, go, toast, user: () => currentUser, requireLogin, safeImg, fmtDay, fmtShort, pct,
   compNav, torneosNav, mercadoNav, lineChart, cardTile, ygoFace, collection, banBadge, labelTables, deckFromIds, trendBadge, GAME_LABEL, CONDITIONS,
-  openLightbox: (...a) => openLightbox(...a) });
+  champListHTML, mountYgoListTools, openLightbox: (...a) => openLightbox(...a) });
 
 // Crea un deck de Yu-Gi-Oh! a partir de códigos de carta ({ id, qty, section }) con los datos de YGOPRODeck
 async function deckFromIds(name, list) {
@@ -5436,6 +5437,7 @@ async function route(parts, params) {
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
           // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
+          if (parts[2] === 'explorador') return await (await import('./feat/ygo-explore.js')).viewExplorer(featCtx(), params);
           if (parts[2] === 'ocg') return await (await import('./feat/ygo-arch.js')).viewOcg(featCtx());
           return parts[2] === 'torneos' ? await viewYgoEvents(params) : parts[2] === 'enfrentamientos' ? await viewYgoMatchups() : go('#/competitivo/yugioh');
         }

@@ -242,7 +242,7 @@ export async function viewArchetype(c, name) {
       <ul class="tech-against">${a.techs_against.map(t => `<li data-ygo="${e(t.id)}" data-ygo-link><b>${e(t.name)}</b><span>${e(t.kind || '')}</span><b class="wr good">−${t.lift.toFixed(1)} pts</b></li>`).join('')}</ul>
       <p><a href="#/competitivo/yugioh/enfrentamientos">Ver por qué funciona cada una →</a></p></section>` : ''}
 
-    ${a.tops.length ? `<section class="panel"><div class="panel-title"><h2>🏟️ Resultados recientes</h2></div>
+    ${a.tops.length ? `<section class="panel"><div class="panel-title"><h2>🏟️ Resultados recientes</h2><a class="btn small" href="#/competitivo/yugioh/explorador?deck=${encodeURIComponent(a.name)}">🔎 Ver todas sus listas</a></div>
       <ul class="arch-tops">${a.tops.map(t => `<li><span class="place">${t.place_n === 1 ? '🏆' : e(t.placing)}</span><div><b>${e(t.event)}</b><small>${e(t.player || '')}${t.players ? ` · ${t.players} jugadores` : ''}${t.date ? ` · ${ctx.fmtShort(t.date)}` : ''}</small></div></li>`).join('')}</ul>
       <p><a href="#/competitivo/yugioh/torneos">Ver las listas completas →</a></p></section>` : ''}`;
 
@@ -358,7 +358,8 @@ export async function viewOcg(c) {
       ${a.new_cards.length ? `<h3 class="oc-h3">✦ Cartas que aún no salen en el TCG</h3><div class="oc-row">${a.new_cards.map(x => `<figure class="oc-item">${cardImg({ ...x, ocg_only: true }, 110)}<figcaption><b>${e(x.name)}</b><small>${pctf(x.pct)} de sus listas</small></figcaption></figure>`).join('')}</div>` : ''}
       ${a.core.length ? `<h3 class="oc-h3">Núcleo (Main Deck)</h3><div class="oc-row">${a.core.map(x => `<figure class="oc-item">${cardImg(x, 100)}<figcaption><small>${x.avg}× · ${pctf(x.pct, 0)}</small></figcaption></figure>`).join('')}</div>` : ''}
       ${a.extra.length ? `<h3 class="oc-h3">Extra Deck</h3><div class="oc-row">${a.extra.map(x => `<figure class="oc-item">${cardImg(x, 100)}<figcaption><small>${pctf(x.pct, 0)}</small></figcaption></figure>`).join('')}</div>` : ''}
-      ${a.tcg_share != null ? `<p><a class="btn small" href="${archHref(a.name)}">Ver cómo se juega en el TCG →</a></p>` : ''}`;
+      <p class="oc-links"><a class="btn small" href="#/competitivo/yugioh/explorador?fmt=ocg&deck=${encodeURIComponent(a.name)}">🔎 Ver sus listas de OCG</a>
+        ${a.tcg_share != null ? `<a class="btn small" href="${archHref(a.name)}">Ver cómo se juega en el TCG →</a>` : ''}</p>`;
     document.getElementById('ocClose').addEventListener('click', () => { detail.hidden = true; });
     detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };

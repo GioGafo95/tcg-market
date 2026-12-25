@@ -166,5 +166,6 @@ export async function buildOcgSnapshot({ tcg = null, tcgBan = {} } = {}) {
     lists: n, by_format: Object.fromEntries(FORMATS.map(([t]) => [t, decks.filter(d => d.src === t).length])),
     since: dates[0] || null, until: dates[dates.length - 1] || null, tcg_lists: tcgLists,
     archetypes: archList, incoming, banlist, events,
+    _index: { decks, info: Object.fromEntries(Object.entries(info).map(([id, v]) => [id, { name: v.name, kind: v.kind }])) },
   };
 }

@@ -15,6 +15,8 @@ import { DECK_GAMES, SECTIONS, MAX_ENTRIES, MAX_QTY, deckSummary } from './publi
 import { buildSnapshot, fetchOfficialList, fetchOnlineLists } from './meta.js';
 import { buildYgoSnapshot, buildYgoTechsWide } from './ygo-meta.js';
 import { buildOcgSnapshot } from './ygo-ocg.js';
+import { mergeDeckIndex, deckFromIndex } from './deck-index.js';
+import { placeNum } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
 import { parseLog } from './public/ptcgl-log.js';
@@ -1315,13 +1317,21 @@ const CARD_TEXT_KEY = 'pokemon-card-text-v2';     // texto de cartas (para expli
 const LABS_KEY = 'meta-labs-matchups-v1';   // enfrentamientos de eventos oficiales ya procesados (Limitless Labs)
 const YGO_KEY = 'ygo-snapshot-v1';
 const OCG_KEY = 'ygo-ocg-v1';
+// Explorador de decks ganadores: un índice por formato que se acumula en cada actualización
+const EXPLORER_KEY = fmt => `ygo-explorer-${fmt}-v1`;
+async function saveExplorer(fmt, index) {
+  if (!index?.decks?.length) return;
+  const prev = await repo.getKV(EXPLORER_KEY(fmt)).catch(() => null);
+  await repo.putKV(EXPLORER_KEY(fmt), mergeDeckIndex(prev, index.decks, index.info, placeNum)).catch(err => console.error(`explorer ${fmt}:`, err.message));
+}
 // Meta OCG: se arma con las listas de Japón y Asia y se compara con la foto del TCG y su banlist
 let ocgBuilding = null;
 function rebuildOcg() {
   ocgBuilding ??= (async () => {
     const [tcg, bl] = await Promise.all([repo.getKV(YGO_KEY).catch(() => null), ygo.getBanlist().catch(() => null)]);
-    const snap = await buildOcgSnapshot({ tcg, tcgBan: bl?.cards || {} });
+    const { _index, ...snap } = await buildOcgSnapshot({ tcg, tcgBan: bl?.cards || {} });
     await repo.putKV(OCG_KEY, snap);
+    await saveExplorer('ocg', _index);
     return snap;
   })().finally(() => { ocgBuilding = null; });
   return ocgBuilding;
@@ -1361,7 +1371,8 @@ async function getMetaSnapshot() {
 function rebuildYgo(cur) {
   if (!ygoBuilding) {
     ygoBuilding = buildYgoSnapshot(cur)
-      .then(async ({ _techs, _decklists, ...snap }) => {
+      .then(async ({ _techs, _decklists, _index, ...snap }) => {
+        await saveExplorer('tcg', _index);
         // Las listas de los tops se guardan una vez cada una (para verlas al tocar al jugador)
         const stored = new Set(cur?._stored || []);
         const fresh = Object.entries(_decklists || {}).filter(([id]) => !stored.has(id));
@@ -1610,7 +1621,8 @@ app.post('/api/meta/refresh', async (req, res) => {
   // Regionales oficiales de México (lista LATAM de KONAMI)
   if (req.query.part === 'ocg') {
     const cur = await repo.getKV(OCG_KEY).catch(() => null);
-    if (cur && !(req.query.force === '1' && isAdmin(req.user)) && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
+    const hasIndex = !!(await repo.getKV(EXPLORER_KEY('ocg')).catch(() => null));
+    if (cur && hasIndex && !(req.query.force === '1' && isAdmin(req.user)) && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
       return res.json({ ok: true, part: 'ocg', refreshed: false, updated_at: cur.updated_at });
     const snap = await rebuildOcg();
     return res.json({ ok: true, part: 'ocg', refreshed: true, lists: snap.lists, updated_at: snap.updated_at });
@@ -1640,7 +1652,9 @@ app.post('/api/meta/refresh', async (req, res) => {
   const key = ygo ? YGO_KEY : META_KEY;
   const cur = await repo.getKV(key).catch(() => null);
   const force = req.query.force === '1' && isAdmin(req.user);
-  if (cur && !force && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
+  // (Si el explorador de decks aún no tiene índice, se arma aunque la foto sea reciente)
+  const needIndex = ygo && !(await repo.getKV(EXPLORER_KEY('tcg')).catch(() => null));
+  if (cur && !force && !needIndex && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
     return res.json({ ok: true, part: ygo ? 'yugioh' : 'pokemon', refreshed: false, updated_at: cur.updated_at });
   const snap = await (ygo ? rebuildYgo(cur) : rebuildMeta(cur));
   res.json({ ok: true, part: ygo ? 'yugioh' : 'pokemon', refreshed: !snap.stale, partial: !!snap.partial, updated_at: snap.updated_at });
@@ -1653,6 +1667,36 @@ app.get('/api/meta/yugioh', async (_req, res) => {
   const { _info, _stored, cards, ...rest } = snap;
   res.set('Cache-Control', 'public, max-age=300');
   res.json(rest);
+});
+
+// Explorador de decks ganadores: el índice completo (el navegador filtra) y cada lista con sus imágenes
+app.get('/api/meta/yugioh/explorer', async (req, res) => {
+  const fmt = req.query.fmt === 'ocg' ? 'ocg' : 'tcg';
+  const idx = await repo.getKV(EXPLORER_KEY(fmt)).catch(() => null);
+  if (!idx) throw new HttpError(404, 'El explorador se está preparando: vuelve en un rato, después de la próxima actualización del metajuego.');
+  // Nombre en español de cada carta (para buscar también así)
+  const db = await ygoDb.load().catch(() => null);
+  res.set('Cache-Control', 'public, max-age=600');
+  res.json({ fmt, ...idx, cards: idx.cards.map(c => [...c, db?.byId?.get(c[0])?.name_es || db?.byId?.get(c[0])?.es || '']) });
+});
+app.get('/api/meta/yugioh/explorer/deck', async (req, res) => {
+  const fmt = req.query.fmt === 'ocg' ? 'ocg' : 'tcg';
+  const id = String(req.query.id || '');
+  if (!/^\d{1,12}$/.test(id)) throw new HttpError(400, 'Lista no válida.');
+  const idx = await repo.getKV(EXPLORER_KEY(fmt)).catch(() => null);
+  const r = idx && deckFromIndex(idx, id);
+  if (!r) throw new HttpError(404, 'Esa lista ya no está en el explorador.');
+  // Las imágenes pequeñas se guardan antes de responder (pedir 40 de golpe a YGOPRODeck rebasa su límite)
+  const ids = [...new Set(r.list.map(x => x[3]))];
+  await ygoDb.prewarm(ids.map(i => ['small', i]), 8000).catch(() => null);
+  const [db, ban] = await Promise.all([ygoDb.load().catch(() => null), banById().catch(() => ({}))]);
+  const info = (cid, name) => {
+    const c = db?.byId?.get(String(cid)) || db?.byName?.get(String(name).toLowerCase());
+    const k = c ? String(c.id) : String(cid);
+    return { c: k, p: c?.p || 0, l: fmt === 'tcg' ? ban[k] ?? 3 : 3, ht: HAND_TRAPS.has(String(name).toLowerCase()) ? 1 : 0, k: c?.k || '' };
+  };
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json({ list: r.list.map(([n, name, cat, cid]) => [n, name, cat, `/img/ygo/small/${cid}.jpg`, cid, info(cid, name)]), url: r.deck.u, archetype: r.deck.a, player: r.deck.w });
 });
 
 // Meta de OCG (el adelanto del TCG): si la foto tiene más de 12 h se entrega igual y se rehace por detrás

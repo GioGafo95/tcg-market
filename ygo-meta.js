@@ -508,6 +508,8 @@ export async function buildYgoSnapshot(previous = null) {
       return Object.fromEntries([...want].filter(id => images[id]).map(id => [id, images[id]]));
     })() } : null,
     _decklists: decklists,
+    // Para el explorador de decks: todas las listas con los nombres de sus cartas
+    _index: decks ? { decks, info: Object.fromEntries([...new Set(decks.flatMap(d => [...d.main, ...d.extra, ...d.side]))].map(id => [id, { name: info[id]?.name, kind: info[id]?.kind }])) } : null,
     partial: !ladder || !decks,
   };
 }
