@@ -6,6 +6,7 @@ import { ensureImages } from './ygo-meta.js';
 import { buildArchetypes, archetypeDetail } from './ygo-power.js';
 import { priceSets } from './ygo-prices.js';
 import { budgetVersion, topListCosts, BUDGET_LEVELS } from './ygo-budget.js';
+import { topCards } from './ygo-topcards.js';
 
 const BAN_KEY = 'ygo-banlist-v1';
 const BAN_TTL = 12 * 3600e3;
@@ -211,6 +212,19 @@ export function createYgo(ctx) {
       res.set('Cache-Control', 'public, max-age=300');
       res.json({ updated_at: snap.updated_at, archetype: a, cost: { usd, mxn: toMxn(usd, req.fx) }, fx: fxInfo(req.fx), budget,
         images: Object.fromEntries([...ids].filter(id => img[id]).map(id => [id, img[id]])) });
+    });
+    // Cartas más jugadas (Main, Extra, Side) con tendencia y guía de side
+    app.get('/api/meta/yugioh/top-cards', async (req, res) => {
+      const days = [14, 30, 60].includes(Number(req.query.dias)) ? Number(req.query.dias) : 0;
+      const top8 = req.query.lugar === 't8';
+      const [idx, db, bl, techs] = await Promise.all([repo.getKV('ygo-explorer-tcg-v1').catch(() => null), ctx.ygoDb?.load().catch(() => null),
+        getBanlist().catch(() => null), repo.getKV('ygo-techs-v1').catch(() => null)]);
+      if (!idx?.decks?.length) throw new HttpError(503, 'Las listas de torneo se están actualizando; intenta en unos minutos.');
+      const r = topCards(idx, { days, top8 }, id => db?.byId?.get(String(id))?.p || 0, (id, name) => (bl ? limitFor(bl, id, name) : 3), techs);
+      const mx = v => toMxn(v, req.fx);
+      const add = l => l.map(c => ({ ...c, mxn: mx(c.price) }));
+      res.set('Cache-Control', 'public, max-age=600');
+      res.json({ ...r, main: add(r.main), extra: add(r.extra), side: add(r.side), up: add(r.up), down: add(r.down), fx: fxInfo(req.fx) });
     });
     // Ranking de decks por costo: lista promedio, versión económica y la lista de top más barata
     app.get('/api/meta/yugioh/budget', async (req, res) => {

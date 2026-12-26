@@ -3083,6 +3083,7 @@ const SECTION_TABS = {
     ? [['tier', 'Tier list', '#/competitivo/yugioh', '📊', 'Los decks más fuertes hoy'], ['resultados', 'Resultados', '#/competitivo/yugioh/torneos', '🏆', 'Top cuts y listas ganadoras'],
        ['enfrentamientos', 'Matchups', '#/competitivo/yugioh/enfrentamientos', '⚔️', 'Cómo ganarle a cada deck'],
        ['explorador', 'Explorador', '#/competitivo/yugioh/explorador', '🔎', 'Filtra todas las listas ganadoras'],
+       ['masjugadas', 'Cartas', '#/competitivo/yugioh/cartas', '🃏', 'Las más jugadas y el side'],
        ['banlist', 'Banlist', '#/yugioh/banlist', '⚖️', 'Historial y cartas en riesgo'],
        ['ocg', 'OCG', '#/competitivo/yugioh/ocg', '🔮', 'Lo que ya gana en Japón'],
        '|', ['sets', 'Sets', '#/yugioh/sets', '📦', 'Próximos lanzamientos del TCG']]   // lanzamientos del TCG de Yu-Gi-Oh!
@@ -4601,7 +4602,7 @@ const ROLE_LABEL = { core: 'Núcleo', flex: 'Flexible', tech: 'Tech' };
 async function viewCardUsage(params) {
   const game = params.get('juego') === 'yugioh' ? 'yugioh' : 'pokemon';
   // Yu-Gi-Oh!: las cartas de cada deck están en su página; los staples del formato, en Enfrentamientos y techs
-  if (game === 'yugioh') { location.replace(params.get('deck') ? `#/competitivo/yugioh/deck/${encodeURIComponent(params.get('deck'))}` : '#/competitivo/yugioh/enfrentamientos'); return; }
+  if (game === 'yugioh') { location.replace(params.get('deck') ? `#/competitivo/yugioh/deck/${encodeURIComponent(params.get('deck'))}` : `#/competitivo/yugioh/cartas${params.get('sec') === 'side' ? '?ver=side' : ''}`); return; }
   // Pokémon: igual que en Yu-Gi-Oh!, las cartas de cada deck en su página y los staples en Matchups y techs
   if (game === 'pokemon') { location.replace(params.get('deck') ? `#/competitivo/deck/${encodeURIComponent((await loadCards('pokemon').catch(() => ({}))).archetypes?.find(a => (a.key || a.name) === params.get('deck'))?.name || params.get('deck'))}` : '#/competitivo/enfrentamientos'); return; }
   const data = await loadCards(game);
@@ -5439,6 +5440,7 @@ async function route(parts, params) {
         if (parts[1] === 'yugioh') {
           if (parts[2] === 'eventos') return await (await import('./feat/community.js')).viewYgoEventsCalendar(featCtx(), params);
         if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')), params);
+          if (parts[2] === 'cartas') return await (await import('./feat/ygo-cards.js')).viewTopCards(featCtx(), params);
           if (parts[2] === 'economicos') return await (await import('./feat/ygo-budget.js')).viewBudgetRanking(featCtx(), params);
           // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
