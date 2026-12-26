@@ -4268,3 +4268,28 @@ button.bg-c:hover { box-shadow: inset 0 0 0 1.5px rgba(217,133,74,.7); }
   .sec-nav:has(> a:nth-of-type(8)) a { padding: .55rem .35rem; }
   .ygo-theme .sec-nav:has(> a:nth-of-type(8)) .sc-txt b { font-size: .74rem; letter-spacing: .01em; }
 }
+/* Cartas reveladas */
+.ri-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: .8rem; }
+.ri-card { display: flex; gap: .8rem; padding: .65rem; border-radius: 12px; background: rgba(255,250,238,.65); box-shadow: inset 0 0 0 1px rgba(138,90,0,.18); }
+.ri-card.ri-hi { box-shadow: inset 0 0 0 2px rgba(196,72,32,.65), 0 6px 18px -12px rgba(196,72,32,.6); }
+.ri-card.ri-mid { box-shadow: inset 0 0 0 1.5px rgba(184,134,11,.55); }
+.ri-img { position: relative; flex: none; padding: 0; border: 0; background: none; cursor: pointer; align-self: flex-start; }
+.ri-img img { width: 92px; aspect-ratio: 63/88; object-fit: cover; border-radius: 5px; display: block; background: rgba(90,60,30,.12); box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+.ri-new { position: absolute; left: 3px; top: 3px; padding: 0 .35rem; border-radius: 99px; background: #6b3fa0; color: #fff; font-style: normal; font-size: .66rem; font-weight: 800; line-height: 1.2rem; }
+.ri-txt { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.ri-txt > b { font-size: 1rem; line-height: 1.2; }
+.ri-txt > small { color: var(--ink-soft, #6b5a45); font-size: .76rem; }
+.ri-imp { font-size: .74rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-soft, #6b5a45); }
+.ri-hi .ri-imp { color: #b53a1a; } .ri-mid .ri-imp { color: #8a6200; }
+.ri-txt ul { margin: .15rem 0 0; padding-left: 1.05rem; font-size: .84rem; line-height: 1.35; }
+.ri-helps { margin: .2rem 0 0; font-size: .84rem; line-height: 1.35; }
+.ri-helps small { color: var(--ink-soft, #6b5a45); font-size: .7rem; font-weight: 700; }
+.ri-price { font-weight: 700; color: #2e6b45 !important; }
+.ri-set h2 small { font-size: .8rem; opacity: .7; margin-left: .3rem; }
+.ri-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .8rem; }
+@media (max-width: 760px) {
+  .ri-grid { grid-template-columns: 1fr; }
+  .ri-img img { width: 78px; }
+  .ri-wait { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ri-wait .bd-key img { width: 100%; }
+}

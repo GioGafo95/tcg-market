@@ -18,6 +18,8 @@ import { buildOcgSnapshot } from './ygo-ocg.js';
 import { mergeDeckIndex, deckFromIndex } from './deck-index.js';
 import { buildBanHistory, riskList, comebackList } from './ygo-banhist.js';
 import { buildable } from './ygo-buildable.js';
+import { buildReveals } from './ygo-reveals.js';
+import { topCards } from './ygo-topcards.js';
 import { placeNum } from './ygo-meta.js';
 import { updateOfficialTechData, officialTechs, mergeTechs, deckKey } from './techs.js';
 import { fetchUpcoming } from './upcoming.js';
@@ -1621,6 +1623,7 @@ app.post('/api/meta/refresh', async (req, res) => {
     return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
   }
   // Regionales oficiales de México (lista LATAM de KONAMI)
+  if (req.query.part === 'reveals') { const r = await rebuildReveals(); return res.json({ ok: true, part: 'reveals', sets: r.sets.length, waiting: r.waiting.length }); }
   if (req.query.part === 'banhist') { const h = await rebuildBanHist(); return res.json({ ok: true, part: 'banhist', tcg: h.tcg.length, ocg: h.ocg.length }); }
   if (req.query.part === 'ocg') {
     const cur = await repo.getKV(OCG_KEY).catch(() => null);
@@ -1673,6 +1676,31 @@ app.get('/api/meta/yugioh', async (_req, res) => {
 });
 
 // Historial de la banlist (TCG y OCG) y cartas en riesgo
+// Cartas reveladas de los próximos sets del TCG
+const REVEALS_KEY = 'ygo-reveals-v1';
+let revealsBuilding = null;
+function rebuildReveals() {
+  revealsBuilding ??= (async () => {
+    const [ocg, snap, idx, db] = await Promise.all([repo.getKV(OCG_KEY).catch(() => null), repo.getKV(YGO_KEY).catch(() => null),
+      repo.getKV(EXPLORER_KEY('tcg')).catch(() => null), ygoDb.load().catch(() => null)]);
+    const usage = new Map();
+    if (idx?.decks?.length) { const t = topCards(idx); for (const c of [...t.main, ...t.extra, ...t.side]) if (!usage.has(c.id) || usage.get(c.id).pct < c.pct) usage.set(c.id, { pct: c.pct, decks: c.decks }); }
+    const tcgDecks = (() => { try { return snap ? buildArchetypes(snap).map(a => ({ name: a.name, tier: a.tier, power: a.power, face: a.face })) : []; } catch { return []; } })();
+    const r = await buildReveals({ ocg, tcgDecks, usage, priceOf: id => db?.byId?.get(String(id))?.p || 0 });
+    await repo.putKV(REVEALS_KEY, r);
+    return r;
+  })().finally(() => { revealsBuilding = null; });
+  return revealsBuilding;
+}
+app.get('/api/ygo/reveals', async (req, res) => {
+  let r = await repo.getKV(REVEALS_KEY).catch(() => null);
+  if (!r) r = await rebuildReveals().catch(err => { console.error('reveals:', err.message); return null; });
+  else if (Date.now() - Date.parse(r.updated_at) > 12 * 3600e3) rebuildReveals().catch(err => console.error('reveals:', err.message));
+  if (!r) throw new HttpError(502, 'No se pudieron leer los próximos sets ahora. Intenta en unos minutos.');
+  res.set('Cache-Control', 'public, max-age=900');
+  res.json({ ...r, fx: fxInfo(req.fx), sets: r.sets.map(s => ({ ...s, cards: s.cards.map(c => ({ ...c, mxn: toMxn(c.price, req.fx) })) })) });
+});
+
 const BANHIST_KEY = 'ygo-banhist-v1';
 let banHistBuilding = null;
 function rebuildBanHist() {

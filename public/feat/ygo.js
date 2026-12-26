@@ -143,7 +143,8 @@ export async function viewSets(c, params) {
 
   ctx.$app.innerHTML = `
     ${ctx.compNav('sets', 'yugioh')}
-    <div class="page-head"><div><h1>📦 Calendario de sets</h1><p class="muted">Lanzamientos del TCG: entra a un set para ver sus cartas, rarezas, precios y el valor esperado de un sobre.</p></div></div>
+    <div class="page-head"><div><h1>📦 Calendario de sets</h1><p class="muted">Lanzamientos del TCG: entra a un set para ver sus cartas, rarezas, precios y el valor esperado de un sobre.</p></div>
+      <a class="btn small" href="#/yugioh/revelaciones">🔮 Cartas reveladas</a></div>
     <div id="setUp"></div>
     <section class="panel cal-panel">
       <div class="cal-bar">

@@ -26,6 +26,9 @@ jobs:
       - name: Historial de la banlist (TCG y OCG)
         if: always()
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=banhist"
+      - name: Cartas reveladas de los próximos sets del TCG
+        if: always()
+        run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=reveals"
       - name: Meta de OCG (Japón y Asia) comparado con el TCG
         if: always()
         run: curl -sS --fail-with-body --max-time 60 -X POST "${{ vars.QA_URL }}/api/meta/refresh?part=ocg"

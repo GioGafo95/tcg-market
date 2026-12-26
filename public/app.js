@@ -5424,6 +5424,7 @@ async function route(parts, params) {
         if (parts[1] === 'cartas') return await (await import('./feat/ygo-db.js')).viewCardDb(featCtx(), params);
         // La banlist vigente vive en la base de datos (filtro Banlist); aquí, su historial y las cartas en riesgo
         if (parts[1] === 'banlist') return await (await import('./feat/ygo-ban.js')).viewBanHistory(featCtx(), params);
+        if (parts[1] === 'revelaciones') return await (await import('./feat/ygo-reveals.js')).viewReveals(featCtx(), params);
         if (parts[1] === 'sets') return parts[2] ? await m.viewSet(featCtx(), parts[2]) : await m.viewSets(featCtx(), params);
         if (parts[1] === 'decks') return await (await import('./feat/ygo-decks.js')).viewYgoDecks(featCtx(), params);
         break;
