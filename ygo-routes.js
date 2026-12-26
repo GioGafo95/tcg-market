@@ -5,6 +5,7 @@ import { cacheRefImage } from './cards.js';
 import { ensureImages } from './ygo-meta.js';
 import { buildArchetypes, archetypeDetail } from './ygo-power.js';
 import { priceSets } from './ygo-prices.js';
+import { budgetVersion, topListCosts, BUDGET_LEVELS } from './ygo-budget.js';
 
 const BAN_KEY = 'ygo-banlist-v1';
 const BAN_TTL = 12 * 3600e3;
@@ -35,6 +36,29 @@ export function createYgo(ctx) {
     return banBuilding;
   }
   // Mapa nombre → límite (o null si no se pudo obtener: entonces no se valida la banlist)
+  // Versión económica de un arquetipo (dos niveles) y sus listas reales de top más baratas
+  async function budgetFor(snap, a, bl, fx, pre = {}) {
+    const C = a.cards; if (!C || !a.suggested) return null;
+    const idx = pre.idx !== undefined ? pre.idx : await repo.getKV('ygo-explorer-tcg-v1').catch(() => null);
+    const db = pre.db !== undefined ? pre.db : await ctx.ygoDb?.load().catch(() => null);
+    const lim = (id, name) => (bl ? limitFor(bl, id, name) : 3);
+    const mx = v => toMxn(v, fx);
+    const sug = { main: a.suggested.main, extra: a.suggested.extra };
+    const full = Math.round([...sug.main, ...sug.extra].reduce((n, c) => n + c.qty * (c.price || 0), 0) * 100) / 100;
+    const levels = {};
+    for (const L of BUDGET_LEVELS) {
+      const v = budgetVersion({ arch: C, sug, staples: snap.cards || {}, limit: lim, max: L.max, deck: a.name });
+      const pack = x => ({ list: x.list.map(c => ({ ...c, mxn: mx(c.price) })), short: x.short,
+        swaps: x.swaps.map(s => ({ out: { ...s.out, mxn: mx(s.out.price) }, in: s.in.map(i => ({ ...i, mxn: mx(i.price) })) })), dear: x.dear.map(d => ({ ...d, mxn: mx(d.price) })) });
+      const m = pack(v.main), x = pack(v.extra);
+      levels[L.key] = { label: L.label, max_usd: L.max, max_mxn: mx(L.max), usd: v.usd, mxn: mx(v.usd), main: m, extra: x,
+        swaps: m.swaps.length + x.swaps.length, dear: [...m.dear, ...x.dear], saved_mxn: mx(Math.max(0, full - v.usd)) };
+    }
+    const priceOf = id => db?.byId?.get(String(id))?.p || 0;
+    const tops = topListCosts(idx, [a.name, a.cards_name, ...(a.ygopro || [])].filter(Boolean), priceOf).slice(0, 5).map(t => ({ ...t, mxn: mx(t.usd) }));
+    return { full: { usd: full, mxn: mx(full) }, levels, tops };
+  }
+
   async function banMap() { return banlistByName(await getBanlist().catch(() => null)) || null; }
   const limitFor = (bl, id, name) => {
     const hit = bl?.cards?.[String(id)];
@@ -183,9 +207,28 @@ export function createYgo(ctx) {
         ...a.techs_against.map(t => t.id), ...a.tops.map(t => String(t.cover)), ...(a.reference || []).map(x => x[3])]);
       const sug = a.suggested;
       const usd = sug ? Math.round([...sug.main, ...sug.extra].reduce((n, c) => n + c.qty * (c.price || 0), 0) * 100) / 100 : 0;
+      const budget = await budgetFor(snap, a, bl, req.fx).catch(() => null);
       res.set('Cache-Control', 'public, max-age=300');
-      res.json({ updated_at: snap.updated_at, archetype: a, cost: { usd, mxn: toMxn(usd, req.fx) }, fx: fxInfo(req.fx),
+      res.json({ updated_at: snap.updated_at, archetype: a, cost: { usd, mxn: toMxn(usd, req.fx) }, fx: fxInfo(req.fx), budget,
         images: Object.fromEntries([...ids].filter(id => img[id]).map(id => [id, img[id]])) });
+    });
+    // Ranking de decks por costo: lista promedio, versión económica y la lista de top más barata
+    app.get('/api/meta/yugioh/budget', async (req, res) => {
+      const snap = await ctx.getYgoSnapshot().catch(() => null);
+      if (!snap) throw new HttpError(502, 'Aún no hay datos de Yu-Gi-Oh!. Intenta en unos minutos.');
+      const [bl, idx, db] = await Promise.all([getBanlist().catch(() => null), repo.getKV('ygo-explorer-tcg-v1').catch(() => null), ctx.ygoDb?.load().catch(() => null)]);
+      const out = [];
+      for (const b of buildArchetypes(snap)) {
+        const a = archetypeDetail(snap, null, b.name);
+        if (!a?.suggested || (a.cards?.lists || 0) < 3) continue;
+        const r = await budgetFor(snap, a, bl, req.fx, { idx, db });
+        if (!r) continue;
+        out.push({ name: a.name, tier: a.tier, power: a.power != null ? Math.round(a.power) : null, face: String(a.face || ''), lists: a.cards.lists,
+          full: r.full, eco: { usd: r.levels.eco.usd, mxn: r.levels.eco.mxn, swaps: r.levels.eco.swaps, dear: r.levels.eco.dear.length },
+          media: { usd: r.levels.media.usd, mxn: r.levels.media.mxn }, cheapest: r.tops[0] || null });
+      }
+      res.set('Cache-Control', 'public, max-age=600');
+      res.json({ updated_at: snap.updated_at, fx: fxInfo(req.fx), levels: BUDGET_LEVELS, decks: out });
     });
 
     // Qué cartas de una lista están en venta en el mercado (para "comprar lo que me falta"): por nombre, las

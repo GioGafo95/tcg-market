@@ -72,7 +72,8 @@ export async function viewTierList(c, params = new URLSearchParams()) {
   ctx.$app.innerHTML = `
     ${ctx.compNav('tier', 'yugioh')}
     <div class="page-head"><div><h1>⚡ Tier list de Yu-Gi-Oh!</h1>
-      <p class="muted">Formato TCG · combina la ladder de YGO Omega (uso y win rate) con los torneos oficiales recientes (YGOPRODeck) · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div></div>
+      <p class="muted">Formato TCG · combina la ladder de YGO Omega (uso y win rate) con los torneos oficiales recientes (YGOPRODeck) · actualizado ${new Date(updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p></div>
+      <a class="btn small" href="#/competitivo/yugioh/economicos">💰 Decks económicos</a></div>
     <div class="stat-tiles hl-tiles">
       ${hl('👑 El deck a vencer', toBeat, toBeat ? `poder ${Math.round(toBeat.power)}${toBeat.omega ? ` · ${pctf(toBeat.omega.share)} de la ladder` : ''}` : '')}
       ${hl('🎯 Mejor win rate', bestWr, bestWr ? `${pctf(bestWr.omega.winrate)} esperado en ${Number(bestWr.omega.games).toLocaleString('es-MX')} partidas` : '')}
@@ -173,9 +174,10 @@ const distTxt = c => {
   return c.dist.map((v, i) => [i + 1, Math.round(v / n * 100)]).filter(([, p]) => p >= 5).sort((a, b) => b[1] - a[1]).map(([k, p]) => `${k}× ${p}%`).join(' · ');
 };
 
-export async function viewArchetype(c, name) {
+export async function viewArchetype(c, name, params = new URLSearchParams()) {
   ctx = c;
-  const { archetype: a, cost, images: img, updated_at } = await ctx.api(`/api/meta/yugioh/archetype?name=${encodeURIComponent(name)}`);
+  const [{ archetype: a, cost, images: img, updated_at, budget }, B] = await Promise.all([
+    ctx.api(`/api/meta/yugioh/archetype?name=${encodeURIComponent(name)}`), import('./ygo-budget.js')]);
   const user = ctx.user();
   const sug = a.suggested;
   // Cartas del deck: cada una con su % de listas, rol (núcleo/flexible/tech), copias más jugadas y precio
@@ -209,7 +211,7 @@ export async function viewArchetype(c, name) {
       <div class="stat-tile"><span>Uso en la ladder (Omega)</span><b>${a.omega ? pctf(a.omega.share) : '—'}</b><small>${a.omega?.trend != null ? `${a.omega.trend > 0 ? '▲ +' : '▼ '}${a.omega.trend.toFixed(1)} en 2 semanas` : ''}</small></div>
       <div class="stat-tile"><span>Win rate esperado</span><b>${a.omega?.winrate != null ? pctf(a.omega.winrate) : '—'}</b><small>${a.omega?.first_wr != null ? `1.º ${pctf(a.omega.first_wr, 0)} · 2.º ${pctf(a.omega.second_wr, 0)}` : ''}</small></div>
       <div class="stat-tile"><span>Torneos oficiales</span><b>${a.events ? a.events.lists : 0}</b><small>${a.events ? `listas en el top · ${a.events.top4} top 4 · ${a.events.wins} 🏆` : 'sin tops recientes'}</small></div>
-      <div class="stat-tile"><span>Costo de la lista promedio</span><b>${cost.mxn ? ctx.money(Math.round(cost.mxn)) : '—'}</b><small>Main + Extra, precio más bajo de TCGplayer</small></div>
+      <div class="stat-tile"><span>Costo de la lista promedio</span><b>${cost.mxn ? ctx.money(Math.round(cost.mxn)) : '—'}</b><small>${budget?.levels?.eco ? `<button type="button" class="linkish" id="goBudget">🪙 versión económica: ${ctx.money(Math.round(budget.levels.eco.mxn))} →</button>` : 'Main + Extra, precio más bajo de TCGplayer'}</small></div>
     </div>
     ${a.omega?.weekly?.some(v => v > 0) && a.weeks.length >= 2 ? `<section class="panel"><div class="panel-title"><h2>📈 Uso semanal en la ladder</h2></div><div id="archChart"></div></section>` : ''}
 
@@ -224,6 +226,7 @@ export async function viewArchetype(c, name) {
           ${img[x.id] ? `<img ${ygoSrc(img[x.id])} alt="${e(x.name)}" loading="lazy" decoding="async">` : `<span class="vc-name">${e(x.name)}</span>`}
           <span class="vc-qty">×${x.qty}</span>${x.limit < 3 ? ctx.banBadge(x.limit, true) : ''}</button>`).join('')}</div></div>` : '').join('')}</div>
     </section>` : ''}
+    ${B.budgetSection(ctx, a.name, budget)}
     ${CSECS.length ? `<section class="panel" id="archCards"><div class="panel-title"><h2>🃏 Cartas que juega</h2><span class="card-meta">En ${a.cards.lists} listas de torneo recientes · % de listas y copias más jugadas</span></div>
       <div class="cu-row">
         <div class="cu-tabs" role="tablist" aria-label="Sección del deck">${CSECS.map(([k, t], i) => `<button type="button" role="tab" class="cu-tab ${i ? '' : 'on'}" aria-selected="${!i}" data-sec="${k}">${t}<small>${a.cards[k].length}</small></button>`).join('')}</div>
@@ -247,6 +250,9 @@ export async function viewArchetype(c, name) {
       <p><a href="#/competitivo/yugioh/torneos">Ver las listas completas →</a></p></section>` : ''}`;
 
   revealArt(ctx.$app);
+  B.mountBudget(ctx, a.name, budget);
+  document.getElementById('goBudget')?.addEventListener('click', () => document.getElementById('budget')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  if (params.get('ver') === 'economica') setTimeout(() => document.getElementById('budget')?.scrollIntoView({ block: 'start' }), 300);
   // Cartas que juega: pestañas de sección y filtro por tipo (solo en el Main)
   const cardsBox = document.getElementById('archCards');
   if (cardsBox) {

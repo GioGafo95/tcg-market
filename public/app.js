@@ -5438,7 +5438,8 @@ async function route(parts, params) {
         if (parts[1] === 'oficiales' || parts[1] === 'online') return await viewCompEvents(parts[1], params);
         if (parts[1] === 'yugioh') {
           if (parts[2] === 'eventos') return await (await import('./feat/community.js')).viewYgoEventsCalendar(featCtx(), params);
-        if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')));
+        if (parts[2] === 'deck') return await (await import('./feat/ygo-arch.js')).viewArchetype(featCtx(), decodeURIComponent(parts.slice(3).join('/')), params);
+          if (parts[2] === 'economicos') return await (await import('./feat/ygo-budget.js')).viewBudgetRanking(featCtx(), params);
           // La tier list junta la ladder de Omega y los torneos oficiales (los enlaces viejos ?fuente=ladder|torneos ordenan el ranking)
           if (!parts[2]) return await (await import('./feat/ygo-arch.js')).viewTierList(featCtx(), params);
           if (parts[2] === 'explorador') return await (await import('./feat/ygo-explore.js')).viewExplorer(featCtx(), params);
