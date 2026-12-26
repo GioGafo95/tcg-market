@@ -93,7 +93,7 @@ export async function viewBudgetRanking(c, params = new URLSearchParams()) {
           <span class="ex-art">${artUrl(d.face) ? `<img ${imgAttrs(artUrl(d.face), 56)} alt="" loading="lazy" decoding="async">` : ''}</span>
           <span class="bd-rname"><b>${e(d.name)}</b><span>${d.tier != null ? `<span class="tier t${d.tier}">Tier ${d.tier}</span>` : '<span class="tier">Rogue</span>'}<small>${d.lists} listas</small></span></span>
           <span class="bg-v"><small>Promedio</small><b class="bg-strike">${money(d.full.mxn)}</b></span>
-          <span class="bg-v main"><small>🪙 Económica</small><b>${money(d.eco.mxn)}</b><small>${d.eco.swaps ? `${d.eco.swaps} cambios` : 'sin cambios'}${d.eco.dear ? ` · ${d.eco.dear} caras indispensables` : ''}</small></span>
+          <span class="bg-v main"><small>🪙 Económica</small><b>${money(d.eco.mxn)}</b><small>${d.eco.swaps ? `${d.eco.swaps} ${d.eco.swaps === 1 ? "cambio" : "cambios"}` : 'sin cambios'}${d.eco.dear ? ` · ${d.eco.dear} caras indispensables` : ''}</small></span>
           <span class="bg-v"><small>🏆 Top más barato</small><b>${d.cheapest ? money(d.cheapest.mxn) : '—'}</b><small>${d.cheapest ? `${placeTxt(d.cheapest)} · ${e(d.cheapest.player || '')}` : ''}</small></span></a>`).join('')}</div></section>`;
     document.getElementById('bgSort').addEventListener('change', ev => { sort = ev.target.value; history.replaceState(null, '', `#/competitivo/yugioh/economicos${sort !== 'eco' ? `?orden=${sort}` : ''}`); render(); });
   };

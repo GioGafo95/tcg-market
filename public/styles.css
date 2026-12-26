@@ -4219,3 +4219,8 @@ button.bg-c:hover { box-shadow: inset 0 0 0 1.5px rgba(217,133,74,.7); }
 }
 .bg-row, .bg-row:hover { text-decoration: none; }
 .bg-row b { color: inherit; text-decoration: none; }
+.panel a.bg-row, .panel a.bg-row :is(b, small, span) { color: var(--ink, #2b1d10); text-decoration: none; }
+.panel a.bg-row :is(small) { color: var(--ink-soft, #6b5a45); }
+.panel a.bg-row .bg-v.main b { color: #2e6b45; }
+.panel a.bg-row .tier.t1 { color: #3d2a00; }
+.stat-tiles.hl-tiles a.stat-tile b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
