@@ -66,8 +66,8 @@ export async function viewTierList(c, params = new URLSearchParams()) {
   const bestWr = om.filter(a => a.omega.winrate != null && a.omega.games >= 2000).sort((x, y) => y.omega.winrate - x.omega.winrate)[0];
   const riser = om.filter(a => a.omega.trend != null && a.omega.share >= 1).sort((x, y) => y.omega.trend - x.omega.trend)[0];
   const champ = list.filter(a => a.events?.wins).sort((x, y) => y.events.wins - x.events.wins || y.events.top4 - x.events.top4)[0];
-  const hl = (label, a, sub) => `<a class="stat-tile hl-tile" ${a ? `href="${archHref(a.name)}"` : ''}><span>${label}</span>
-    <b class="tile-deck">${a ? `${face(a.face, img, a.name)} ${e(a.name)}` : '—'}</b><small>${a ? sub : ''}</small></a>`;
+  const hl = (label, a, sub, empty = '') => `<a class="stat-tile hl-tile" ${a ? `href="${archHref(a.name)}"` : ''}><span>${label}</span>
+    <b class="tile-deck">${a ? `${face(a.face, img, a.name)} ${e(a.name)}` : '—'}</b><small>${a ? sub : empty || ''}</small></a>`;
 
   ctx.$app.innerHTML = `
     ${ctx.compNav('tier', 'yugioh')}
@@ -77,7 +77,7 @@ export async function viewTierList(c, params = new URLSearchParams()) {
     <div class="stat-tiles hl-tiles">
       ${hl('👑 El deck a vencer', toBeat, toBeat ? `poder ${Math.round(toBeat.power)}${toBeat.omega ? ` · ${pctf(toBeat.omega.share)} de la ladder` : ''}` : '')}
       ${hl('🎯 Mejor win rate', bestWr, bestWr ? `${pctf(bestWr.omega.winrate)} esperado en ${Number(bestWr.omega.games).toLocaleString('es-MX')} partidas` : '')}
-      ${hl('📈 El que más sube', riser?.omega.trend > 0 ? riser : null, riser ? `+${riser.omega.trend.toFixed(1)} puntos de uso en 2 semanas` : '')}
+      ${hl('📈 El que más sube', riser?.omega.trend > 0 ? riser : null, riser ? `+${riser.omega.trend.toFixed(1)} puntos de uso${(weeks?.length || 0) >= 4 ? ' en 2 semanas' : ' contra la semana pasada'}` : '', 'Se calcula al juntar 2 semanas de la ladder (desde el 4 de enero)')}
       ${hl('🏆 Más campeonatos', champ, champ ? `${champ.events.wins} 1.º lugar${champ.events.wins === 1 ? '' : 'es'} · ${champ.events.top4} top 4` : '')}
     </div>
     <div class="tierboard">${tiers.map(g => `<section class="tier-band t${g.t}">
