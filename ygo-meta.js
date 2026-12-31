@@ -58,41 +58,36 @@ function jsonArrayAfter(text, key, from = 0) {
 }
 
 // ---------- Omega: ladder TCG ----------
-async function fetchOmegaLadder() {
-  const payload = nextPayload(await get(`${OMEGA}/statistics?ladder=tcg`, 'html'));
-  const decks = jsonArrayAfter(payload, 'decks') || [];
-  const built = /"builtAt":"([^"]+)"/.exec(payload)?.[1] || null;
-  // Una entrada con "*" agrupa todas las variantes del arquetipo; se prefiere esa y se quitan duplicados por nombre
-  const best = new Map();
-  for (const d of decks) {
-    if (!d?.name) continue;
-    const prev = best.get(d.name);
-    if (!prev || (String(d.key).endsWith('*') && !String(prev.key).endsWith('*')) || (d.share > prev.share && String(d.key).endsWith('*') === String(prev.key).endsWith('*'))) best.set(d.name, d);
-  }
-  // Uso por semana de la temporada. Las semanas vienen por clave exacta ("482", "482>65>70"); una clave con "*"
-  // agrupa todas las que empiezan con ese arquetipo, así que se suman.
-  const weeks = jsonArrayAfter(payload, 'weeks') || [];
-  const days = [...new Set(weeks.map(w => w.firstDay).filter(Boolean))].sort();
-  const weeklyOf = rawKey => {
-    const star = String(rawKey).endsWith('*'), base = String(rawKey).replace(/\*$/, '');
-    const mine = weeks.filter(w => (star ? String(w.key).split('>')[0] === base : String(w.key) === base));
-    return days.map(day => r1(mine.filter(w => w.firstDay === day).reduce((n, w) => n + (w.share || 0), 0) * 100));
-  };
+// Omega publica desde el 29 dic 2026 un JSON con los últimos 7 días de la ladder (formato 33 = TCG, 17 = Genesys):
+// por familia de deck, apariciones (count), partidas, victorias y partidas decididas. Ya no da el uso por semana: se va
+// guardando aquí (una columna por semana, hasta 12) para la gráfica y la tendencia.
+const OMEGA_JSON = `${OMEGA}/omega-public`;
+const weekOf = iso => { const d = new Date(iso || Date.now()); d.setUTCHours(12, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+// Intervalo de Wilson al 95 % para el % de victorias
+const wilson = (w, n) => { if (!n) return [null, null]; const z = 1.96, p = w / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)), d = 1 + z * z / n; return [r1((c - m) / d * 100), r1((c + m) / d * 100)]; };
+
+export async function fetchOmegaLadder(prev = null, format = '33') {
+  const rep = await get(`${OMEGA_JSON}/stats.json`);
+  const f = rep?.formats?.[format];
+  if (!f?.decks?.length || !f.matches) throw new Error('Omega: reporte sin decks');
+  const total = 2 * f.matches;
+  const week = weekOf(rep.updated);
+  const prevWeeks = prev?.weeks || [];
+  const same = prevWeeks[prevWeeks.length - 1] === week;
+  const weeks = (same ? prevWeeks : [...prevWeeks, week]);
+  const prevBy = new Map((prev?.decks || []).map(d => [d.name, d.weekly || []]));
   const avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
-  return {
-    built_at: built,
-    weeks: days,
-    decks: [...best.values()].sort((a, b) => b.share - a.share).slice(0, 40).map(d => {
-      const weekly = days.length ? weeklyOf(d.key) : [];
-      // Tendencia: últimas 2 semanas contra las 2 anteriores (la semana en curso cuenta aunque vaya a medias: es un %)
-      const trend = weekly.length >= 4 ? r1(avg(weekly.slice(-2)) - avg(weekly.slice(-4, -2))) : null;
-      return {
-      weekly, trend,
-      key: String(d.key).replace(/\*$/, ''), name: d.name, face: d.face || null, tier: d.tier ?? null, share: r1(d.share * 100), players: d.players, games: d.games,
-      winrate: d.wrExpected != null ? r1(d.wrExpected * 100) : null, wr_lo: d.wrLo != null ? r1(d.wrLo * 100) : null, wr_hi: d.wrHi != null ? r1(d.wrHi * 100) : null,
-      first_wr: d.firstG1Wr != null ? r1(d.firstG1Wr * 100) : null, second_wr: d.secondG1Wr != null ? r1(d.secondG1Wr * 100) : null,
-    }; }),
-  };
+  const cut = Math.max(0, weeks.length - 12);
+  const decks = f.decks.filter(d => d?.name && d.count > 0).sort((a, b) => b.count - a.count).slice(0, 40).map(d => {
+    const share = r1(d.count / total * 100);
+    const old = prevWeeks.map((_, i) => prevBy.get(d.name)?.[i] ?? 0);
+    const weekly = (same ? [...old.slice(0, -1), share] : [...old, share]).slice(cut);
+    const trend = weekly.length >= 4 ? r1(avg(weekly.slice(-2)) - avg(weekly.slice(-4, -2))) : weekly.length >= 2 ? r1(weekly[weekly.length - 1] - weekly[weekly.length - 2]) : null;
+    const [lo, hi] = wilson(d.wins || 0, d.decided || 0);
+    return { weekly, trend, key: String(d.key), name: d.name, face: d.face ? String(d.face) : null, tier: null, share, players: null, games: d.matches || 0,
+      winrate: d.decided ? r1(d.wins / d.decided * 100) : null, wr_lo: lo, wr_hi: hi, first_wr: null, second_wr: null };
+  });
+  return { built_at: rep.updated || null, since: rep.since || null, weeks: weeks.slice(cut), decks, _families: Object.fromEntries(f.decks.map(d => [String(d.key), d.name])) };
 }
 
 // ---------- Omega: enfrentamientos, techs y lista de referencia de los arquetipos principales ----------
@@ -101,34 +96,30 @@ async function fetchOmegaLadder() {
 //  - against: las cartas que más le juegan en contra, con su % de victorias cuando el rival la tiene y cuando no
 //    (si baja, la carta le funciona al rival: es un tech contra este arquetipo)
 //  - sampleDeck: la lista más representativa (main, extra y side)
-async function fetchOmegaMatchups(decks) {
+async function fetchOmegaMatchups(decks, families = {}, format = '33') {
+  const rep = await get(`${OMEGA_JSON}/matchups-${format}.json`);
+  const rows = Array.isArray(rep?.rows) ? rep.rows : [];
+  if (!rows.length) throw new Error('Omega: sin enfrentamientos');
+  const ladder = new Set(decks.map(d => d.name));
+  const acc = {};
+  for (const [a, b, w, l, dr] of rows) {
+    const na = families[String(a).split('-')[0]], nb = families[String(b).split('-')[0]];
+    if (!na || !nb || na === nb || !ladder.has(na) || !ladder.has(nb)) continue;
+    for (const [x, y, ww, ll] of [[na, nb, w, l], [nb, na, l, w]]) {
+      const c = ((acc[x] ??= {})[y] ??= { w: 0, l: 0, d: 0 });
+      c.w += ww || 0; c.l += ll || 0; c.d += dr || 0;
+    }
+  }
+  const cells = {};
+  for (const [x, row] of Object.entries(acc)) for (const [y, c] of Object.entries(row)) {
+    if (c.w + c.l === 0) continue;
+    (cells[x] ??= {})[y] = { games: c.w + c.l + c.d, wr: r1(c.w / (c.w + c.l) * 100), first: null, second: null };
+  }
   const top = decks.slice(0, OMEGA_MATCHUP_DECKS);
-  const ladder = new Map(decks.map(d => [d.name, d]));
-  const pages = await pool(top, 3, d => get(`${OMEGA}/statistics/archetypes/${encodeURIComponent(d.key)}?ladder=tcg`, 'html'));
-  const cells = {}, against = {}, samples = {};
-  const cardsOf = list => (Array.isArray(list) ? list : []).filter(c => c?.id).map(c => ({ id: String(c.id), name: decode(c.name || ''), count: Number(c.count) || 1 }));
-  top.forEach((d, i) => {
-    if (!pages[i]) return;
-    const payload = nextPayload(pages[i]);
-    const list = jsonArrayAfter(payload, 'matchups') || [];
-    for (const m of list) {
-      if (!ladder.has(m.opponentName) || m.opponentName === d.name || !m.games) continue;
-      (cells[d.name] ??= {})[m.opponentName] = { games: m.games, wr: r1((m.wrRaw ?? m.wins / m.games) * 100),
-        first: m.firstWr != null ? r1(m.firstWr * 100) : null, second: m.secondWr != null ? r1(m.secondWr * 100) : null };
-    }
-    const ag = (jsonArrayAfter(payload, 'against') || []).filter(c => c?.id && c.games >= 200 && c.winRate != null && c.winRateWithout != null);
-    if (ag.length) against[d.name] = ag.map(c => ({ id: String(c.id), name: decode(c.name || ''), games: c.games, rate: r1(c.rate * 100),
-      wr_with: r1(c.winRate * 100), wr_without: r1(c.winRateWithout * 100), lift: r1((c.winRateWithout - c.winRate) * 100) }));
-    const s = payload.indexOf('"sampleDeck":{');
-    if (s >= 0) {
-      const main = cardsOf(jsonArrayAfter(payload, 'main', s)), extra = cardsOf(jsonArrayAfter(payload, 'extra', s)), side = cardsOf(jsonArrayAfter(payload, 'side', s));
-      if (main.length) samples[d.name] = { main, extra, side };
-    }
-  });
-  // Todos los arquetipos con algún dato (los principales y sus rivales), en el orden de la ladder
   const seen = new Set([...Object.keys(cells), ...Object.values(cells).flatMap(c => Object.keys(c))]);
   const all = decks.filter(d => seen.has(d.name)).map(d => ({ name: d.name, face: d.face }));
-  return { decks: top.map(d => ({ name: d.name, face: d.face })), all, cells, _against: against, _samples: samples };
+  // Omega ya no publica las cartas que le ganan a cada deck ni una lista de muestra: los techs salen de las listas de torneo
+  return { decks: top.map(d => ({ name: d.name, face: d.face })), all, cells, _against: {}, _samples: {} };
 }
 
 // ---------- YGOPRODeck: listas de torneos ----------
@@ -142,15 +133,42 @@ function approxDate(v) {
 }
 const parseIds = v => { try { return (Array.isArray(v) ? v : JSON.parse(v || '[]')).map(String); } catch { return []; } };
 
-export async function fetchYgoproDecks(base = YGOPRO_DECKS, nPages = YGOPRO_PAGES, tag = null) {
+// Cartas de una lista desde su página (var maindeckjs = '["id",...]', extradeckjs, sidedeckjs)
+export async function fetchDeckPage(prettyUrl) {
+  const html = await get(`https://ygoprodeck.com/deck/${prettyUrl}`, 'html');
+  const arr = name => { const m = new RegExp(`var ${name}\\s*=\\s*'(\\[[^']*\\])'`).exec(html); return m ? parseIds(m[1]) : []; };
+  return { main: arr('maindeckjs'), extra: arr('extradeckjs'), side: arr('sidedeckjs') };
+}
+
+// Listas de torneo. Desde el 29 dic 2026 el listado de YGOPRODeck ya no trae el número ni las cartas de cada lista:
+// el número sale de su dirección (…-751672) y las cartas de su página. Las que ya están en el índice del explorador
+// (known: id → { main, extra, side }) no se vuelven a descargar; las nuevas se leen hasta agotar budgetMs y el resto
+// queda para la siguiente actualización.
+export async function fetchYgoproDecks(base = YGOPRO_DECKS, nPages = YGOPRO_PAGES, tag = null, { known = new Map(), budgetMs = 30000 } = {}) {
+  const t0 = Date.now();
   const pages = await pool([...Array(nPages).keys()], 3, i => get(`${base}${i ? `&offset=${i * 20}` : ''}`));
   const seen = new Set();
-  return pages.flat().filter(Boolean).filter(d => d.deckNum && !seen.has(d.deckNum) && seen.add(d.deckNum)).map((d, idx) => ({
-    id: d.deckNum, order: idx, archetype: decode(d.deck_name || '').trim() || 'Sin nombre', date: approxDate(d.submit_date),
+  const idOf = d => String(d.deckNum || /-(\d+)$/.exec(d.pretty_url || '')?.[1] || '');
+  const list = pages.flat().filter(Boolean).filter(d => { const id = idOf(d); return id && !seen.has(id) && seen.add(id); });
+  if (pages.every(p => p == null)) throw new Error('YGOPRODeck no respondió');
+  const lists = new Map();
+  for (const d of list) {
+    const id = idOf(d);
+    if (d.main_deck) lists.set(id, { main: parseIds(d.main_deck), extra: parseIds(d.extra_deck), side: parseIds(d.side_deck) });
+    else if (known.has(id)) lists.set(id, known.get(id));
+  }
+  const todo = list.filter(d => !lists.has(idOf(d)) && d.pretty_url);
+  await pool(todo, 6, async d => {
+    if (Date.now() - t0 > budgetMs) return;
+    const l = await fetchDeckPage(d.pretty_url).catch(() => null);
+    if (l?.main.length >= 40) lists.set(idOf(d), l);
+  });
+  return list.filter(d => lists.has(idOf(d))).map((d, idx) => ({
+    id: idOf(d), order: idx, archetype: decode(d.deck_name || '').trim() || 'Sin nombre', date: approxDate(d.submit_date),
     tournament: decode(d.tournamentName || ''), placement: decode(d.tournamentPlacement || ''),
     players: Number(d.tournamentPlayerCount) || null, player: decode(d.tournamentPlayerName || ''),
     cover: String(d.cover_card || ''), url: d.pretty_url ? `https://ygoprodeck.com/deck/${d.pretty_url}` : null,
-    main: parseIds(d.main_deck), extra: parseIds(d.extra_deck), side: parseIds(d.side_deck), ...(tag ? { src: tag } : {}),
+    ...lists.get(idOf(d)), ...(tag ? { src: tag } : {}),
   }));
 }
 
@@ -422,13 +440,19 @@ function buildYgoTechs(decks, against, samples, det) {
 export const slug = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'torneo';
 const CAT_LETTER = { monster: 'm', spell: 's', trap: 't', extra: 'x' };
 
-export async function buildYgoSnapshot(previous = null) {
-  const [ladder, decks] = await Promise.all([
-    fetchOmegaLadder().catch(err => { console.error('ygo omega ladder:', err.message); return null; }),
-    fetchYgoproDecks().catch(err => { console.error('ygo ygoprodeck:', err.message); return null; }),
+export async function buildYgoSnapshot(previous = null, { known = new Map() } = {}) {
+  const [ladder0, decks0] = await Promise.all([
+    fetchOmegaLadder(previous?.omega_ladder?.decks?.length ? previous.omega_ladder : null).catch(err => { console.error('ygo omega ladder:', err.message); return null; }),
+    fetchYgoproDecks(YGOPRO_DECKS, YGOPRO_PAGES, null, { known, budgetMs: 30000 }).catch(err => { console.error('ygo ygoprodeck:', err.message); return null; }),
   ]);
+  // Una fuente que responde pero sin datos cuenta como caída: se conserva lo último bueno (no se guarda una foto vacía)
+  const ladder = ladder0?.decks?.length ? ladder0 : null;
+  const decks = decks0?.length >= 20 ? decks0 : null;
   if (!ladder && !decks && previous) return { ...previous, stale: true };
-  const mu = ladder ? await fetchOmegaMatchups(ladder.decks).catch(err => { console.error('ygo matchups:', err.message); return null; }) : null;
+  if (!ladder && !decks) throw new Error('Omega y YGOPRODeck sin datos');
+  const families = ladder?._families || {};
+  if (ladder) delete ladder._families;
+  const mu = ladder ? await fetchOmegaMatchups(ladder.decks, families).catch(err => { console.error('ygo matchups:', err.message); return null; }) : null;
   const { _against, _samples, ...matchups } = mu || {};
 
   // Techs contra cada arquetipo (cartas que le bajan el % de victorias cuando el rival las tiene) con sus razones

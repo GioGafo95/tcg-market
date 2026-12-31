@@ -61,9 +61,9 @@ async function ocgBanlist() {
 }
 
 // tcg: foto del meta TCG ({ tournaments, cards }); tcgBan: { id: [nombre, límite, tipo] } de la banlist TCG vigente
-export async function buildOcgSnapshot({ tcg = null, tcgBan = {} } = {}) {
+export async function buildOcgSnapshot({ tcg = null, tcgBan = {}, known = new Map() } = {}) {
   const [lists, bans] = await Promise.all([
-    Promise.all(FORMATS.map(([tag, f, n]) => fetchYgoproDecks(DECKS + f, n, tag).catch(err => { console.error(`ocg ${tag}:`, err.message); return []; }))),
+    Promise.all(FORMATS.map(([tag, f, n]) => fetchYgoproDecks(DECKS + f, n, tag, { known, budgetMs: 22000 }).catch(err => { console.error(`ocg ${tag}:`, err.message); return []; }))),
     ocgBanlist().catch(err => { console.error('ocg banlist:', err.message); return null; }),
   ]);
   const seen = new Set();

@@ -18,6 +18,7 @@ import { buildOcgSnapshot } from './ygo-ocg.js';
 import { mergeDeckIndex, deckFromIndex } from './deck-index.js';
 import { buildBanHistory, riskList, comebackList } from './ygo-banhist.js';
 import { buildable } from './ygo-buildable.js';
+import { knownLists } from './deck-index.js';
 import { buildReveals } from './ygo-reveals.js';
 import { topCards } from './ygo-topcards.js';
 import { placeNum } from './ygo-meta.js';
@@ -1333,7 +1334,10 @@ let ocgBuilding = null;
 function rebuildOcg() {
   ocgBuilding ??= (async () => {
     const [tcg, bl] = await Promise.all([repo.getKV(YGO_KEY).catch(() => null), ygo.getBanlist().catch(() => null)]);
-    const { _index, ...snap } = await buildOcgSnapshot({ tcg, tcgBan: bl?.cards || {} });
+    const idx = await repo.getKV(EXPLORER_KEY('ocg')).catch(() => null);
+    const { _index, ...snap } = await buildOcgSnapshot({ tcg, tcgBan: bl?.cards || {}, known: knownLists(idx) });
+    // Sin listas (fuente caída o cambiada) no se pisa lo último bueno
+    if (!(snap.lists >= 20)) { const prev = await repo.getKV(OCG_KEY).catch(() => null); if (prev) return prev; throw new Error('OCG sin listas'); }
     await repo.putKV(OCG_KEY, snap);
     await saveExplorer('ocg', _index);
     return snap;
@@ -1374,7 +1378,7 @@ async function getMetaSnapshot() {
 }
 function rebuildYgo(cur) {
   if (!ygoBuilding) {
-    ygoBuilding = buildYgoSnapshot(cur)
+    ygoBuilding = repo.getKV(EXPLORER_KEY('tcg')).catch(() => null).then(idx => buildYgoSnapshot(cur, { known: knownLists(idx) }))
       .then(async ({ _techs, _decklists, _index, ...snap }) => {
         await saveExplorer('tcg', _index);
         // Las listas de los tops se guardan una vez cada una (para verlas al tocar al jugador)
@@ -1619,7 +1623,7 @@ app.post('/api/meta/refresh', async (req, res) => {
     const prevExtra = await repo.getKV(YGO_TECHS_EXTRA_KEY).catch(() => null);
     const { result, extra } = await buildYgoTechsWide({ snap, archs: buildArchetypes(snap), base, prevExtra, budgetMs: 22000 });
     if (extra !== prevExtra) await repo.putKV(YGO_TECHS_EXTRA_KEY, extra).catch(() => {});
-    await repo.putKV(YGO_TECHS_WIDE_KEY, { ...result, images: base.images || {}, updated_at: new Date().toISOString() });
+    if (result.decks.length) await repo.putKV(YGO_TECHS_WIDE_KEY, { ...result, images: base.images || {}, updated_at: new Date().toISOString() });
     return res.json({ ok: true, part: 'ygotechs', decks: result.decks.length, omega_decks: result.omega_decks });
   }
   // Regionales oficiales de México (lista LATAM de KONAMI)
@@ -1659,7 +1663,7 @@ app.post('/api/meta/refresh', async (req, res) => {
   const cur = await repo.getKV(key).catch(() => null);
   const force = req.query.force === '1' && isAdmin(req.user);
   // (Si el explorador de decks aún no tiene índice, se arma aunque la foto sea reciente)
-  const needIndex = ygo && !(await repo.getKV(EXPLORER_KEY('tcg')).catch(() => null));
+  const needIndex = ygo && (!(await repo.getKV(EXPLORER_KEY('tcg')).catch(() => null)) || !(cur?.omega_ladder?.decks?.length && cur?.cards?.archetypes?.length));
   if (cur && !force && !needIndex && Date.now() - Date.parse(cur.updated_at) < META_MIN_REFRESH)
     return res.json({ ok: true, part: ygo ? 'yugioh' : 'pokemon', refreshed: false, updated_at: cur.updated_at });
   const snap = await (ygo ? rebuildYgo(cur) : rebuildMeta(cur));

@@ -49,3 +49,16 @@ export function deckFromIndex(idx, id) {
   const row = ([cid, n], side) => [n, meta.get(cid)?.[0] || `Carta ${cid}`, side ? 'd' : meta.get(cid)?.[1] || 'm', cid];
   return { deck: d, list: [...d.m.map(x => row(x)), ...d.x.map(x => { const r = row(x); r[2] = 'x'; return r; }), ...d.s.map(x => row(x, true))] };
 }
+
+// Cartas (ids, una por copia) de cada lista que ya está en el índice: id → { main, extra, side }.
+// YGOPRODeck ya no manda las cartas en su listado; así solo se descargan las páginas de las listas nuevas.
+export function knownLists(idx) {
+  const out = new Map();
+  const ids = (idx?.cards || []).map(c => String(c[0]));
+  const expand = s => (s || '').split(',').filter(Boolean).flatMap(p => { const [i, n] = p.split('.'); const id = ids[Number(i)]; return id ? Array(Number(n) || 1).fill(id) : []; });
+  for (const d of idx?.decks || []) {
+    const main = expand(d.m);
+    if (main.length >= 40) out.set(String(d.id), { main, extra: expand(d.x), side: expand(d.s) });
+  }
+  return out;
+}
